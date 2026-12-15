@@ -1,6 +1,6 @@
 ---
 name: using-terrain3d
-description: Use in core, or any clone of it, whenever terrain3d comes up - the 3D ground plugin, its field file (`program` and its nodes, `analysis`, `ground` and its texture layers with their rules, noise edges and warps, `surfaces`, `layers` and their strokes), `world.terrain3d` (`field`, `rings`, `shadowReach`, `budget`, `seabed`, `static`, `preload`, `bake`, `maps`, `mods.ready`), biomes, the sea and `flood`, ground textures (colour and normal maps fetched from cc0-textures.com and drawn as ground layers), the baked rings (virtual texturing) and the near maps, the land record's keys (`layer:<name>`, `biome:<name>`, `surface:<name>`), `heightAt`, `rawAt`, `depthAt`, `paintAt`, `ray` and the other queries, the page's `ground`, preparing a place, the workers and `task`, the brush, and the `terrain3d.<p>.ts` mods that stand walker, kinematics3d, nav3d, shapes3d, box3d, box3dvehicle, lod3d, solids, hitscan3d, flight3d, ragdoll3d, dismember3d, skydome3d, weather3d, ocean3d and the cutscene on the land. Also when the ground does not draw, draws grey, shows a hole or a seam, throws about its rings, nodes, rules, ground layers, bake or maps, or a thing floats over it or sinks into it. Also whenever the ground's height at a point is wanted while a game is made: "find the point", "what's the height at", "the y at x, z", "put it on the ground", "place it on the terrain", an `actors` entry's `pos[1]`, every entry checked for sitting under or over the land. `height.ts` beside this skill prints it from the scene (Asking the ground); never a new script of the game's.
+description: Use in core, or any clone of it, whenever terrain3d comes up - the 3D ground plugin, its field file (`program` and its nodes, `analysis`, `ground` and its texture layers with their rules, noise edges and warps, `surfaces`, `layers` and their strokes), `world.terrain3d` (`field`, `rings`, `shadowReach`, `budget`, `seabed`, `static`, `preload`, `bake`, `maps`, `mods.ready`), biomes, the sea and `flood`, ground textures (colour and normal maps fetched from cc0-textures.com and drawn as ground layers), the baked rings (virtual texturing) and the near maps, the land record's keys (`layer:<name>`, `biome:<name>`, `surface:<name>`), `heightAt`, `rawAt`, `depthAt`, `paintAt`, `ray` and the other queries, the page's `ground`, preparing a place, the workers and `task`, the brush, and the `terrain3d.<p>.ts` mods that stand walker, kinematics3d, nav3d, shapes3d, box3d, box3dvehicle, lod3d, solids, hitscan3d, flight3d, flyer3d, swimmer3d, ragdoll3d, dismember3d, skydome3d, weather3d, ocean3d and the cutscene on the land. Also when the ground does not draw, draws grey, shows a hole or a seam, throws about its rings, nodes, rules, ground layers, bake or maps, or a thing floats over it or sinks into it. Also whenever the ground's height at a point is wanted while a game is made: "find the point", "what's the height at", "the y at x, z", "put it on the ground", "place it on the terrain", an `actors` entry's `pos[1]`, every entry checked for sitting under or over the land. `height.ts` beside this skill prints it from the scene (Asking the ground); never a new script of the game's.
 ---
 
 # Using terrain3d
@@ -22,7 +22,7 @@ The files, in `plugins/terrain3d/`:
 | `terrain3d.worker.ts` | worker | builds rings and runs `task`s off the page |
 | `terrain3d.bake.ts` | page | the baked rings: the look rendered into textures round the camera |
 | `terrain3d.present.ts` | worker or page | which ground layers the ground round a point hits, for the near maps |
-| `terrain3d.<p>.ts` (19) | either | mods: what plugin `p` gets when a scene names terrain3d in `world.<p>.mods` |
+| `terrain3d.<p>.ts` (21) | either | mods: what plugin `p` gets when a scene names terrain3d in `world.<p>.mods` |
 
 The headers of `terrain3d.sim.ts`, `terrain3d.warp.ts`, `terrain3d.plugin.ts`, `terrain3d.rings.ts`
 and `terrain3d.bake.ts` hold the whole contract. This skill summarises them. Where they disagree with
@@ -94,6 +94,7 @@ A field with no `ground` throws `terrain3d field has no ground` when its land is
 | `analysis` | metres the land record reads the ground over: `slopeStep`, `curveStep`, `positionRadius`, `occlusionRadius`, `occlusionSteps`, `cliffProbe`, `cliffSlope`, `cliffDrop`, `flatAngle` (radians), `records` (cache size, a whole number above 0) |
 | `ground` | the look: texture layers with rules, noise edges and warps, and how they compose (The ground) |
 | `surfaces` | `{ name: { colour?, cover, grip?, drag?, spray?, mark?, edge? } }`, what a `surface` stroke paints |
+| `heightmaps` | `[{ map, at: [x, z], anchor: [u, v], size, scale }]`, pictures added to the program before `layers` (Heightmaps) |
 | `layers` | `[{ at: [x, z], size, px, strokes }]`, painted ground: a square `size` m across centred on `at`, `px`×`px` pixels |
 
 ### The height program
@@ -132,6 +133,24 @@ raw = program·hscale − hscale·(2·sea − 1), so the waterline sits at y = 0
 - `flood: false`: no sea. `height` = raw, `depth` is 0 everywhere, and a valley below 0 stays dry.
 - `raw` is always the ground itself, under the water too.
 
+### Heightmaps
+
+A heightmap is a grey PNG added to the program's ground, after the program and before the painted layers,
+so the brushes lie over it. Each entry:
+
+| Key | Meaning |
+|---|---|
+| `map` | a `pixels` entry of the loader's catalogue (`preload: true`), the picture as it is: no bake |
+| `at` | the world point [x, z] the anchor sits on |
+| `anchor` | [u, v], the point of the picture on `at`: [0, 0] its top-left, [1, 1] its bottom-right, [0.5, 0.5] its middle |
+| `size` | metres across the picture's width; a pixel is size / width metres, its depth size × height / width. Its x runs along +x, its y down along +z |
+| `scale` | metres: each pixel adds scale·(red − 128)/128, so 128 moves nothing, 0 lowers by `scale`, 255 raises by 127/128 of it |
+
+Read bilinear between pixel centres, nothing outside the picture. Overlapping heightmaps add. A picture fades into
+the ground round it by reaching 128 at its edges; terrain3d fades nothing. The loader reads 8 bits a sample (a 16-bit
+PNG as its high byte). The page waits for every picture before it makes its land, and a land hands the pictures to
+its workers as `heights`. demo_terrain3d's `heights` scene (`dev.html?scene=heights`) is the example.
+
 ### Painted layers and the brush's strokes
 
 The strokes are the source, and no image file exists. The first time the land reads a layer it
@@ -154,6 +173,18 @@ a road is two strokes along the same path, a `bench` and then a `surface` whose 
   { "verb": "surface", "radius": 4, "hardness": 0.8, "strength": 0, "level": 0, "surface": "road", "path": [[-100, 4], [0, 10], [100, 30]] }
 ] }
 ```
+
+**A rectangle is one stroke.** Give a stroke `box: [x, z, width, depth]` (its centre, then its
+size in metres) in place of `path` and `radius`: every point inside the rectangle gets f = 1 and
+every point outside it is left alone, with no fade. A square pad, a car park or a building's
+footprint is one box stroke, never a path zigzagging across the square:
+
+```json
+{ "verb": "flatten", "radius": 0, "hardness": 0, "strength": 0, "level": 162.93, "surface": "", "path": [], "box": [1000, -1000, 236, 236] }
+```
+
+Every verb takes a box. A box has no soft edge; where the pad should blend into the hills, lay a
+round stroke or a `smooth` along its edge after it.
 
 A layer's pixel is `size / px` metres. Make it fine enough for the narrowest stroke's edge.
 
@@ -488,6 +519,8 @@ A scene switches each on with `world.<p>.mods: { <function>: 'terrain3d' }`. The
 | `solids` | `land` | models stood on the land |
 | `hitscan3d` | `ground` | `{ t, normal }` where a shot meets the land, or undefined |
 | `flight3d` | `ground` | `heightAt`: a plane that flies into the sea has hit it |
+| `flyer3d` | `height` | `heightAt`: a bird holds its clearance over the water's surface and perches on it, never on the bed |
+| `swimmer3d` | `bed`, `depth` | `rawAt` and `depthAt`: a swimmer keeps its clearance over the bed under the flood, and a body that also walks swims once the water is deeper than its wade |
 | `ragdoll3d` | `land` | limp bodies laid on the land |
 | `skydome3d` | `land` | the land skydome3d checks is listed before it (`ahead`); it throws where terrain3d comes after it or is not listed |
 | `weather3d` | `land` | rain splashes on the land, and the weather of the biomes under the camera, by the land's `mix`. List terrain3d before weather3d, skydome3d and clouds3d |
@@ -496,6 +529,7 @@ A scene switches each on with `world.<p>.mods: { <function>: 'terrain3d' }`. The
 | `nav3d` | `height`, `link`, `behaviors` | nav3d's bake lays its graph on the land (`rawAt`), a link refused where the water is deeper than the bake's `wade` or a piece is steeper than its `slope`, walked in pieces of `sample` metres; its `ground` ways cost their `data.nav3d.cost`, else their length along their shape |
 | `shapes3d` | `height` | `rawAt`, so a body walking shapes3d's ground stands on the land wherever no shape is |
 | `ocean3d` | `land` | the seabed tile baked from `depth`, re-baked when `edits()` moves |
+| `chasecamera3d` | `reach` (page) | the third-person camera's eye kept `world.chasecamera3d.radius` over the ground itself, `raw`, so the sea's surface does not stop it: the line walked `world.chasecamera3d.step` metres at a time and halved 24 times between the last step clear and the first not. A start touching the ground is 0; where the ground is erased, or before the field has loaded, nothing is in the way. List terrain3d, since the mod reads `plugins.terrain3d.ground`; `world.chasecamera3d.mods.reach: ['shapes3d', 'terrain3d']` with its sibling shapes3d |
 | `cutscene` | `land` | points, marks and shots stood on the land on the page, as its server half stands them on `heightAt` |
 
 A plugin a game owns that needs the land gets a mod beside its own plugin,
@@ -551,12 +585,12 @@ Each names its culprit:
 
 Beside the plugin, in node, one happy path each: `terrain3d.sim.test.ts` (the ground a rule reads),
 `terrain3d.plugin.test.ts` (the rings a page draws), `terrain3d.present.test.ts`, and a test for the
-box3d, box3dvehicle (its page `land`), flight3d, hitscan3d, nav3d, solids and walker mods (`terrain3d.<p>.test.ts`). The
+box3d, box3dvehicle (its page `land`), chasecamera3d (`reach`, on a real land), flight3d, flyer3d, hitscan3d, nav3d, solids, swimmer3d and walker mods (`terrain3d.<p>.test.ts`). The
 skydome3d, cutscene, ocean3d, ragdoll3d and lod3d mods are proven by their consumers' tests (lod3d's
 `lod3d.sim.test.ts` and `lod3d.plugin.test.ts` stand layers on terrain3d's `land`). Nothing proves box3dvehicle's `grip` and `drag` mods yet,
 nor the baked rings and the near maps' arrays, which need WebGL. Run only the file beside what changed:
 `yarn vitest run plugins/terrain3d/<file>`. A change to the field or the look is looked at in Chrome
 (`verifying-3d-visuals`), on demo_terrain3d's `dev.html`, whose ground-view menu sets `tdDebug`.
 
-Related: `writing-the-look` (the ground beside the sky and the sea), `building-a-level` (the land as
+Related: `using-lod3d` (what stands on the land, ring by ring), `writing-the-look` (the ground beside the sky and the sea), `building-a-level` (the land as
 the place a game is played in), `building-a-plugin` (writing a new `terrain3d.<p>.ts`).

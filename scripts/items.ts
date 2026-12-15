@@ -9,14 +9,27 @@
 // Every item of the sheet is built by pro-ng's item build (`buildItems`, run on the bake's own Blender) and written as
 //   <out>/<item>.glb        the item alone at its kind's zero, y up, each vertex its material's number in the order
 //                           the sidecar's `materials` lists them, with its bones and animations when it moves
-//   <out>/<item>.item.json  `{ item, kind, keys, materials, clips, spawns }` (`Sidecar`,
+//   <out>/<item>.item.json  `{ item, kind, keys, materials, clips, spawns, grows, wears, guns }` (`Sidecar`,
 //                           `plugins/item3d/item3d.plugin.ts`): the kind and every key it was built with, the names
 //                           of its materials in the order its vertices count them, its clips as pro-ng wrote them
-//                           (`<item>.clips.json`), and its spawns, `[{ effect, at, dir }]`, each an effect that burns
-//                           on it, its point in metres and its way in the item's own frame
+//                           (`<item>.clips.json`) less each clip's raw `tracks`, which the glb holds as the animation
+//                           the clip names, and its spawns, `[{ effect, at, dir }]`, each an effect that burns
+//                           on it, its point in metres and its way in the item's own frame; and for a gun, `guns`,
+//                           its kind's gun file as pro-ng wrote it (`<item>.guns.json`: the words it brings to each
+//                           stage of guns3d, its points and its hands), null for an item that is no gun; the guns3d
+//                           workshop makes a gun of a game's guns sheet from it (`Kit`, `guns3d.sheet.ts`)
+//   <out>/<item>.shapes3d.json  what a body bumps into and stands on, as pro-ng wrote it (`pro-ng/shapes.py`): shapes3d's
+//                           shapes file `{ kinds, shapes }`, each kit part's box in the item's own frame, its foot's
+//                           middle at its `pos` and turned by its `yaw`, as the item stands at its zero; a game's
+//                           catalogue lists it as a `json` entry
 //   <out>/<item>.effects.json  for an item that has effects: `{ effects }`, its particle3d effects and lamps as
 //                           pro-ng wrote them, a file the scene's particle3d effects file lists under `files`. An
 //                           item with none has no such file, and one an earlier bake wrote is taken away.
+//   <out>/<item>_card.webp  for an item whose sheet entry says `"lod": true`: its LOD card's picture, the item shot from
+//                           its front on nothing. Its glb then holds the card too, the mesh `lod` beside `kit`, drawn
+//                           in the material `<item>_card` (the library's `lod_card` reading this picture), which the
+//                           sidecar's `materials` lists in the place of `lod_card`; item3d hands the card to lod3d
+//                           (`item3d.lod3d.ts`, `card`).
 // It hands back `{ items, materials, effects }`: each item's sidecar by its name; every material the items are drawn
 // in, `{ <name>: { look, settings, colour } }` as the library's material sheets give them, in the order first met, for
 // the bake to hand its `looks` tool with the scene's own materials, so the scene's one looks file holds them all; and
@@ -38,10 +51,11 @@ import type { Material } from './bake.ts'
 import type { Clips, Spawn } from '#plugins/world3d/world3d.place.ts'
 import * as THREE from 'three'
 import { STIFF, skinName, wornAs, type Grow } from '#plugins/item3d/item3d.plugin.ts'
+import type { Kit as Gun } from '#plugins/guns3d/guns3d.sheet.ts'
 
 export type ItemsSpec = { sheet: string; out: string }
 // An item's sidecar, `<item>.item.json`.
-export type Sidecar = { item: string; kind: string; keys: Record<string, unknown>; materials: string[]; clips: Clips; spawns: Spawn[]; grows: Grow[]; wears: string[] }
+export type Sidecar = { item: string; kind: string; keys: Record<string, unknown>; materials: string[]; clips: Clips; spawns: Spawn[]; grows: Grow[]; wears: string[]; guns: Gun | null }
 export type Items = {
   items: Record<string, Sidecar>; materials: Record<string, Material>; effects: string[]
   hairs: { kinds: Record<string, { hairs: string[] }>; hairs: Record<string, Record<string, unknown>> }
@@ -55,13 +69,19 @@ export type ItemsWith = {
 }
 
 type Sheet = { items: Record<string, { kind: string; keys?: Record<string, unknown> }> }
+// an item's LOD card's material in the library (pro-ng/lod_card.mjs, its look pro-ng/material/looks/lod_card.js), the
+// look's picture it reads, and the material each item's card is drawn in in a game's looks
+const CARD = 'lod_card'
+const CARD_PICTURE = 'lcPic'
+const cardOf = (item: string) => `${item}_card`
 type Table = Record<string, { look: string; settings?: Record<string, number | number[]>; colour?: string }>
 
 export async function items({ sheet, out }: ItemsSpec, { library, scratch, blender }: ItemsWith): Promise<Items> {
   const pro = path.join(library, 'pro-ng')
   const { buildItems } = await import(pathToFileURL(path.join(pro, 'build_item.mjs')).href) as { buildItems: (sheet: string, out: string, names: string[], blender: (args: string[]) => Promise<string>) => Promise<unknown> }
   const { loadMaterials } = await import(pathToFileURL(path.join(pro, 'materials.mjs')).href) as { loadMaterials: () => Table }
-  const names = Object.keys((JSON.parse(fs.readFileSync(sheet, 'utf8')) as Sheet).items)
+  const whole = JSON.parse(fs.readFileSync(sheet, 'utf8')) as Sheet
+  const names = Object.keys(whole.items)
   const table = loadMaterials()
   const materials: Record<string, Material> = {}
   const made: Record<string, Sidecar> = {}
@@ -69,7 +89,11 @@ export async function items({ sheet, out }: ItemsSpec, { library, scratch, blend
   const hairs: Items['hairs'] = { kinds: {}, hairs: {} }
   const fabrics: Items['fabrics'] = {}
   const work = scratch('items')
-  await buildItems(sheet, work, names, blender)
+  // pro-ng's build reads a sheet of `items` alone: the game's other settings (`picture`) stay out of the copy it is handed
+  const only = scratch('items.sheet.json')
+  fs.mkdirSync(path.dirname(only), { recursive: true })
+  fs.writeFileSync(only, JSON.stringify({ items: whole.items }))
+  await buildItems(only, work, names, blender)
   fs.mkdirSync(out, { recursive: true })
   for (const name of names) {
     const from = path.join(work, name)
@@ -78,11 +102,16 @@ export async function items({ sheet, out }: ItemsSpec, { library, scratch, blend
     const grown = read('.hairs.json') as { hairs: Record<string, Record<string, unknown>>; grows: Grow[] }
     const hung = read('.fabrics.json') as { fabrics: Record<string, Record<string, unknown>>; hangs: { fabric: string; pins: { from: number[]; to: number[]; at: number[]; across: [number, number, number]; down: [number, number, number]; bone?: string }[] }[] }
     const burnt = read('.effects.json') as { effects: Record<string, unknown>; spawns: { effect: string; at: number[]; dir: number[] }[] }
+    // the clips as pro-ng wrote them, less each clip's raw `tracks`: the glb holds them as the animation the clip's
+    // `animation` names, which is what item3d plays, and a rigged animal's tracks run to tens of megabytes
+    const clips = read('.clips.json') as Clips
+    for (const thing of clips.things) for (const c of Object.values(thing.clips)) delete (c as { tracks?: unknown }).tracks
     const side: Sidecar = {
-      item: name, kind: built.kind, keys: built.keys, materials: (read('.looks.json').materials as { name: string }[]).map(m => m.name), clips: read('.clips.json'),
+      item: name, kind: built.kind, keys: built.keys, materials: (read('.looks.json').materials as { name: string }[]).map(m => m.name), clips,
       spawns: burnt.spawns.map(s => ({ effect: s.effect, at: s.at, dir: s.dir })),
       grows: grown.grows.map(g => ({ row: g.row, number: g.number, part: g.part, hair: g.hair })),
       wears: [...new Set(hung.hangs.map(h => h.fabric))],
+      guns: fs.existsSync(path.join(from, `${name}.guns.json`)) ? read('.guns.json') as Gun : null,
     }
     // the item's fabrics for the scene's fabrics file: each as the kit wrote it, with its pins. A pin sits at its
     // `at` in the item's own frame as it was built, on the item (`item`) or on the bone that carries it, turned so
@@ -126,9 +155,20 @@ export async function items({ sheet, out }: ItemsSpec, { library, scratch, blend
     for (const m of [...side.materials, ...looked]) {
       const it = table[m]
       if (!it) throw new Error(`items: ${name} is drawn in the material ${m}, which no sheet of the library's pro-ng/materials holds`)
-      materials[m] ??= { look: it.look, settings: it.settings, colour: it.colour }
+      if (m === CARD) continue
+      materials[m] ??= { look: it.look, settings: it.settings, colour: it.colour, ...(it.pictures && { pictures: it.pictures }) }
+    }
+    // its LOD card, when its sheet entry says `"lod": true`: drawn in a material of its own, `<item>_card`, the
+    // library's `lod_card` reading the item's own picture, written beside its glb
+    const card = side.materials.indexOf(CARD)
+    if (card >= 0) {
+      const picture = path.join(out, `${name}_card.webp`)
+      fs.copyFileSync(path.join(from, 'looks', `${name}_card.webp`), picture)
+      side.materials[card] = cardOf(name)
+      materials[cardOf(name)] = { look: table[CARD].look, settings: table[CARD].settings, colour: table[CARD].colour, pictures: { [CARD_PICTURE]: { set: 'card', file: picture } } }
     }
     fs.copyFileSync(path.join(from, `${name}.glb`), path.join(out, `${name}.glb`))
+    fs.copyFileSync(path.join(from, `${name}.shapes3d.json`), path.join(out, `${name}.shapes3d.json`))
     fs.writeFileSync(path.join(out, `${name}.item.json`), JSON.stringify(side, null, 1) + '\n')
     made[name] = side
   }

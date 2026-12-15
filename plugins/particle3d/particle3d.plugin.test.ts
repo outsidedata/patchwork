@@ -185,7 +185,7 @@ test('an axis of no length throws, naming the layer', () => {
   expect(() => p.frame()).toThrow('particle3d effect flat layer 0 has an axis of no length, and particle3d swirls about a line')
 })
 
-test('a lamp layer is one light at the effect\'s point and its at, riding with it, of its tint, its reach scaled, for as long as the effect\'s life; then taken away', () => {
+test('a lamp layer is one light at the effect\'s point and its at, riding with it, of its tint, its reach scaled, casting while its effect\'s cast is on, for as long as the effect\'s life; then taken away', () => {
   const { plugins, me, frame, own } = page(['loader', 'particle3d', 'lights3d', 'render3d'])
   const mine = own()
   mine.effects.torch = [
@@ -200,6 +200,13 @@ test('a lamp layer is one light at the effect\'s point and its at, riding with i
   expect(l.position.toArray()).toEqual([1, 3, 3])
   expect(l.color.getHex()).toBe(0xffaa33)
   expect([l.intensity, l.distance, l.decay, l.castShadow]).toEqual([6, 8, 2, true])
+  // cast off, it shines with no shadow; on again, it casts
+  fx.cast = false
+  frame()
+  expect(lit()[0].castShadow).toBe(false)
+  fx.cast = true
+  frame()
+  expect(lit()[0].castShadow).toBe(true)
   // it rides with the point
   fx.at = [4, 2, 3]
   frame()

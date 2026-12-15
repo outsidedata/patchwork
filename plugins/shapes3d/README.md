@@ -62,6 +62,14 @@ A place world3d draws hands its shapes file through the `shapes` mod instead,
 `"shapes3d": { "mods": { "shapes": ["world3d"] } }` (`plugins/world3d/world3d.shapes3d.ts`), read after the
 files `shapes` lists.
 
+A file shape the file ties to a bone (`bone` on its entry) can move: every `carry` mod,
+`"shapes3d": { "mods": { "carry": ["world3d"] } }`, is asked where that bone stands (`at(bone)`, its `pivot`, its
+`turn` in radians about up, or about its `axis` where it gives one, and its `slide`), and the shape is turned and slid
+by it from where the file put it. A box turned about any axis but up stands upright round its turned corners: a boom's
+arm, lifted, is a tall thin box over its hub. Its
+`count` goes into `moves(w)`, so walker and kinematics3d build their grid again while one moves. world3d's carry turns
+a door's leaf as it opens (world3d's README, "Interactions").
+
 Each file is `{ kinds, shapes }`: `kinds` as `world.shapes3d.kinds` gives them, and `shapes` a list of
 `{ kind, pos, yaw }`, each one placed as a row of that kind would stand. shapes3d reads each file once
 per truth through the loader's `json`, and `shapes(w)` hands its shapes out after the rows', so every
@@ -77,6 +85,22 @@ hitscan3d, walker and cover3d have `cylinder` of their own; shapes3d delivers ea
 behaviors: where a line meets a box (`lineBox`), a box's footprint (`corners`), and where a body stands
 hidden behind one (`behind`); and hitscan3d `plane` and `hyperplane`, where a line meets one
 (`linePlane`, `lineHyperplane`).
+
+## Leaving shapes out
+
+shapes3d keeps, for each plugin that asks what is in the way (hitscan3d, cover3d, chasecamera3d,
+particle3d, walker, kinematics3d), its own list of the shapes and a grid of squares over the ground,
+built again only when a shape moves or a row of a shape's kind comes or goes. A question looks only at the
+shapes in the squares it crosses. `world.shapes3d.square` is a square's side in metres (2 when left out).
+`world.shapes3d.drop` leaves shapes out of one plugin's list:
+
+```json
+"shapes3d": { "drop": { "walker": { "under": 0.5 }, "chasecamera3d": { "kinds": ["fence"] } } }
+```
+
+`under` drops the shapes whose reach on the ground (the radius of the circle that holds their
+footprint) is less than that many metres, and `kinds` drops every shape of those kinds. A plugin name or
+a kind shapes3d does not have throws.
 
 ## The ground
 
@@ -127,6 +151,10 @@ still shape is left as it is.
    - `world.gpgpu3d.mods: { things: ['shapes3d'], behaviors: ['shapes3d'] }`, so what is moved on the
      GPU and asks gpgpu3d (gpuparticle3d's particles, fabric3d's fabrics, hair3d's locks) meets its
      boxes, planes, hyperplanes and cylinders
+   - `world.ocean3d.mods: { things: ['shapes3d'], behaviors: ['shapes3d'] }`, with `world.ocean3d.wash`,
+     so the sea draws its foam round each box, cylinder, plane and hyperplane standing at its surface
+   - `world.chasecamera3d: { radius, step, mods: { reach: ['shapes3d'] } }`, so the third-person camera's
+     eye is kept out of its boxes, cylinders, planes and hyperplanes
    Other plugins' solids sit beside it in the same lists, `solids: ['lod3d', 'shapes3d']`.
 3. Every mod with the scene line that names it and the demo game that uses it: the `using-shapes3d`
    skill.
@@ -135,9 +163,14 @@ still shape is left as it is.
 
 - **hitscan3d**: `shapes3d.hitscan3d.ts`, its shapes as `solids` and the `box` behavior.
 - **particle3d**: `shapes3d.particle3d.ts`, on the page, its shapes as the `solids` particles bounce off.
+- **chasecamera3d**: `shapes3d.chasecamera3d.ts`, on the page, `reach`: how far a ball the camera's eye
+  goes along a line before it touches a shape.
 - **gpgpu3d**: `shapes3d.gpgpu3d.ts`, on the page, its shapes within reach as `things` on the GPU, where
   the frame draws them, and the `box`, `plane`, `hyperplane` and `cylinder` behaviors, each a line met
   and a point pushed clear in GLSL.
+- **ocean3d**: `shapes3d.ocean3d.ts`, on the page, its shapes as `things` standing in the sea, where their
+  rows have them, and the `box`, `cylinder`, `plane` and `hyperplane` behaviors, each a pack, a span and
+  the metres from a point to its surface in GLSL. The sea asks once: a shape that moves is not followed.
 - **fabric3d**: `shapes3d.fabric3d.ts`, its shapes as things a fabric is held to (`sources`) and the cut
   `plane`.
 - **walker**: `shapes3d.walker.ts`, its shapes as `fixed` and the `box` footprint, and `ground`, the
@@ -154,6 +187,10 @@ still shape is left as it is.
   behaviors: ['shapes3d'] }`), every shape's parts as surfaces a layer stands on, named by its kind (a
   box's `top`, `bottom`, `+x`, `-x`, `+z`, `-z`, a cylinder's `wall`, `top`, `bottom`, a plane's and a
   hyperplane's `face`), and every point of a kind's `points`, named `<kind>.<point>`.
+- **plants3d**: `shapes3d.plants3d.ts` (`world.plants3d.mods: { solids: ['shapes3d'], seen: ['shapes3d'],
+  behaviors: ['shapes3d'] }`), its shapes as what plants grow on: no plant goes into one, and a plant whose sheet
+  asks clings to them, seeks them and senses how far it is from them. A box, a cylinder, and a plane's and a
+  hyperplane's slab of its look's `thick`, each met at the nearest point of its surface.
 - **motion3d**: `shapes3d.motion3d.ts`, its faces (`world.motion3d.mods: { faces: 'shapes3d' }`), the
   four upright sides of every solid box turned by its `yaw`, which motion3d makes a traversal of (a
   vault, a mantle), and its spaces. A kind that lists `activities` offers them to a

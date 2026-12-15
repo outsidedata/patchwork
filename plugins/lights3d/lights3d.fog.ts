@@ -261,16 +261,16 @@ export class Haze extends Pass {
               vec3 at = vec3( vUv * uLights3dGrid.xy, log( depth / uLights3dNear ) * uLights3dScale );
               ivec3 cell = ivec3( clamp( floor( at ), vec3( 0.0 ), uLights3dGrid - 1.0 ) );
               int c = cell.x + int( uLights3dGrid.x ) * ( cell.y + int( uLights3dGrid.y ) * cell.z );
-              vec2 run = texelFetch( uLights3dCells, ivec2( c % LIGHTS3D_ROW, c / LIGHTS3D_ROW ), 0 ).xy;
+              vec2 run = texelFetch( uLights3dTables, ivec3( c % LIGHTS3D_ROW, c / LIGHTS3D_ROW, 1 ), 0 ).xy;
               int last = int( run.x + run.y );
               for ( int e = int( run.x ); e < last; e ++ ) {
-                int k = int( texelFetch( uLights3dIndex, ivec2( e % LIGHTS3D_ROW, e / LIGHTS3D_ROW ), 0 ).r );
+                int k = int( texelFetch( uLights3dTables, ivec3( ( e / 4 ) % LIGHTS3D_ROW, e / ( 4 * LIGHTS3D_ROW ), 2 ), 0 )[ e % 4 ] );
                 ivec2 T = ivec2( k % LIGHTS3D_ROW, ( k / LIGHTS3D_ROW ) * LIGHTS3D_TEXELS );
-                vec4 A = texelFetch( uLights3dLights, T, 0 );
-                vec4 B = texelFetch( uLights3dLights, T + ivec2( 0, 1 ), 0 );
-                vec4 S = texelFetch( uLights3dLights, T + ivec2( 0, 2 ), 0 );
-                vec4 P = texelFetch( uLights3dLights, T + ivec2( 0, 3 ), 0 );
-                vec4 Q = texelFetch( uLights3dLights, T + ivec2( 0, 4 ), 0 );
+                vec4 A = texelFetch( uLights3dTables, T, 0 );
+                vec4 B = texelFetch( uLights3dTables, T + ivec3( 0, 1, 0 ), 0 );
+                vec4 S = texelFetch( uLights3dTables, T + ivec3( 0, 2, 0 ), 0 );
+                vec4 P = texelFetch( uLights3dTables, T + ivec3( 0, 3, 0 ), 0 );
+                vec4 Q = texelFetch( uLights3dTables, T + ivec3( 0, 4, 0 ), 0 );
                 // the light reaching this step, and the way it comes from
                 vec3 lit = vec3( 0.0 ), L = vec3( 0.0, 0.0, 1.0 );
                 #ifdef LIGHTS3D_AREAS
@@ -278,7 +278,8 @@ export class Haze extends Pass {
                   // a rectangle: a small light at its middle, its light × its area × its picture's average, given off
                   // along its own −z (its half width crossed with its half height, turned round), over the square of
                   // the distance and its area over pi, faded at its reach, with its shadow
-                  vec3 W = S.xyz, Hh = texelFetch( uLights3dLights, T + ivec2( 0, 5 ), 0 ).xyz;
+                  vec4 H = texelFetch( uLights3dTables, T + ivec3( 0, 5, 0 ), 0 );
+                  vec3 W = S.xyz, Hh = H.xyz;
                   vec3 V = A.xyz - p;
                   float len = length( V );
                   L = V / max( len, 1e-4 );
@@ -287,7 +288,7 @@ export class Haze extends Pass {
                   vec3 colour = B.rgb;
                   if ( B.w >= 0.0 ) colour *= texture( uLights3dPictures, vec3( 0.5, 0.5, B.w + LIGHTS3D_LEVELS - 1.0 ) ).rgb;
                   lit = colour * area * max( dot( facing, - L ), 0.0 ) / ( len * len + area / PI ) * pow2( saturate( 1.0 - pow4( len / A.w ) ) );
-                  if ( P.z > 0.0 ) lit *= lights3dShadowOf( p, len, P, Q, 0 );
+                  if ( P.z > 0.0 ) lit *= lights3dShadowOf( p, A.xyz, len, P, Q, H.w, 0 );
                   if ( lit.r + lit.g + lit.b <= 0.0 ) continue;
                 } else
                 #endif
@@ -298,7 +299,7 @@ export class Haze extends Pass {
                   float cone = getSpotAttenuation( S.w, P.x, dot( L, S.xyz ) );
                   if ( cone <= 0.0 ) continue;
                   lit = B.rgb * cone * getDistanceAttenuation( len, A.w, B.w );
-                  if ( P.z > 0.0 ) lit *= lights3dShadowOf( p, len, P, Q, 0 );
+                  if ( P.z > 0.0 ) lit *= lights3dShadowOf( p, A.xyz, len, P, Q, texelFetch( uLights3dTables, T + ivec3( 0, 5, 0 ), 0 ).w, 0 );
                 }
                 float cosine = dot( L, -ray );
                 float phase = ( 1.0 - g2 ) / ( 4.0 * PI * pow( max( 1.0 + g2 - 2.0 * uG * cosine, 1e-4 ), 1.5 ) );

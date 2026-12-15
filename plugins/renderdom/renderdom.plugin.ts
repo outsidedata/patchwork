@@ -235,7 +235,6 @@ export function renderdom() {
   // The thing for `key` on a panel asked for this frame, made by `make` the first time.
   const thing = (panel: string, key: string, make: () => Thing): Thing => {
     const p = asked(panel)
-    if (p.seen.has(key)) throw new Error(`renderdom showed ${panel} ${key} twice in one frame`)
     p.seen.add(key)
     p.asked.push(key)
     let t = p.things.get(key)

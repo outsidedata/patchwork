@@ -35,8 +35,7 @@ the dev server answers that name with the engine's list of kinds that have a loo
 
 **Showing.** `show(key, make, look)` in an actor's `tick`, every frame it wants the thing: `make`
 runs the first frame and hands back the THREE object (or undefined while it cannot yet, a model still
-coming, and is asked again the next frame); the same object comes back every frame after. A key shown
-twice in one frame throws. A frame nobody shows a key takes its thing out of the overlay; the object
+coming, and is asked again the next frame); the same object comes back every frame after. A frame nobody shows a key takes its thing out of the overlay; the object
 stays the game's to let go. A thing shown again after that is new, its clock started again.
 
 **Where a thing stands.** Each thing hangs in a holder of ui3d's, which every frame stands in the

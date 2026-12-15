@@ -33,24 +33,10 @@ Something else applies instead to:
 
 - A plugin's fixed numbers belong in `world.<plugin>`, and a plugin with no row has no prefab (the
   prime directive). render2d, light2d, skydome3d, terrain3d, ocean3d, grass3d, hair3d, fabric3d,
-  gpgpu3d, lod3d, instances3d, sprite2d, sprite3d, particle3d and particle2d read `world.<p>`. render3d and environment3d are old code that
-  breaks this: render3d reads
-  `plugins.wire.scene.prefabs.render3d` once, on its first tick (`plugins/render3d/render3d.plugin.ts`),
-  environment3d reads `prefabs.environment3d` (`plugins/environment3d/environment3d.plugin.ts`), and
-  skydome3d reads `prefabs.render3d` for render3d's tone and AO (`plugins/skydome3d/skydome3d.plugin.ts`).
-  Their numbers belong in `world.render3d` and `world.environment3d`. So the job that uses render3d
-  or environment3d moves their numbers there first, in one change, through `building-a-plugin`. The
-  move touches those three reads, `plugins.wire.scene.prefabs.render3d as Prefab | undefined` in
-  `plugins/render3d/render3d.plugin.ts`, `plugins.wire.scene.prefabs.environment3d` in
-  `plugins/environment3d/environment3d.plugin.ts` and `plugins.wire.scene.prefabs.render3d ?? {}` in
-  `plugins/skydome3d/skydome3d.plugin.ts` (found with `grep -nE 'prefabs\.(render3d|environment3d)'`
-  on those files), and the headers beside them, and their tests; every other test that gives either
-  prefab, found with `grep -rlnE '"?(render3d|environment3d)"?: \{' plugins addons`; every scene of every game in
-  `games/` that writes them; and the lines of the skills that name the prefabs. Then the scene gives
-  `world.render3d` and `world.environment3d`. A camera written under `world.render3d` before that
-  move is read by nothing, and the scene draws nothing, so the move comes first. The store reads
-  `prefabs.store` too, for its keys' starting values (`plugins/store/store.plugin.ts`); their home is
-  `world.store`, and the job that uses the store moves them first (`building-the-hud`, step 9).
+  gpgpu3d, lod3d, instances3d, sprite2d, sprite3d, particle3d and particle2d read `world.<p>`.
+  render3d reads its numbers off `prefabs.render3d`, environment3d off `prefabs.environment3d`, and
+  skydome3d reads `prefabs.render3d` for render3d's tone and AO; the store reads its keys' starting
+  values off `prefabs.store`. A scene gives those plugins their prefabs.
 - A plugin's table, `world.<p>`. No packet carries it. A child scene's `world` and `prefabs` are
   the manager's with its own over them, key by key (`addons/scenemanager/scenemanager.addon.ts`).
   So a sky or a render3d table every scene of the game shares is written once, in
@@ -260,14 +246,16 @@ each:
 - `gpgpu3d` (`plugins/gpgpu3d/`): draws nothing. It holds the land, the shapes, the bodies' capsules
   and the cars round the camera on the GPU, for gpuparticle3d's particles, fabric3d's fabrics,
   hair3d's locks and grass3d's blades to meet. The whole of it is `using-gpgpu3d`.
-- `lod3d` (`plugins/lod3d/lod3d.plugin.ts`): trees, clumps and boulders around the camera, in tiles,
-  each tile in the shell its distance puts it in, out to `world.lod3d.rings`. `world.lod3d.layers`
-  places them: each layer stands `on` surfaces (`["land"]`, terrain3d's) a try every `spacing`
-  metres, or round another layer's instances, kept by `density` and `rules`, its `rows` picked by
-  `weight`. It draws nothing itself: a layer's `mesh: { asset | shape, lods, shadow, leaf }` is drawn
-  by `instances3d` (`plugins/instances3d/instances3d.lod3d.ts`), one shell for each of `lods`, and
-  a model's cards are cut at `world.instances3d.cutout` and gain `coverage` a mip level. With no
-  `surfaces`, `seen` or `behaviors` mod named it throws.
+- `lod3d` (`plugins/lod3d/lod3d.plugin.ts`): trees, clumps, boulders and items around the camera, in
+  tiles, each tile in the shell its distance puts it in, out to `world.lod3d.rings`.
+  `world.lod3d.layers` places them: each layer stands `on` surfaces (`["land"]`, terrain3d's) a try
+  every `spacing` metres, or round another layer's instances, kept by `density` and `rules`, its
+  `rows` picked by `weight`. It draws nothing itself: a layer's `mesh: { asset | <word>, lods, shadow, leaf }`
+  is drawn by `instances3d` (`plugins/instances3d/instances3d.lod3d.ts`), one shell for each of
+  `lods`, and a model's cards are cut at `world.instances3d.cutout` and gain `coverage` a mip level;
+  a `mesh` that gives `shape` throws. A layer's `item: { shells?, shadow?, card? }` draws an item3d
+  item, and `card` is the ring it turns to its LOD card from (`using-lod3d`). With no `surfaces`,
+  `seen` or `behaviors` mod named it throws.
 - `particle3d` and `particle2d`: a ledger row (prefab `{ "next": 1, "live": [] }`, the sim listing
   `particle3d` or `particle2d` from its `.sim.ts`, one actor) and `world.particle3d` or
   `world.particle2d`, `{ effects, hold }`, with `effects` a catalogue entry of the effects file. A rule spawns an effect with `emit(w, effect, at, spawn)` from
@@ -360,8 +348,10 @@ it throws when the file does not export the function. The mods of the look:
 - `world.lod3d.mods`: `surfaces: ['terrain3d']` for the server half, `seen: ['terrain3d']` for the
   browser half and `behaviors: ['terrain3d', 'instances3d']` for both
   (`plugins/terrain3d/terrain3d.lod3d.ts`, `plugins/instances3d/instances3d.lod3d.ts`) stand what
-  lod3d places, and what a rule asks about, on the same land, and draw it as instanced meshes;
-  `hollows: ['box3dvehicle']`, with `world.lod3d.hollows`, keeps grass from drawing inside a car.
+  lod3d places, and what a rule asks about, on the same land, and draw it as instanced meshes
+  (`'item3d'` in `behaviors` draws items, `'particle3d'` emitters);
+  `hollows: ['box3dvehicle']`, with `world.lod3d.hollows`, keeps what lod3d places from standing
+  inside a car (`'world3d'`: inside a building).
 - `world.grass3d.mods`: `land: 'terrain3d'` (`plugins/terrain3d/terrain3d.grass3d.ts`), the ground the
   grass stands on, which it throws without; `wind: 'weather3d'` (`plugins/weather3d/weather3d.grass3d.ts`),
   the wind and gusts it sways in; `pressed: 'gpgpu3d'` and `behaviors: ['box3dvehicle', 'walker']`, the
@@ -437,9 +427,8 @@ that owns the exposure.
   view's middle, passes the camera's `far`. A `far` a little under the radius clips the middle of
   the view. A `far` of half the radius clipped every pixel of a 55° field of view on a 16:9 canvas. The `far` is past the
   radius: a radius of 8000 needs a `far` over 8000.
-- render3d's camera written in `world.render3d` with the move not made: it is read off
-  `prefabs.render3d` today, so nothing is drawn. Or written back into `prefabs.render3d` so it draws:
-  the job that uses render3d makes the move first (Where the look's numbers go).
+- render3d's camera written in `world.render3d`: it is read off `prefabs.render3d`, so nothing is
+  drawn.
 - A plugin from the order list above listed after its renderer. Nothing throws and every frame lags
   by one. The scene's order is checked by its test.
 - environment3d's floor used as the ground under a sky or a shadow. It takes neither (above).

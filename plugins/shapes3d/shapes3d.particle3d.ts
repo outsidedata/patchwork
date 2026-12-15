@@ -11,7 +11,7 @@ import type { Row, W } from '#engine/engine.ts'
 import type { Plugins } from '#engine/browser.ts'
 import { cylinder } from '#plugins/hitscan3d/hitscan3d.sim.ts'
 import type { Meet } from '#plugins/particle3d/particle3d.plugin.ts'
-import { lineBox, lineHyperplane, linePlane, shapes, words } from './shapes3d.sim.ts'
+import { around, kept, lineBox, lineHyperplane, linePlane } from './shapes3d.sim.ts'
 
 type Line = (shape: any, o: number[], d: number[], far: number) => { t: number; normal: number[] } | undefined
 const LINE: Record<string, Line> = {
@@ -30,11 +30,12 @@ export function solids(plugins: Plugins): Meet {
     find: (kind: string, pred: (r: Row) => boolean = () => true) => wire.rows.find(r => r.kind === kind && pred(r)),
   } as unknown as W
   // Each shape a line can meet, with the round on the ground that holds it, so a line far off is not tried.
-  const placed = shapes(w).filter(p => LINE[p.word]).map(p => ({ p, ...words[p.word].middle(p.shape[p.word]) }))
+  const k = kept(w, 'particle3d')
   return (from, dir, far) => {
     let best: { t: number; normal: number[] } | undefined
-    for (const { p, x, z, reach } of placed) {
-      if (Math.hypot(x - from[0], z - from[2]) > reach + far) continue
+    for (const n of around(k, from[0], from[2], far)) {
+      const p = k.placed[n], { x, z, reach } = k.middles[n]
+      if (!LINE[p.word] || Math.hypot(x - from[0], z - from[2]) > reach + far) continue
       const hit = LINE[p.word](p.shape[p.word], from, dir, far)
       if (hit && (!best || hit.t < best.t)) best = hit
     }

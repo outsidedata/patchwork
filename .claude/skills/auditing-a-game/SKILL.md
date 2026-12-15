@@ -253,24 +253,6 @@ old code first.
 
 ### Old code a game writes around (prime-directive, writing-the-look, building-the-hud, input-and-seats)
 
-A plugin with no row, or one only its browser half reads, has no prefab, and fixed data is never put
-in `prefabs` (prime-directive). Three plugins of core read their fixed numbers off a prefab, so a
-scene that uses them gives one. Each is a break, migrated in one change, every file that uses it
-and every test (prime-directive, When old code disagrees), built through `building-a-plugin`: the
-first two by the job that uses the plugin, before anything else, and the third by the job it is in
-the way of. Each phase skill lists once every file its move touches; the audit points there.
-
-- **render3d's and environment3d's numbers on `prefabs.render3d` and `prefabs.environment3d`.**
-  Their home is `world.render3d` and `world.environment3d`, and the job that uses either moves them
-  there first (`writing-the-look`, Where the look's numbers go, which lists every file the move
-  touches), so a game that lists render3d or environment3d always meets it. Find: `grep -nE
-  "\"(render3d|environment3d)\"" games/<game>/*.scene.json`, read for which block each is in. A camera
-  written under `world.render3d` with the move not made is read by nothing and the scene draws
-  nothing; it is never moved back into the prefab.
-- **The store's starting values on `prefabs.store`.** Their home is `world.store`, and the job that
-  uses the store moves them there first (`building-the-hud`, step 9, which lists every file the move
-  touches), so a game that lists `store` always meets it. Find: `grep -n '"store"'
-  games/<game>/*.scene.json`, read for the prefab.
 - **The stick's deadzone on the `player` prefab.** `bind` and `control` both read
   `world.player.deadzone` (`deadzone()` in `plugins/player/player.plugin.ts`), and a table that
   holds a side of a stick throws `the player table holds a side of a stick, and the scene gives no
@@ -296,11 +278,6 @@ the way of. Each phase skill lists once every file its move touches; the audit p
   rule and server half read for an import from three outside its maths. Home: `plugins/math`, `math.sin(a)` for
   `Math.sin(a)`, `math.pow(a, b)` for `a ** b`, and three's vectors, quaternions and matrices for the
   rest (`designing-a-kind`, Maths in a rule).
-- **The die rolled in a scene with no seed.** It throws `scene has no seed` the step it first rolls.
-  Find: `grep -rnF ".die()" games/<game> --include='*.ts' --exclude='*.test.ts'`, the game's own
-  plugins included, then `grep -n '"seed"' games/<game>/*.scene.json` for each scene whose rules roll.
-  A plugin rolls too: a skydome3d weather that thunders rolls the die, so its scene has a seed
-  (`writing-the-look`). Home: `world.seed` in that scene, or in the manager's `world` for every scene.
   A generated level's seed is never `world.seed`: it is a `seed` key of its recipe (`building-a-level`).
 - **Memory between steps off the row.** A browser that arrives later is sent rows and nothing else.
   Find: `grep -nE "^(let|var) |^const [A-Za-z_]+ *= *(new |\[|\{)"` over the rule files and the game's

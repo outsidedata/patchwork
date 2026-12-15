@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { bake, tools } from './bake.ts'
+import { bake, skips, tools } from './bake.ts'
 import { downloads, fakeLibrary, fakeProng, fakeSet } from './cc0.fake.ts'
 
 let root: string
@@ -279,5 +279,26 @@ describe('bake', () => {
     game('racer', `(await import('node:fs')).writeFileSync(${JSON.stringify(seen)}, t.scratch('x')); throw new Error('bake broke')`)
     await expect(bake('racer', root, fakes())).rejects.toThrow('bake broke')
     expect(fs.existsSync(path.dirname(fs.readFileSync(seen, 'utf8')))).toBe(false)
+  })
+})
+
+describe('--skip', () => {
+  it('is no skip and leaves the arguments alone when it is not given', () => {
+    const argv = ['node', 'bake.ts', 'demo_plants3d', 'shop']
+    expect(skips(argv)).toEqual(new Set())
+    expect(argv).toEqual(['node', 'bake.ts', 'demo_plants3d', 'shop'])
+  })
+  it('is taken out wherever it stands, so the scene stays the fourth argument, its words trimmed and once each', () => {
+    const before = ['node', 'bake.ts', 'demo_plants3d', '--skip', 'model, nav,model', 'shop']
+    expect(skips(before)).toEqual(new Set(['model', 'nav']))
+    expect(before[3]).toBe('shop')
+    const after = ['node', 'bake.ts', 'demo_plants3d', 'shop', '--skip', 'lightmap']
+    expect(skips(after)).toEqual(new Set(['lightmap']))
+    expect(after).toEqual(['node', 'bake.ts', 'demo_plants3d', 'shop'])
+  })
+  it('throws naming the five words for a word not one of them and for no list', () => {
+    expect(() => skips(['n', 'b', 'g', '--skip', 'modle'])).toThrow('--skip takes model, nav, rooms, crowd, lightmap; modle is none of them')
+    expect(() => skips(['n', 'b', 'g', '--skip'])).toThrow('--skip takes model, nav, rooms, crowd, lightmap; an empty list is none of them')
+    expect(() => skips(['n', 'b', 'g', '--skip', ','])).toThrow('an empty list')
   })
 })

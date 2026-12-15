@@ -64,7 +64,7 @@ Each is a step in `games/<game>/assets/<game>.bake.ts`, which `yarn bake <game>`
 | a prop, building, vehicle or title from a Blender script of the game's | `blender` runs the script into `scratch`, `pack` writes the glb | the script and the packed glb |
 | trees | the library's `trees/trees.py` from the game's `<name>.trees.json`, its leaf sets asked of `texture` first | the spec and the packed glb |
 | grass clumps | the library's `foliage/foliage.py` from `<name>.foliage.json` | the spec and the packed glb |
-| a Mixamo character | the library's FBX, named in its rig file's `bodies`, baked by `plugins/anim/anim.export.py`, which packs it itself, and its table written back by `merge-table.mjs` (`using-mixamo-assets`) | the rig file and the packed glb |
+| a Mixamo character | the library's FBX, named in its rig file's `bodies`, baked by the game's bake calling `bakeRig` (`plugins/anim/anim.bake.ts`), which runs `plugins/anim/anim.export.py`, which packs it itself, and writes its table back with `merge-table.mjs` (`using-mixamo-assets`) | the rig file and the packed glb |
 | engine and other made sounds | the library's `sounds/sounds.mjs` from `<game>.sounds.json` | the spec and the sounds |
 | a texture a script draws with | `texture(zip)`: the set's maps from the library, downloaded into it first when missing | nothing of the set |
 | ground and surface textures | the game's `cc0-textures.json`, cut by the bake to `.webp` before the bake file runs (`scripts/cc0.ts`) | the json and the `.webp` maps, so the game boots with no bake |

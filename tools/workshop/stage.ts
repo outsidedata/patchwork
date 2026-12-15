@@ -4,7 +4,8 @@
 //
 // `stage(found, view)` builds it in the box `view` from one entry of the server's particles summary
 // (`/api/particles`, `/api/particles/<game>`): the loader (its catalogue the scene's sheets), particle3d,
-// lights3d and instances3d when the scene lists them, and render3d with the scene's own prefab (its tone,
+// lights3d and instances3d when the scene lists them, supershader3d and item3d when it lists both (a layer's
+// `item` word is drawn as copies of an item), and render3d with the scene's own prefab (its tone,
 // exposure and bloom), every mod the scene's world names loaded as a truth loads them. On it: a grid of
 // 1 m squares on the ground, y 0; a stick of 1.8 m, a person, beside the middle; the stage's own sky and
 // sun, for what a word draws lit; and the bomb box3d throws across it (`thrown.ts`), hidden until shown.
@@ -69,6 +70,8 @@ import { gpuparticle3d } from '#plugins/gpuparticle3d/gpuparticle3d.plugin.ts'
 import { gpgpu3d } from '#plugins/gpgpu3d/gpgpu3d.plugin.ts'
 import { lights3d } from '#plugins/lights3d/lights3d.plugin.ts'
 import { instances3d } from '#plugins/instances3d/instances3d.plugin.ts'
+import { supershader3d } from '#plugins/supershader3d/supershader3d.plugin.ts'
+import { item3d } from '#plugins/item3d/item3d.plugin.ts'
 import { ui3d } from '#plugins/ui3d/ui3d.plugin.ts'
 import { dither3d } from '#plugins/dither3d/dither3d.plugin.ts'
 import { skydome3d } from '#plugins/skydome3d/skydome3d.plugin.ts'
@@ -194,6 +197,8 @@ export async function stage(found: Found, view: HTMLElement, ui?: Ui3dScene, { s
   if (solid) P.gpgpu3d = gpgpu3d()
   if (found.plugins.includes('lights3d')) P.lights3d = lights3d()
   if (found.plugins.includes('instances3d')) P.instances3d = instances3d()
+  if (found.plugins.includes('supershader3d')) P.supershader3d = supershader3d()
+  if (found.plugins.includes('item3d')) P.item3d = item3d()
   if (ui) P.ui3d = ui3d()
   if (found.plugins.includes('dither3d')) P.dither3d = dither3d()
   const canvas = document.createElement('canvas')

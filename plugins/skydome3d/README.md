@@ -63,6 +63,19 @@ sea and for what render3d's overlay draws.
 5. To measure what a part of the sky costs, name it in `world.skydome3d.off` and it is not drawn:
    `dome`, `gradient`, `stars`, `moon`, `sun`, `flash`, `fog`, `environment`, `shadow`.
 
+6. To tune the sky on a dev page, hand skydome3d's panel (`skydome3d.panel.ts`) the page's lil-gui
+   panel once, then the page's plugins and the scene's truth every frame. It builds a `sky` folder for
+   each new client whose scene has `world.skydome3d`: the row's clock (with a truth in the tab), every
+   colour and number of the look and the shadow, set on the page's copy of the world, and a button that
+   copies them as JSON.
+
+   ```js
+   import { panel as skyPanel } from '#plugins/skydome3d/skydome3d.panel.ts'
+   const sky = skyPanel(gui)
+   // each frame
+   sky(page.client?.plugins, window.__scenes?.get(page.name))
+   ```
+
 ## Plugins it works with
 
 - **render3d**: its scene, exposure, renderer (for PMREM), splice and reversed-depth shadows.

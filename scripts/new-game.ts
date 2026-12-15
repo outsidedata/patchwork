@@ -1,7 +1,11 @@
-// Makes a new game: `node --experimental-strip-types scripts/new-game.ts <name>` (`yarn new-game
-// <name>`) writes `games/<name>/` under the working directory, `games/` too when there is none: a
-// game of one scene, `main` (`play` for a game named `main`, whose manager is `main.scene.json`), 960
-// by 540, serving on the port after the highest the games there use, or 9001. It is a folder of its
+// Makes a new game: `node --experimental-strip-types scripts/new-game.ts <name> [options]` (`yarn
+// new-game <name> [options]`) writes `games/<name>/` under the working directory, `games/` too when
+// there is none. The options (`OPTIONS`, `yarn new-game --help`) are `--scene` (`main`, or `play` for a
+// game named `main`, whose manager is `main.scene.json`), `--width` and `--height` (960 by 540),
+// `--seats` (1), `--port` (the port after the highest the games there use, or 9001), `--look` (`2d`,
+// or `3d`: `LOOKS`) and `--dry-run`, which checks everything and writes nothing. With only a name it
+// writes the game described here, drawn on render2d; `--look 3d` draws it on render3d in metres, with
+// a `ground` kind (`ground.sim.ts`, `ground.client.ts`) for the floor and its light. It is a folder of its
 // own in `games/` holding what the scenemanager's header says a game is (`addons/scenemanager`), a
 // game of one scene with one seat that starts at a `start` actor:
 //   <game>.scene.json   the manager: its `scenemanager` prefab naming the one scene, which every
@@ -26,13 +30,16 @@
 //                       moved by `move`.
 // Every page is the same as every game's but for the files it imports.
 //
-// `make` writes the files of { name, scene, width, height } through a `Disk` and answers { files,
-// port }. It refuses, writing nothing, a name that is no lower-case letter then letters, digits and
-// underscores, one of its kinds' (`start`, `player`, `body`), a plugin's or an addon's, a game's that
-// is there, a scene named as the game, and a size that is no whole number of pixels from 1 to 8192.
+// `make` writes the files of { name, scene, width, height, seats, port, look } through a `Disk`, or with
+// `{ dry: true }` writes nothing, and answers { files, port }. It refuses, writing nothing, a name
+// that is no lower-case letter then letters, digits and underscores, one of its kinds' (`start`,
+// `player`, `body`, and the look's own), a plugin's or an addon's, a game's that is there, a scene
+// named as the game, a size that is no whole number of pixels from 1 to 8192, a seat count outside 1
+// to `SEATS`, a port outside 1024 to 65535 or another game's, and a look `LOOKS` has not.
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
 
 const NAME = /^[a-z][a-z0-9_]*$/
 const SCENE = /^[a-z0-9][a-z0-9-]*$/
@@ -92,6 +99,169 @@ async function ports(files: Disk): Promise<number[]> {
   return out
 }
 
+// What differs between a game drawn flat and one drawn in three dimensions. `2d` is drawn on render2d in
+// the canvas's pixels, its starts spread along the canvas's middle; `3d` on render3d in metres, its
+// starts 2 m apart across the ground, with a `ground` actor drawing the floor and the light. Every number
+// a look gives the game is in its scene file or its definitions, `assets/<game>.json`.
+export type Look = '2d' | '3d'
+type LookFiles = (name: string, at: (f: string) => string) => Record<string, string>
+export const LOOKS: Record<Look, {
+  renderer: string
+  kinds: string[]
+  origin: number[]
+  prefabs: Record<string, unknown>
+  extraPrefabs: Record<string, unknown>
+  actors: Record<string, unknown>[]
+  start(slot: number, seats: number, width: number, height: number): number[]
+  files: LookFiles
+}> = {
+  '2d': {
+    renderer: 'render2d',
+    kinds: [],
+    origin: [0, 0],
+    prefabs: {},
+    extraPrefabs: {},
+    actors: [],
+    start: (slot, seats, width, height) => [width * (slot + 1) / (seats + 1), height / 2],
+    files: () => ({}),
+  },
+  '3d': {
+    renderer: 'render3d',
+    kinds: ['ground'],
+    origin: [0, 0, 0],
+    prefabs: { render3d: { camera: { fov: 55, near: 0.1, far: 300, at: [0, 9, 14], look: [0, 0, 0] }, pixelRatio: 1, tone: 'neutral' } },
+    extraPrefabs: { ground: {} },
+    actors: [{ is: 'ground' }],
+    start: (slot, seats) => [(slot - (seats - 1) / 2) * 2, 0, 0],
+    files: (name, at) => ({
+      [at('ground.sim.ts')]: [
+        `// The floor and its light: one \`ground\` actor of the scene, with no rule. It is drawn from its`,
+        `// definition in \`assets/${name}.json\`.`,
+        "import type { Kind } from '#engine/engine.ts'",
+        '',
+        'export const ground: Kind = {}',
+        '',
+      ].join('\n'),
+      [at('ground.client.ts')]: [
+        `// The floor, a square \`size\` metres across of \`colour\`, lit by a sun of \`sun.colour\` and`,
+        `// \`sun.intensity\` shining from \`sun.at\` and a sky light of \`sky\` [sky, ground, intensity]: its`,
+        `// definition in \`assets/${name}.json\`.`,
+        "import type * as THREE from 'three'",
+        "import type { Row } from '#engine/engine.ts'",
+        "import type { Plugins } from '#engine/browser.ts'",
+        "import { def } from '#plugins/loader/loader.sim.ts'",
+        '',
+        'let made: THREE.Object3D[] = []',
+        '',
+        'export function setup(row: Row, plugins: Plugins) {',
+        '  const { THREE: T, scene, dress } = plugins.render3d',
+        '  const { size, colour, sun, sky } = def(plugins.wire, row.kind)',
+        '  const floor = new T.Mesh(new T.PlaneGeometry(size, size), dress(new T.MeshStandardMaterial({ color: colour, roughness: 0.9 })))',
+        '  floor.rotation.x = -Math.PI / 2',
+        '  floor.receiveShadow = true',
+        '  const light = new T.DirectionalLight(sun.colour, sun.intensity)',
+        '  light.position.set(sun.at[0], sun.at[1], sun.at[2])',
+        '  light.castShadow = true',
+        '  made = [floor, light, new T.HemisphereLight(sky[0], sky[1], sky[2])]',
+        '  for (const m of made) scene.add(m)',
+        '}',
+        '',
+        'export function tick() {}',
+        '',
+        'export function remove(plugins: Plugins) {',
+        '  for (const m of made) plugins.render3d.scene.remove(m)',
+        '  made = []',
+        '}',
+        '',
+      ].join('\n'),
+      [at('body.sim.ts')]: [
+        "// One seat's body: where it stands (`pos` [x, y, z], in metres) and `move`, the way its seat's keys",
+        '// point, at most a unit long: its x runs along x, its y along z. Each step it runs `speed` metres a',
+        `// second along \`move\`; \`speed\` is its definition in \`assets/${name}.json\`. Every seat is sent`,
+        "// every body; the `player` row, which only its own seat is sent, holds this row's id. `before` ends",
+        "// this row when no `player` row names it, which is what happens when its connection leaves.",
+        "import type { Kind } from '#engine/engine.ts'",
+        "import { def } from '#plugins/loader/loader.sim.ts'",
+        '',
+        'export const body: Kind = {',
+        '  before(me, _dt, w) {',
+        "    if (!w.all('player').some(p => p.data.body === me.id)) w.end(me)",
+        '  },',
+        '  tick(me, dt, w) {',
+        '    const [x, z] = me.data.move',
+        '    if (!x && !z) return',
+        '    const step = def(w, me.kind).speed * dt',
+        '    me.data.pos = [me.data.pos[0] + x * step, me.data.pos[1], me.data.pos[2] + z * step]',
+        '  },',
+        '  acts: {',
+        "    // A way across the ground, from the page: two numbers, kept to a unit's length at most.",
+        '    move(me, _w, _seat, x: unknown, y: unknown) {',
+        "      if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) return",
+        '      const len = Math.hypot(x, y)',
+        '      me.data.move = len > 1 ? [x / len, y / len] : [x, y]',
+        '    },',
+        '  },',
+        '}',
+        '',
+      ].join('\n'),
+      [at('body.client.ts')]: [
+        `// One seat's body: a box \`size\` metres on a side of \`colour\`, its definition in`,
+        `// \`assets/${name}.json\`, standing on the ground at the row's \`pos\`.`,
+        "import type * as THREE from 'three'",
+        "import type { Row } from '#engine/engine.ts'",
+        "import type { Plugins } from '#engine/browser.ts'",
+        "import { def } from '#plugins/loader/loader.sim.ts'",
+        '',
+        'let box: THREE.Mesh',
+        'let half = 0',
+        '',
+        'export function setup(row: Row, plugins: Plugins) {',
+        '  const { THREE: T, scene, dress } = plugins.render3d',
+        '  const { size, colour } = def(plugins.wire, row.kind)',
+        '  half = size / 2',
+        '  box = new T.Mesh(new T.BoxGeometry(size, size, size), dress(new T.MeshStandardMaterial({ color: colour, roughness: 0.5 })))',
+        '  box.castShadow = box.receiveShadow = true',
+        '  scene.add(box)',
+        '  tick(row)',
+        '}',
+        '',
+        'export function tick(row: Row) {',
+        '  box.position.set(row.data.pos[0], row.data.pos[1] + half, row.data.pos[2])',
+        '}',
+        '',
+        'export function remove(plugins: Plugins) {',
+        '  plugins.render3d.scene.remove(box)',
+        '  box.geometry.dispose()',
+        '}',
+        '',
+      ].join('\n'),
+      [at(`assets/${name}.json`)]: JSON.stringify({
+        body: { speed: 6, size: 1, colour: '#e8c547' },
+        ground: { size: 40, colour: '#4a5a3c', sun: { colour: '#fff4e0', intensity: 2.5, at: [8, 14, 6] }, sky: ['#9fc4ff', '#3a3020', 0.8] },
+      }, null, 2) + '\n',
+    }),
+  },
+}
+
+// The command's options: each one's flag, its type, its default as `--help` shows it, and its rule, the
+// sentence `--help` shows and a refusal of it quotes. `make` holds the checks; this is what they are.
+export const OPTIONS = {
+  scene: { type: 'string', default: 'main (play for a game named main)', rule: 'lower-case letters, digits and dashes, not the game\'s name' },
+  width: { type: 'string', default: '960', rule: 'a whole number of pixels from 1 to 8192' },
+  height: { type: 'string', default: '540', rule: 'a whole number of pixels from 1 to 8192' },
+  seats: { type: 'string', default: '1', rule: 'a whole number from 1 to 16' },
+  port: { type: 'string', default: 'the highest a game there serves on, plus 1, or 9001', rule: 'a whole number from 1024 to 65535 no other game serves on' },
+  look: { type: 'string', default: '2d', rule: `one of ${Object.keys(LOOKS).join(', ')}` },
+  'dry-run': { type: 'boolean', default: 'off', rule: 'check everything and list what would be written, writing nothing' },
+  help: { type: 'boolean', default: 'off', rule: 'print this and write nothing' },
+} as const
+export const SEATS = 16
+
+export function usage() {
+  const rows = Object.entries(OPTIONS).map(([k, o]) => `  --${k}${o.type === 'string' ? ' <value>' : ''}\n      ${o.rule}; default ${o.default}`)
+  return ['usage: yarn new-game <name> [options]', '', 'a name is a lower-case letter and then lower-case letters, digits and underscores', '', 'options:', ...rows, ''].join('\n')
+}
+
 const page = (title: string, comment: string[], imports: string[], body: string[]) => [
   '<!doctype html>',
   '<html>',
@@ -127,8 +297,9 @@ const MOUNT = [
 ]
 
 // The files of game `name`, its scene `scene` of `width` by `height`, serving on `port`.
-export function gameFiles(name: string, scene: string, width: number, height: number, port: number): Record<string, string> {
+export function gameFiles(name: string, scene: string, width: number, height: number, port: number, seats = 1, look: Look = '2d'): Record<string, string> {
   const dt = 1 / 60
+  const L = LOOKS[look]
   const at = (f: string) => `games/${name}/${f}`
   const json = (v: unknown) => JSON.stringify(v, null, 2) + '\n'
   return {
@@ -140,7 +311,7 @@ export function gameFiles(name: string, scene: string, width: number, height: nu
       },
       actors: [{ is: 'scenemanager' }],
       plugins: ['scenemanager'],
-      seats: 1,
+      seats,
     }),
     [at(`${name}.sim.ts`)]: [
       `// The manager. One row, naming ${scene} and that every connection enters it.`,
@@ -155,20 +326,23 @@ export function gameFiles(name: string, scene: string, width: number, height: nu
         defs: name,
         loader: { assets: { [name]: { type: 'json', url: `/games/${name}/assets/${name}.json`, preload: true } } },
       },
-      plugins: ['loader', 'scenemanager', 'player', 'render2d', 'stats'],
-      seats: 1,
+      plugins: ['loader', 'scenemanager', 'player', L.renderer, 'stats'],
+      seats,
       prefabs: {
         engine: { dt, width, height },
         scenemanager: { out: {} },
         loader: {},
+        ...L.prefabs,
         player: { seat: 0, body: 0 },
-        start: { slot: 0, pos: [0, 0] },
-        body: { pos: [0, 0], move: [0, 0] },
+        start: { slot: 0, pos: L.origin },
+        body: { pos: L.origin, move: [0, 0] },
+        ...L.extraPrefabs,
       },
       actors: [
         { is: 'scenemanager' },
         { is: 'loader' },
-        { is: 'start', slot: 0, pos: [width / 2, height / 2] },
+        ...L.actors,
+        ...Array.from({ length: seats }, (_, slot) => ({ is: 'start', slot, pos: L.start(slot, seats, width, height) })),
       ],
     }),
     [at(`${scene}.sim.ts`)]: [
@@ -181,9 +355,10 @@ export function gameFiles(name: string, scene: string, width: number, height: nu
       "import { player } from './player.sim.ts'",
       "import { start } from './start.sim.ts'",
       "import { body } from './body.sim.ts'",
+      ...L.kinds.map(k => `import { ${k} } from './${k}.sim.ts'`),
       `import file from './${scene}.scene.json' with { type: 'json' }`,
       '',
-      'export const sim: Sim = { scenemanager, loader, player, start, body }',
+      `export const sim: Sim = { scenemanager, loader, player, start, body${L.kinds.map(k => `, ${k}`).join('')} }`,
       '',
       'export const scene = file as Scene',
       '',
@@ -240,7 +415,8 @@ export function gameFiles(name: string, scene: string, width: number, height: nu
       '}',
       '',
     ].join('\n'),
-    [at('body.sim.ts')]: [
+    ...L.files(name, at),
+    ...(look !== '2d' ? {} : { [at('body.sim.ts')]: [
       "// One seat's body: where it stands (`pos`, in the canvas's pixels) and `move`, the way its seat's",
       '// keys point, at most a unit long. Each step it runs `speed` pixels a second along `move`; `speed` is',
       `// its definition in \`assets/${name}.json\`. Every seat is sent every body; the \`player\` row, which`,
@@ -298,7 +474,7 @@ export function gameFiles(name: string, scene: string, width: number, height: nu
     ].join('\n'),
     [at(`assets/${name}.json`)]: json({
       body: { speed: 240, size: 32, colour: '#e8c547' },
-    }),
+    }) }),
     [at('index.html')]: page(name, [
       'One manager truth and the scenes its row names, all in this tab, and one seat on them.',
       'The page holds one client, for the scene the seat is on: `view` makes it when the seat',
@@ -401,32 +577,86 @@ export function gameFiles(name: string, scene: string, width: number, height: nu
   }
 }
 
-export async function make(body: unknown, files: Disk) {
-  const b = body as { name?: unknown; scene?: unknown; width?: unknown; height?: unknown } | null
-  const name = b?.name, scene = b?.scene, width = b?.width, height = b?.height
+const whole = (k: string, v: unknown, lo: number, hi: number, rule: string) => {
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < lo || v > hi) throw new Error(`a game's ${k} is ${rule}, and not ${JSON.stringify(v)}`)
+  return v
+}
+
+// Checks every field before writing anything, then writes the game, or with `dry` writes nothing, and
+// answers the files and port either way. A field left out takes its default (`OPTIONS`).
+export async function make(body: unknown, files: Disk, { dry = false } = {}) {
+  const b = body as { name?: unknown; scene?: unknown; width?: unknown; height?: unknown; seats?: unknown; port?: unknown; look?: unknown } | null
+  const name = b?.name
   if (typeof name !== 'string' || !NAME.test(name)) throw new Error(`a game's name is a lower-case letter and then lower-case letters, digits and underscores, and not ${JSON.stringify(name)}`)
+  const scene = b?.scene ?? (name === 'main' ? 'play' : 'main')
   if (typeof scene !== 'string' || !SCENE.test(scene)) throw new Error(`a scene's name is lower-case letters, digits and dashes, and not ${JSON.stringify(scene)}`)
   if (scene === name) throw new Error(`the scene cannot be named ${name}: ${name}.scene.json is the game's manager`)
-  for (const [k, v] of [['width', width], ['height', height]] as const)
-    if (typeof v !== 'number' || !Number.isInteger(v) || v < 1 || v > 8192) throw new Error(`a game's ${k} is a whole number of pixels from 1 to 8192, and not ${JSON.stringify(v)}`)
-  if (KINDS.includes(name)) throw new Error(`a game cannot be named ${name}: ${name}.sim.ts is the rule of its ${name} kind`)
+  const width = whole('width', b?.width ?? 960, 1, 8192, OPTIONS.width.rule)
+  const height = whole('height', b?.height ?? 540, 1, 8192, OPTIONS.height.rule)
+  const seats = whole('seats', b?.seats ?? 1, 1, SEATS, OPTIONS.seats.rule)
+  const look = b?.look ?? '2d'
+  if (typeof look !== 'string' || !Object.hasOwn(LOOKS, look)) throw new Error(`a game's look is ${OPTIONS.look.rule}, and not ${JSON.stringify(look)}`)
+  if ([...KINDS, ...LOOKS[look as Look].kinds].includes(name)) throw new Error(`a game cannot be named ${name}: ${name}.sim.ts is the rule of its ${name} kind`)
   for (const home of ['plugins', 'addons'])
     if ((await files.list(`${home}/${name}`).catch(() => [] as string[])).length) throw new Error(`a game cannot be named ${name}: ${home}/${name} is ${home === 'plugins' ? 'a plugin' : 'an addon'} of that name`)
   if ((await files.list(`games/${name}`).catch(() => [] as string[])).length) throw new Error(`there is a game ${name} already: games/${name} has files`)
   const taken = await ports(files)
-  const port = taken.length ? Math.max(...taken) + 1 : 9001
-  const made = gameFiles(name, scene, width as number, height as number, port)
-  for (const [p, text] of Object.entries(made)) await files.write(p, text)
+  let port: number
+  if (b?.port === undefined) port = taken.length ? Math.max(...taken) + 1 : 9001
+  else {
+    port = whole('port', b.port, 1024, 65535, OPTIONS.port.rule)
+    if (taken.includes(port)) throw new Error(`a game's port is ${OPTIONS.port.rule}, and another game serves on ${port}`)
+  }
+  const made = gameFiles(name, scene, width, height, port, seats, look as Look)
+  if (!dry) for (const [p, text] of Object.entries(made)) await files.write(p, text)
   return { files: Object.keys(made), port }
 }
 
-export const newGame = (name: string, root: string) =>
-  make({ name, scene: name === 'main' ? 'play' : 'main', width: 960, height: 540 }, disk(root))
+export const newGame = (name: string, root: string) => make({ name }, disk(root))
+
+// The command line, `argv` without node and the script, read into `make`'s body. It refuses an option
+// it does not know, one with no value, one given twice and a second name.
+export function parse(argv: string[]) {
+  const { values: v, positionals, tokens } = parseArgs({ args: argv, options: Object.fromEntries(Object.entries(OPTIONS).map(([k, o]) => [k, { type: o.type }])) as any, strict: true, allowPositionals: true, tokens: true })
+  const values = v as Record<string, string | boolean | undefined>
+  const seen = new Set<string>()
+  for (const t of tokens!) if (t.kind === 'option') {
+    if (seen.has(t.name)) throw new Error(`--${t.name} is given twice`)
+    seen.add(t.name)
+  }
+  if (positionals.length > 1) throw new Error(`a game has one name, and not ${positionals.join(' ')}`)
+  const num = (k: string) => (values[k] === undefined ? undefined : /^\d+$/.test(values[k] as string) ? Number(values[k]) : values[k])
+  return {
+    help: !!values.help,
+    dry: !!values['dry-run'],
+    body: { name: positionals[0], scene: values.scene, width: num('width'), height: num('height'), seats: num('seats'), port: num('port'), look: values.look },
+  }
+}
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const argv = process.argv.slice(2)
+  let args: ReturnType<typeof parse>
   try {
-    const { files, port } = await newGame(process.argv[2] ?? '', process.cwd())
+    args = parse(argv)
+  } catch (e) {
+    console.error(`${(e as Error).message}\n\n${usage()}`)
+    process.exit(1)
+  }
+  if (args.help || !args.body.name) {
+    console.log(usage())
+    process.exit(args.help ? 0 : 1)
+  }
+  try {
+    const { files, port } = await make(args.body, disk(process.cwd()), { dry: args.dry })
+    const name = args.body.name
     console.log(`${files.join('\n')}\nserving on ${port}`)
+    if (args.dry) console.log('(dry run: nothing written)')
+    else console.log([
+      '',
+      `play it:    yarn dev, then open /games/${name}/index.html on the address it prints`,
+      `serve it:   node --experimental-strip-types games/${name}/${name}.server.ts, then open /games/${name}/client.html`,
+      `test it:    yarn vitest run games/${name}`,
+    ].join('\n'))
   } catch (e) {
     console.error((e as Error).message)
     process.exit(1)

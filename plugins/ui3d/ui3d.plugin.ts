@@ -5,8 +5,7 @@
 // Showing a thing. An actor shows a thing with `show(key, make, look)` in its `tick`, every frame it
 // wants it shown, as it shows a thing on a `ui` panel: `make` runs the first frame, handing back the
 // THREE object to show (or undefined while it cannot yet, a model still coming, and is asked again
-// the next frame), and the same object comes back every frame after. A key shown twice in one frame
-// throws. After a frame in which nobody showed a key, its thing is taken out of the overlay; the object
+// the next frame), and the same object comes back every frame after. After a frame in which nobody showed a key, its thing is taken out of the overlay; the object
 // stays the game's, which made it and lets it go. A thing shown again after that is new: its clock
 // starts again.
 //
@@ -298,7 +297,6 @@ export function ui3d() {
 
   const me = {
     show(key: string, makeOrName: (() => THREE.Object3D | undefined) | string, given?: Look | string): THREE.Object3D | undefined {
-      if (shown.includes(key)) throw new Error(`ui3d showed ${key} twice in one frame`)
       const name = typeof makeOrName === 'string' ? makeOrName : typeof given === 'string' ? given : undefined
       const look = name === undefined ? given as Look : named(name)
       if (!look) return undefined
@@ -320,7 +318,7 @@ export function ui3d() {
         plugins!.render3d.overlay.scene.add(holder)
       }
       it.look = look
-      shown.push(key)
+      if (!shown.includes(key)) shown.push(key)
       return it.object
     },
     look(name: string): Look | undefined { return named(name) },

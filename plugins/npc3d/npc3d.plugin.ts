@@ -31,7 +31,7 @@
 import type * as THREE from 'three'
 import type { Row } from '#engine/engine.ts'
 import type { Plugins } from '#engine/browser.ts'
-import { json } from '#plugins/loader/loader.sim.ts'
+import { defsOf } from '#plugins/loader/loader.sim.ts'
 import { bodyOf, eyes, type Fact, type Noticing, type Route, type Sound } from './npc3d.sim.ts'
 import { drawn as pieced } from '#plugins/shapes3d/shapes3d.kinematics3d.ts'
 
@@ -128,7 +128,7 @@ export function npc3d() {
     tick(plugins: Plugins) {
       const wire = plugins.wire
       const T = plugins.render3d.THREE as typeof THREE
-      const defs = json(wire, wire.scene.world!.defs)
+      const defs = defsOf(wire)
       // The moment render3d draws, and the time of the step the rows are of.
       const dt = wire.scene.prefabs.engine.dt
       const drawn = (wire.between === undefined ? wire.n : wire.n - 1 + wire.between) * dt
@@ -138,11 +138,11 @@ export function npc3d() {
       // The time `o`, which goes with `row`, is placed at: the moment drawn, with render3d's teleport
       // up, for a body that answers for any moment; the step's, eased by render3d, for any other.
       const follow = (o: THREE.Object3D, row: Row) => {
-        const continuous = bodyOf(row.kind, defs[row.kind]).continuous
+        const continuous = bodyOf(wire.scene.world!, row.kind, defs[row.kind]).continuous
         o.userData.teleport = continuous
         return continuous ? drawn : time
       }
-      const where = (o: THREE.Object3D, row: Row) => bodyOf(row.kind, defs[row.kind]).where(row, follow(o, row))
+      const where = (o: THREE.Object3D, row: Row) => bodyOf(wire.scene.world!, row.kind, defs[row.kind]).where(row, follow(o, row))
       const npcs = rows.filter(r => defs[r.kind]?.sight)
 
       const fanned = new Set<number>()
@@ -163,7 +163,7 @@ export function npc3d() {
           fan = { cone: put(plugins, cone), edge: put(plugins, edge), coneOf: s.cone, rangeOf: s.range, edgeConeOf: edgeCone, edgeRangeOf: edgeRange }
           fans.set(row.id, fan)
         }
-        const body = bodyOf(row.kind, defs[row.kind])
+        const body = bodyOf(wire.scene.world!, row.kind, defs[row.kind])
         const at = follow(fan.cone, row)
         follow(fan.edge, row)
         const [x, y, z] = body.where(row, at)

@@ -7,7 +7,7 @@
 // a material or a mesh: the glb's node `pro-ng` says it in its extras' `vertex` (pack.mjs, VERTEX): the meshes to draw,
 // each of the shader's vertex inputs as the glb's attributes' numbers, and the number an input reads on a mesh that has
 // not its attribute; and in its extras' `courses`, the course table's rows (`world3d.plugin.ts`, The course table).
-// `unpack(bytes)` reads it: each mesh the extras name with every input read off its attributes (meshopt-compressed
+// `unpack(bytes)` reads it: each mesh the extras name, by its name, with every input read off its attributes (meshopt-compressed
 // views decoded), or its default, and its joints, weights and morph targets; the skin; the animations.
 // `assemble(T, unpacked, looks, material)` puts every mesh's vertices into one geometry, each input its own
 // attribute, and every triangle into the run of the draw call that draws its material (its vertices' `lookId`, the
@@ -52,10 +52,11 @@ type Gltf = {
   animations?: { name: string; channels: { sampler: number; target: { node?: number; path: string } }[]; samplers: { input: number; output: number; interpolation?: string }[] }[]
 }
 
-// a mesh's vertices: each input's numbers, `count` vertices of the input's width, and its index; on a skinned mesh
-// its joints (the skin's) and weights, four a vertex, and on a mesh with morph targets each target's moves
+// a mesh's vertices: its node's name, each input's numbers, `count` vertices of the input's width, and its index; on
+// a skinned mesh its joints (the skin's) and weights, four a vertex, and on a mesh with morph targets each target's
+// moves
 type Mesh = {
-  count: number; inputs: Record<string, Float32Array>; index: Uint32Array
+  name: string; count: number; inputs: Record<string, Float32Array>; index: Uint32Array
   joints?: Float32Array; weights?: Float32Array; targets?: { position: Float32Array; normal?: Float32Array }[]; targetNames?: string[]; morphWeights?: number[]
 }
 // a bone of the skin: its node's name, the bone it hangs from (its number among the skin's joints, -1 for none) and
@@ -136,7 +137,7 @@ export async function unpack(bytes: Uint8Array): Promise<Unpacked> {
       inputs[input] = out
     }
     const ia = gltf.accessors[prim.indices]
-    const out: Mesh = { count, inputs, index: Uint32Array.from(new ARRAYS[ia.componentType](views[ia.bufferView!].slice().buffer)) }
+    const out: Mesh = { name, count, inputs, index: Uint32Array.from(new ARRAYS[ia.componentType](views[ia.bufferView!].slice().buffer)) }
     if (prim.attributes.JOINTS_0 !== undefined) {
       if (node.skin === undefined) throw new Error(`supershader3d: the glb's mesh ${name} has joints and no skin`)
       skinned.add(node.skin)

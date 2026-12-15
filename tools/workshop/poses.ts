@@ -3,6 +3,9 @@
 // and a frame: this makes a clip whose every frame is a pose, and a game holds any frame of any clip
 // the same way.
 //
+// Opened on a game, `/poses?game=<game>`, the body is the one the game's motion3d rig names and the clip opened is
+// the rig's clip from the `poses` pack (`/api/poses/<game>`); saving writes that clip, which the game's bake reads.
+//
 // The body is one of the library's rigged characters (`/api/characters`), its FBX loaded by three as it
 // stands at the origin. Its poses are listed on the left, each a name; the one chosen is drawn. A joint
 // clicked is chosen and turned by the gizmo, about its own axes; the hips are moved too. Each pose holds
@@ -24,7 +27,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { TransformControls } from 'three/addons/controls/TransformControls.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js'
-import { boneName, restOf, retarget } from './retarget.ts'
+import { boneName, restOf, retarget, type Rest } from './retarget.ts'
 
 type Pose = { name: string; q: Record<string, number[]>; hips: number[] } // each bone's turn in its parent's frame, and the hips' place
 type Character = { name: string; fbx: string }
@@ -93,6 +96,7 @@ let body: Character | undefined
 let bones = new Map<string, THREE.Bone>() // by name without the prefix, each the first of its name
 let hipsName = ''
 let rest: Pose = { name: '', q: {}, hips: [0, 0, 0] }
+let restBones: Rest = new Map() // the body's bones at rest, read once as it loads: a clip is laid on these, never on the pose drawn
 const joints = new THREE.Group()
 scene.add(joints)
 const dot = new THREE.SphereGeometry(1, 12, 8)
@@ -135,6 +139,7 @@ async function load(c: Character) {
   if (!hips) throw new Error(`${c.name} has no skeleton`)
   hipsName = boneName(hips.name)
   rest = read('rest')
+  restBones = restOf(g)
   for (const [n, b] of bones) {
     const j = new THREE.Mesh(dot, dim)
     j.scale.setScalar(n === hipsName ? 0.035 : 0.018)
@@ -269,7 +274,7 @@ async function laid(rel: string) {
   const g = await fbxOf(packUrl(rel))
   const raw = g.animations[0]
   if (!raw) throw new Error(`${rel} holds no clip`)
-  const clip = retarget(raw, restOf(g), restOf(model!), rel)
+  const clip = retarget(raw, restOf(g), restBones, rel)
   if (!clip.tracks.length) throw new Error(`${rel} turns none of ${body!.name}'s bones`)
   const first = Math.min(...clip.tracks.map(t => t.times[0]))
   const n = Math.round((clip.duration - first) * FPS) + 1
@@ -485,6 +490,13 @@ function frame(now: number) {
   requestAnimationFrame(frame)
 }
 
+// `window.__workshop` is `{ poses, rest, bones, hipsName, camera, orbit, apply, read, worldOf, choose, open, save }`,
+// for driving the page from a console.
+;(window as any).__workshop = {
+  get poses() { return poses }, set poses(v: Pose[]) { poses = v; choose(0) }, get rest() { return rest },
+  get bones() { return bones }, get hipsName() { return hipsName }, camera, orbit, apply, read, worldOf, choose, open, save,
+}
+
 // ---------------------------------------------------------------- start
 
 try {
@@ -492,7 +504,13 @@ try {
   if (!chars.length) throw new Error('the library has no characters: characters/<name>/<name>.fbx')
   const b = $<HTMLSelectElement>('#body')
   b.innerHTML = chars.map(c => `<option>${c.name}</option>`).join('')
-  const first = new URLSearchParams(location.search).get('body') ?? (chars.some(c => c.name === 'ybot') ? 'ybot' : chars[0].name)
+  // Opened on a game (`?game=<game>`): the body and the pose clip its motion3d rig names (`/api/poses/<game>`).
+  const params = new URLSearchParams(location.search)
+  const game = params.get('game')
+  const given = game ? (await api<{ kind: string; rig: string; body: string; clips: { clip: string; name: string }[] }[]>(`/api/poses/${game}`))[0] : undefined
+  const ofGame = given && chars.find(c => c.fbx === given.body)
+  if (given && !ofGame) throw new Error(`${game}'s rig ${given.rig} names the body ${given.body}, which is no character of the library`)
+  const first = params.get('body') ?? ofGame?.name ?? (chars.some(c => c.name === 'ybot') ? 'ybot' : chars[0].name)
   b.value = first
   b.onchange = async () => {
     try {
@@ -508,7 +526,8 @@ try {
   fillPacks()
   files()
   list()
-  const open0 = new URLSearchParams(location.search).get('clip')
+  const open0 = params.get('clip') ?? given?.clips[0].name
   if (open0 && saved.some(s => s.name === open0)) { files(open0); await open(open0) }
+  if (given) say(`${game}: ${given.rig}, ${given.kind}'s clip ${given.clips[0].clip} is poses/${given.clips[0].name}.fbx`, 'ok')
 } catch (e) { fail(e) }
 requestAnimationFrame(frame)

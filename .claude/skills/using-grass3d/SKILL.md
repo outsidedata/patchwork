@@ -12,7 +12,7 @@ every seat grows the same blades from the same ground, and no rule reads one. Th
 `grass3d.sim.ts` and the README say every number; this is how a scene is put together with it.
 
 Grass is ground cover: too many things, too small, for a rule to care about. The trees bodies walk round
-and the rocks shots stop at are lod3d's (`building-a-level`).
+and the rocks shots stop at are lod3d's (`using-lod3d`).
 
 ## What the scene gives
 

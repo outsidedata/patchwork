@@ -1,0 +1,53 @@
+{
+  "full": {
+    "about": "everything as the scene gives it"
+  },
+  "no-lamp-shadows": {
+    "about": "lamps shine, none casts: no lights3d shadow atlas",
+    "world": { "lights3d": { "shadows": null } },
+    "place": { "lamps": { "casters": 0 } }
+  },
+  "no-sky-shadow": {
+    "about": "the sky's key light casts no shadow: shadow3d out",
+    "plugins": { "shadow3d": false }
+  },
+  "no-hero-shadow": {
+    "about": "no hero part in shadow3d's map",
+    "world": { "shadow3d": { "parts": { "hero": null }, "mods": { "hero": null } } }
+  },
+  "no-shadows": {
+    "about": "nothing casts a shadow: no lamp shadows, no sky shadow, no hero shadow",
+    "world": { "lights3d": { "shadows": null }, "shadow3d": { "parts": { "hero": null }, "mods": { "hero": null } } },
+    "place": { "lamps": { "casters": 0 } },
+    "plugins": { "shadow3d": false }
+  },
+  "no-lightmaps": {
+    "about": "the rooms are lit by their lamps live, no light map loaded",
+    "place": { "lightmap": null }
+  },
+  "no-environment": {
+    "about": "the sky makes no environment map",
+    "world": { "skydome3d": { "off": ["shadow", "environment"] } }
+  },
+  "no-lamps": {
+    "about": "no lamp shines: light maps and the sky light the place",
+    "place": { "lamps": { "distance": 0, "casters": 0 } }
+  },
+  "no-lights3d": {
+    "about": "lights3d off, lamps shine as three's own lights, none casting",
+    "plugins": { "lights3d": false },
+    "place": { "lamps": { "casters": 0 } }
+  },
+  "sky-only": {
+    "about": "the sky alone: no lamps, no lights3d, no light maps, no shadows but the sky's, no hero part",
+    "world": { "shadow3d": { "parts": { "hero": null }, "mods": { "hero": null } } },
+    "plugins": { "lights3d": false },
+    "place": { "lamps": { "distance": 0, "casters": 0 }, "lightmap": null }
+  },
+  "minimal": {
+    "about": "the sky's light alone, with no shadow and no environment",
+    "world": { "skydome3d": { "off": ["shadow", "environment"] } },
+    "plugins": { "lights3d": false, "shadow3d": false },
+    "place": { "lamps": { "distance": 0, "casters": 0 }, "lightmap": null }
+  }
+}

@@ -275,7 +275,7 @@ What it is before it goes, by the prime directive:
 
 - The edit to the plugin. Its code still names no game and no game kind; every fixed number it reads
   is `world.<p>`; another plugin's knowledge reaches it through a mod. It goes with every file that
-  uses what it changed and every test of them (prime directive, When old code disagrees), and with the
+  uses what it changed and every test of them, and with the
   header of the file and the plugin's README when what they say has changed (When a doc disagrees).
   `git diff upstream/master master -- <file>` shows how your file differs from core's. Only the general
   edit goes. Anything in it that names your game was in the wrong home and is moved to the game first.

@@ -5,13 +5,18 @@
 // A round is drawn with the effects its pattern's `look` names, each the page's own (particle3d's
 // `emit`): `body` carried with it, turned along the way it goes, from the frame it is first drawn
 // until it ends; `trail` thrown from where it is as it goes, stopped when it ends; and `burst` thrown
-// where it met something, back the way it came. A round that ends at the end of its life, meeting
+// where it met something, back the way it came. A look's `mark` is pressed where it met something,
+// into the face it met, by the plugin `world.volley3d.mods.mark` names (`decal3d.volley3d.ts`):
+// `mark(plugins, look, at, normal)`, the frame the round meets it; a hit with no normal (one shot
+// down) presses none, and a pattern with a `mark` in a scene naming no such mod throws, as does one
+// naming a plugin the scene does not list. A round that ends at the end of its life, meeting
 // nothing, stops its body and its trail and bursts nowhere. So this plugin is listed before
 // particle3d, which is listed before render3d: an effect it emits or moves in its `afterTick` is then
 // drawn that same frame, where listed after particle3d every round would be drawn a frame late, and
 // that throws, as a scene that names no particle3d does.
 //
-// The rounds drawn are every entry of the ledger row the last packet carried, keyed `[from, n]` as
+// The rounds drawn are every entry of the ledger row the last packet carried but one still waiting to
+// leave (its age below 0, `wait` in the sim half's `fire`), which is drawn from the frame it leaves, keyed `[from, n]` as
 // the sim half's `fire` names it, and drawn from its age: where `flight` puts it at the entry's age,
 // or, for a guided one, which no closed form flies, at the entry's `pos`. Where it met something is
 // the entry's `hit`, which the round takes the frame a packet brings it, stopping where it met and
@@ -23,11 +28,14 @@
 // One of these per client: its rounds are its scene's, and `close` forgets them, the effects being
 // particle3d's.
 import type { Plugins } from '#engine/browser.ts'
+import { mod, provided } from '#addons/scenemanager/scenemanager.addon.ts'
 import { json } from '#plugins/loader/loader.sim.ts'
 import type { Effect } from '#plugins/particle3d/particle3d.plugin.ts'
 import { check, flight, guided, patternOf, velocity, type Entry, type Numbers, type Hit, type Pattern, type Patterns } from './volley3d.sim.ts'
 
 export type Key = [number, number]
+// The page's `mark` mod: a mark of the look named pressed at `at`, into the face whose normal is `normal`.
+export type Mark = (plugins: Plugins, look: string, at: number[], normal: number[]) => void
 export type Volley = { key: Key; pos: number[]; hit?: Hit }
 
 type Round = {
@@ -59,9 +67,16 @@ export function volley3d() {
     r.body = r.trail = undefined
   }
 
-  const burst = (plugins: Plugins, p: Pattern, r: Round, at: number[]) => {
+  const burst = (plugins: Plugins, p: Pattern, r: Round, at: number[], hit: Hit) => {
     const back = unit(r.vel)
     if (p.look.burst) plugins.particle3d.emit(p.look.burst, at, back ? { dir: back.map(c => -c) } : {})
+    if (p.look.mark && hit.normal) {
+      const world = plugins.wire.scene.world!
+      const mark = mod<Mark>(world, 'volley3d', 'mark')
+      if (!mark) throw new Error(`volley3d pattern ${r.pattern}'s look presses a mark, and the scene names no world.volley3d.mods.mark`)
+      provided(plugins.wire.scene, 'volley3d', 'mark')
+      mark(plugins, p.look.mark, at, hit.normal)
+    }
   }
 
   // Where a round is this frame, and how fast it goes: a guided entry's own `pos` and `vel`, which no
@@ -120,6 +135,11 @@ export function volley3d() {
           continue
         }
         r.age = r.entry.age
+        // A round still waiting to leave (its age below 0) is not drawn yet.
+        if (r.age < 0) {
+          kept.push(r)
+          continue
+        }
         const p = patternOf(file, r.pattern)
         if (!r.hit) place(p, r)
         // What the server says it met.
@@ -127,7 +147,7 @@ export function volley3d() {
         if (said && !r.hit) {
           r.hit = said
           r.pos = said.point.slice()
-          burst(plugins, p, r, r.pos)
+          burst(plugins, p, r, r.pos, said)
         }
         // Its effects: put on the first frame it is drawn flying, carried with it, and stopped once it
         // has ended.

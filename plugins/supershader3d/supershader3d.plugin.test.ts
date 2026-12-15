@@ -19,7 +19,7 @@ import { accept, link, load, manager, view } from '#addons/scenemanager/sceneman
 import { loopback } from '#addons/loopback/loopback.addon.ts'
 import { scenemanager } from '#plugins/scenemanager/scenemanager.sim.ts'
 import { written } from '#plugins/loader/loader.sim.ts'
-import { chunks, free, noiseBytes, patch, randomBytes, RAND, type Looks } from './supershader3d.plugin.ts'
+import { chunks, flat, free, noiseBytes, patch, randomBytes, RAND, type Looks } from './supershader3d.plugin.ts'
 
 const DT = 1 / 60
 ;(globalThis as any).addEventListener = () => {}
@@ -85,6 +85,7 @@ const scenes: Record<string, Scene> = {
   coursed: sceneOf(COURSED_URL, { rockColour: { type: 'texture', url: '/supershader3d-test/rock.png' } }),
   stacked: sceneOf(STACKED_URL, { rockStack: { type: 'texture', url: '/supershader3d-test/main.pictures.ktx2', preload: true } }),
   misstacked: sceneOf(STACKED_URL, { rockStack: { type: 'texture', url: '/supershader3d-test/main.pictures.png' } }),
+  debugged: sceneOf(LOOKS_URL, { rockColour: { type: 'texture', url: '/supershader3d-test/rock.png', wrap: 'repeat' } }, { debug: { colour: [0.6, 0.5, 0.4], alpha: 0.25 } }),
 }
 const dir = mkdtempSync(join(tmpdir(), 'supershader3d-plugin-'))
 afterAll(() => rmSync(dir, { recursive: true }))
@@ -226,7 +227,10 @@ test('a file baked with a stack binds the stack the loader hands over as the pic
   await frames(6)
   const s = page.client!.plugins.supershader3d
   const loader = page.client!.plugins.loader
-  expect(s.uniforms.lookPictures.value).toBe(loader.get('rockStack'))
+  // the stack of one picture lands as a plain texture and is bound as an array of one over its levels
+  const bound = s.uniforms.lookPictures.value
+  expect([bound.isCompressedArrayTexture, bound.image.depth]).toEqual([true, 1])
+  expect(bound.mipmaps).toBe(loader.get('rockStack').mipmaps)
   expect(s.uniforms.lookPictures.value.wrapS).toBe(THREE.RepeatWrapping)
   expect(s.uniforms.lookMeans.value).toEqual(STACK.means)
   expect(loader.catalogued('rockColour')).toBeUndefined()
@@ -237,4 +241,71 @@ test('a file baked with a stack binds the stack the loader hands over as the pic
 test('a file whose looks read the course table throws naming the word nothing delivers, and a picture that is no texture entry throws naming it', async () => {
   await expect((await open('coursed')).frames(3)).rejects.toThrow('supershader3d has no behavior for the shared texture courses, which the looks read: no plugin world.supershader3d.mods.behaviors names delivers it')
   await expect((await open('unpictured')).frames(3)).rejects.toThrow('supershader3d: the looks read the picture rockColour (Rock007_4K_Color.webp), which is no texture entry of the loader\'s catalogue')
+})
+
+// What a material's program would be compiled from now: its onBeforeCompile run on three's physical shader.
+const compiled = (m: THREE.Material) => {
+  const shader = { vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader, uniforms: {} as Record<string, THREE.IUniform> }
+  m.onBeforeCompile(shader as any, undefined as any)
+  return shader
+}
+
+test('the debug look is three\'s physical shader with the scene\'s colour in place of the looks, and the see-through call\'s alpha', () => {
+  const solid = { fragmentShader: THREE.ShaderLib.physical.fragmentShader }
+  flat(solid, false)
+  expect(solid.fragmentShader).toContain('#include <map_fragment>\ndiffuseColor.rgb = lookFlat;\n')
+  expect(solid.fragmentShader).not.toContain('lookFlatAlpha;\ndiffuseColor')
+  expect(solid.fragmentShader).not.toContain('diffuseColor.a *= lookFlatAlpha;')
+  const pane = { fragmentShader: THREE.ShaderLib.physical.fragmentShader }
+  flat(pane, true)
+  expect(pane.fragmentShader).toContain('diffuseColor.rgb = lookFlat;\ndiffuseColor.a *= lookFlatAlpha;')
+  for (const f of [solid.fragmentShader, pane.fragmentShader]) {
+    expect(f.indexOf('uniform vec3 lookFlat;')).toBeLessThan(f.indexOf('void main() {'))
+    for (const gone of ['lookRun', 'kl.', 'lookShadow', 'lookSettings', 'lookPictures']) expect(f).not.toContain(gone)
+  }
+})
+
+test('lookDebug turned on builds every material made again in the debug look, its features off, and turned off builds each with its looks and its own features', async () => {
+  const { page, frames } = await open('debugged')
+  await frames(3)
+  const s = page.client!.plugins.supershader3d
+  const solid = s.material('solid')!, relief = s.material('relief')!, pane = s.material('seeThrough')!
+  const posed = s.surfaced('solid', {})!
+  const all = [solid, relief, pane, posed]
+  const keys = all.map(m => m.customProgramCacheKey())
+  const versions = all.map(m => m.version)
+  for (const m of all) expect(compiled(m).fragmentShader).toContain('Look kl = lookRun(')
+  s.uniforms.lookDebug.value = 1
+  await frames(1)
+  all.forEach((m, i) => {
+    expect(m.customProgramCacheKey()).toBe(`${keys[i]}|debug`)
+    expect(m.version).toBeGreaterThan(versions[i])
+    const { vertexShader, fragmentShader } = compiled(m)
+    for (const gone of ['lookRun', 'kl.', 'lookShadow', 'lookSettings']) expect(fragmentShader).not.toContain(gone)
+    expect(vertexShader).not.toContain('vLookId = lookId;')
+    expect(fragmentShader).toContain('diffuseColor.rgb = lookFlat;')
+  })
+  expect([pane.transmission, pane.clearcoat, pane.sheen, pane.alphaTest]).toEqual([0, 0, 0, 0])
+  expect(compiled(pane).fragmentShader).toContain('diffuseColor.a *= lookFlatAlpha;')
+  expect(compiled(solid).fragmentShader).not.toContain('diffuseColor.a *= lookFlatAlpha;')
+  expect((s.uniforms.lookFlat.value as THREE.Color).toArray()).toEqual([0.6, 0.5, 0.4])
+  expect(s.uniforms.lookFlatAlpha.value).toBe(0.25)
+  // a material made while it is on is made in the debug look
+  const later = s.surfaced('seeThrough', {})!
+  expect(later.customProgramCacheKey()).toMatch(/\|debug$/)
+  expect(later.transmission).toBe(0)
+  s.uniforms.lookDebug.value = 0
+  await frames(1)
+  all.forEach((m, i) => expect(m.customProgramCacheKey()).toBe(keys[i]))
+  expect(pane.transmission).toBe(1)
+  expect(later.transmission).toBe(1)
+  for (const m of all) expect(compiled(m).fragmentShader).toContain('Look kl = lookRun(')
+  page.close()
+})
+
+test('lookDebug turned on in a scene that gives no world.supershader3d.debug throws naming it', async () => {
+  const { page, frames } = await open('town')
+  await frames(3)
+  page.client!.plugins.supershader3d.uniforms.lookDebug.value = 1
+  await expect(frames(1)).rejects.toThrow('supershader3d: lookDebug draws every surface in world.supershader3d.debug\'s colour and alpha, which this scene does not give')
 })

@@ -118,11 +118,12 @@ export const AREA_LIGHT = `
         #ifdef STANDARD
         else {
           // a rectangle: its middle, half width and half height in the view, its light, its picture's first layer
-          vec3 l3W = l3S.xyz, l3Hh = texelFetch( uLights3dLights, l3T + ivec2( 0, 5 ), 0 ).xyz;
+          vec4 l3H = texelFetch( uLights3dTables, l3T + ivec3( 0, 5, 0 ), 0 );
+          vec3 l3W = l3S.xyz, l3Hh = l3H.xyz;
           vec3 l3Colour = l3B.rgb * lights3dFade( length( l3A.xyz - geometryPosition ), l3A.w );
           if ( l3P.z > 0.0 ) {
             vec3 l3Moved = geometryPosition + geometryNormal * l3Q.z;
-            l3Colour *= lights3dShadow( l3Moved, length( l3A.xyz - l3Moved ), l3P, l3Q );
+            l3Colour *= lights3dShadow( l3Moved, l3A.xyz, length( l3A.xyz - l3Moved ), l3P, l3Q, l3H.w );
           }
           // counterclockwise seen from the side it shines on, as three's RE_Direct_RectArea_Physical: the light's +x and
           // −y, −x and −y, −x and +y, +x and +y; seen from in front, its +x is on the left

@@ -24,6 +24,10 @@ read again. Each piece is built only when the prefab has it:
 - `lights`: more directional lights, each `{ at, color, power }`, casting no shadow (a moon, a
   bounce off a wall).
 - `floor`: a square of `size` in `color` lying on y = 0.
+- `hdri`: `{ asset, light, background }`, the `.hdr` texture entry `asset` of the loader's catalogue
+  (a Poly Haven panorama a bake brings in with its `hdri` tool), hung on the scene once the loader
+  has it: its environment, `light` times as bright, and with `background` drawn behind everything
+  that many times as bright. `games/demo_environment3d` shows it.
 
 The sun's shadow, `sun.shadow: { map, half, near, far, distance, bias, normalBias }`, is a map of
 `map` texels a side covering a box `half` metres each way across the light, `near` to `far` along it,

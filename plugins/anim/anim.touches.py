@@ -97,9 +97,8 @@ class Skin:
                 best = max(v.groups, key=lambda g: g.weight, default=None)
                 owner.append(groups.get(best.group, '') if best else '')
             self.members.append({p: np.array([i for i, b in enumerate(owner) if test(b)], dtype=np.int64) for p, test in PATCHES.items()})
-        for p in PATCHES:
-            if not sum(len(m[p]) for m in self.members):
-                raise SystemExit(f'anim.touches.py: no skin of the body is weighted to the {p} patch')
+        # the patches no skin of it is weighted to: clothing on its own has none on its hands or feet
+        self.missing = [p for p in PATCHES if not sum(len(m[p]) for m in self.members)]
         bone = {bare(b.name): b for b in body.pose.bones}
         self.hips = next(b for b in body.pose.bones if b.parent is None)
         self.joints = [self.hips, bone['LeftUpLeg'], bone['RightUpLeg'], bone['LeftArm'], bone['RightArm'], bone['LeftLeg'], bone['RightLeg'], bone['LeftFoot'], bone['RightFoot']]
@@ -122,7 +121,9 @@ class Skin:
 
 
 def skin_of(body, objs):
-    return Skin(body, objs)
+    """The body's skin, or None when some patch has no skin weighted to it (a body's clothing alone)."""
+    skin = Skin(body, objs)
+    return None if skin.missing else skin
 
 
 def deformed(o):
@@ -317,6 +318,8 @@ def main(args):
     for a in list(bpy.data.actions):
         bpy.data.actions.remove(a)
     skin = Skin(body, keep)
+    if skin.missing:
+        raise SystemExit(f'anim.touches.py: no skin of the body is weighted to the {skin.missing[0]} patch')
     for i, path in enumerate(files):
         try:
             fr = sample(path, clips)

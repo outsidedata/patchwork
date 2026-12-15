@@ -3,8 +3,8 @@
 // one) drawn by the same clusters, and the glow the camera sees (supershader3d's glowing materials) lighting every
 // pixel; and, when the scene
 // gives it `shadows`, every one that casts a shadow
-// shadowed from two atlases of the same tiles: a still one, drawn once, of what never moves, and a
-// moving one, drawn each frame, of what moves. Three lights a fragment by looping over every light of
+// shadowed from two atlases of the same tiles, the two layers of one array target with one depth buffer: a
+// still one, drawn once, of what never moves, and a moving one, drawn each frame, of what moves. Three lights a fragment by looping over every light of
 // the scene, each a uniform of every program, and a shadow is a map and a uniform more; this takes the
 // lights off that loop and lights each fragment by the few that reach it, its shadows read from tiles.
 // It has no row and no server half: its numbers are the scene's `world.lights3d`, read on its first
@@ -18,11 +18,15 @@
 //            them again, so a light that moves keeps the still shadow it was first drawn with. Its moving
 //            tiles are drawn every frame from the casters marked moving alone, `userData.moving` true,
 //            which the plugin that moves a thing sets (anim on the bodies it poses and the props they
-//            hold, crowd3d on its crowds), only the faces whose view holds one; a caster drawn wherever it
-//            is (`frustumCulled` false) is held by every face of every light. A fragment is lit by what
-//            passes both. `budget` is the most still tiles drawn
+//            hold, crowd3d on its crowds), every face of each light whose reach meets the sphere of one: a
+//            culled caster's own bounds, and for a caster drawn wherever it is (`frustumCulled` false) the
+//            sphere of the world the plugin that moves it writes each frame, `userData.bounds` (empty where
+//            it draws nothing, of Infinity radius where only the GPU knows where it is); one that gives none
+//            throws, naming it. A fragment is lit by what passes both. `budget` is the most still tiles drawn
 //            a frame, those owed a drawing past it drawn on the frames after (a light never drawn first,
-//            then the nearest). Each atlas is `atlas` texels square, cut into
+//            then the nearest). A light keeps its tiles, and what is drawn in them, while it is off or out of view,
+//            until a light given tiles finds no room: then the one longest without them lets them go, so a lamp
+//            switched off and on again is not drawn again. Each atlas is `atlas` texels square, cut into
 //            tiles `tile` texels square (`atlas` a whole number of `tile`s). A shadowed spot takes one
 //            tile, a shadowed point light six, one for each face of a cube round it. `bias` (metres) is
 //            how much nearer than the nearest thing a fragment must be to be shadowed, and `normalBias`
@@ -86,20 +90,21 @@
 //      material), only what casts a shadow (`castShadow`) drawn: a spot's tile through a camera of
 //      twice its `angle` aimed at its `target`, a rectangle's through one of twice the areas' `angle` aimed the
 //      way it shines, a point light's six through cameras of 90° down each axis. Each tile's matrix in each atlas, from the view space of the camera the scene is drawn
-//      through to the tile's clip space, goes into a texture of its own for that atlas, four texels a
+//      through to the tile's clip space, goes into that atlas's tiles table, four texels a
 //      tile; a moving tile with nothing drawn in it this frame gets a matrix of zeros, which holds no
 //      point, so it shadows nothing.
 //   3. writes each light's place in view space, its `distance`, its colour times its `intensity`, its
 //      `decay`, a spot's cone (its direction from its `target` in view space, the cosine of its
 //      `angle` and of its `angle` less its `penumbra`), its first tile and how many it has (none for
 //      one with no shadow, or none given), its shadow's near and far, and its `shadow.bias` and
-//      `shadow.normalBias` added to the scene's, into a float texture, six texels a light, the fifth's last
+//      `shadow.normalBias` added to the scene's, into the lights table, six texels a light, the fifth's last
 //      number its kind (`lights3d.glsl.ts`, `TEXELS`; a rectangle's own numbers
 //      `lights3d.lights.ts`, `writeLights`). A point light's cone takes in every direction. A spot's `map` is not
 //      drawn.
 //   4. puts each light in every cell its sphere of reach meets (a lamp's `distance`, one of no `distance`
 //      reaching them all; an area's as `areas` says), each cell a box in view space, and writes each cell's run in one list of
-//      light numbers, a texture of where each run starts and how long it is beside it.
+//      light numbers, the cells table of where each run starts and how long it is beside it. The five
+//      tables are the five layers of one float array texture (`lights3d.lights.ts`, `LAYER`).
 // A splice (render3d's `splice`, under `lights3d`, `?lights_fragment_begin`: only into the shaders that
 // light, Lambert, Phong, standard, physical and toon) then finds a fragment's cell by its pixel and its
 // depth, and hands each light of the cell to the shader's own RE_Direct as three's own point light loop
@@ -112,8 +117,8 @@
 // `lights_fragment_maps` and `lights_fragment_end`, where every later splice finds it as direct light.
 // Where three's loop has no direct light to set it up, the splice sets up the standard material's
 // multiple scattering itself. The scene's `onAfterRender` turns the splice off again, so the overlay,
-// and any other scene drawn through the same renderer, is lit by its own lights alone. No texture but
-// the atlases has a fixed size: each grows to what the frame needs.
+// and any other scene drawn through the same renderer, is lit by its own lights alone. The atlas has a
+// fixed size; the tables grow, all five layers together, to what the frame needs.
 //
 // It hands out `count`, the lights clustered the last time the scene was drawn, `entries`, the lights
 // put in a cell, counted once a cell, `cells`, the cells, `shadowed`, the lights given tiles, `tiles`,
@@ -121,19 +126,24 @@
 // the last frame, and `owed`, the still tiles the budget left for later frames. It needs render3d,
 // and is listed anywhere in `plugins`, after supershader3d where `mods.glow` names it: its work is done as the scene is
 // drawn. `close` gives every light it took
-// its layers back, frees its textures and both atlases and gives the scene its hooks back. One of these per client, as render3d is.
+// its layers back, frees its tables and its atlas and gives the scene its hooks back. One of these per client, as render3d is.
 //
 // The parts, each in a file of its own beside this one: `lights3d.lights.ts` what they share and the lights' records,
 // `lights3d.clusters.ts` the cells, `lights3d.shadows.ts` the atlases, `lights3d.probes.ts` the probes,
 // `lights3d.areas.ts` the area lights, `lights3d.fog.ts` the fog, and `lights3d.glsl.ts` the shader code they splice
-// in. Every sampler a lit shader is handed by lights3d: its lights, cells and list, both atlases and their tiles (7),
+// in. Every sampler a lit shader is handed by lights3d: its tables and its atlas (2),
 // with `areas` the pictures, the LTC tables and the glowmap (3 more), with `probes` their array (1 more).
+//
+// Light maps. A point or spot light whose `userData.lightmap` is a number of 0 or more has its light baked into that
+// light map: on a fragment drawn by it (`lights3dLightmap`, a float every lit shader has, -1 at the start of the
+// lights, set by a splice before them, world3d's), the light is passed over; everywhere else it lights as any other.
+// Anything else in `userData.lightmap` is none.
 import type * as THREE from 'three'
 import type { Plugins } from '#engine/browser.ts'
 import { provided } from '#addons/scenemanager/scenemanager.addon.ts'
 import { lit, MATRIX, ROW, TEXELS } from './lights3d.glsl.ts'
 import { Haze } from './lights3d.fog.ts'
-import { isRect, texture, writeLights, type Built, type Ctx, type Light } from './lights3d.lights.ts'
+import { isRect, tables, writeLights, type Built, type Ctx, type Light } from './lights3d.lights.ts'
 import { makeClusters } from './lights3d.clusters.ts'
 import { makeShadows } from './lights3d.shadows.ts'
 import { makeProbes } from './lights3d.probes.ts'
@@ -258,41 +268,36 @@ export function lights3d() {
       const scene = render3d.scene as THREE.Scene
       const [nx, ny] = s.grid, nz = s.slices
       me.cells = nx * ny * nz
-      const blank = new T.DataTexture(new Float32Array([1, 1, 1, 1]), 1, 1, T.RGBAFormat, T.FloatType)
+      const blank = new T.DataArrayTexture(new Float32Array([1, 1]), 1, 1, 2)
+      blank.format = T.RedFormat
+      blank.type = T.FloatType
       blank.needsUpdate = true
       const built: Built = {
         T,
         scene,
         before: scene.onBeforeRender,
         after: scene.onAfterRender,
-        lights: texture(T, 'lights', TEXELS),
-        cells: texture(T, 'cells', Math.ceil(me.cells / ROW)),
-        index: texture(T, 'index', 1),
-        tiles: texture(T, 'tiles', MATRIX),
-        moved: texture(T, 'moved', MATRIX),
+        tables: tables(T, Math.max(TEXELS, MATRIX, Math.ceil(me.cells / ROW))),
         blank,
       }
       if (s.shadows) {
         const sh = s.shadows
-        // one channel of half floats: the distance material writes its number into red
-        const atlas = () => new T.WebGLRenderTarget(sh.atlas, sh.atlas, { type: T.HalfFloatType, format: T.RedFormat, minFilter: T.NearestFilter, magFilter: T.NearestFilter, generateMipmaps: false, depthBuffer: true })
+        // one channel of half floats: the distance material writes its number into red; two layers, the still tiles and
+        // the moving, drawn with the one depth buffer, each tile clearing its own square of it
+        const target = new T.WebGLArrayRenderTarget(sh.atlas, sh.atlas, 2, { type: T.HalfFloatType, format: T.RedFormat, minFilter: T.NearestFilter, magFilter: T.NearestFilter, generateMipmaps: false, depthBuffer: true })
         const lib = T.ShaderLib.distance
         const material = new T.ShaderMaterial({ vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader, uniforms: T.UniformsUtils.clone(lib.uniforms) })
-        built.atlas = { target: atlas(), moving: atlas(), material, camera: new T.PerspectiveCamera(90, 1, 0.1, 10), settings: sh, across: sh.atlas / sh.tile }
+        built.atlas = { target, material, camera: new T.PerspectiveCamera(90, 1, 0.1, 10), settings: sh, across: sh.atlas / sh.tile }
       }
       Object.assign(uniforms, {
         uLights3dOn: { value: 0 },
-        uLights3dLights: { value: built.lights },
-        uLights3dCells: { value: built.cells },
-        uLights3dIndex: { value: built.index },
+        uLights3dTables: { value: built.tables },
         uLights3dGrid: { value: new T.Vector3(nx, ny, nz) },
         uLights3dScreen: { value: new T.Vector2(1, 1) },
+        uLights3dWorld: { value: new T.Matrix3() },
         uLights3dNear: { value: 1 },
         uLights3dScale: { value: 1 },
         uLights3dAtlas: { value: built.atlas ? built.atlas.target.texture : blank },
-        uLights3dTiles: { value: built.tiles },
-        uLights3dMoving: { value: built.atlas ? built.atlas.moving.texture : blank },
-        uLights3dMoved: { value: built.moved },
         uLights3dAcross: { value: built.atlas ? built.atlas.across : 1 },
       })
       const c: Ctx = { built, uniforms, me, capturing: false, shadowing: false, areas: s.areas }
@@ -342,8 +347,9 @@ export function lights3d() {
       taken.clear()
       built.scene.onBeforeRender = built.before
       built.scene.onAfterRender = built.after
-      for (const t of [built.lights, built.cells, built.index, built.tiles, built.moved, built.blank]) t.dispose()
-      if (built.atlas) { built.atlas.target.dispose(); built.atlas.moving.dispose(); built.atlas.material.dispose() }
+      built.tables.dispose()
+      built.blank.dispose()
+      if (built.atlas) { built.atlas.target.dispose(); built.atlas.material.dispose() }
       parts?.probes?.dispose()
       parts?.areas?.dispose()
       uniforms.uLights3dOn.value = 0
@@ -383,7 +389,7 @@ export function lights3d() {
     // 2. the shadows
     const given = parts!.shadows.shadows(renderer, camera, found)
     // 3. their place in view space, reach, colour, fall off, cone and shadow
-    writeLights(c, camera, found, given, light => (areas ? areas.first(light) : -1))
+    writeLights(c, camera, found, given, light => (areas ? areas.first(light) : -1), parts!.shadows.moved)
     // 4. the cells each reaches
     parts!.clusters.cluster(camera, found, width, height)
     uniforms.uLights3dOn.value = 1

@@ -181,6 +181,24 @@ Other handles the pages keep for the console and for scripts, each named in the 
 (section 13), `window.drawn`, `window.dev = { page, truth, get client() { return client } }`, and
 `window.page` / `window.truth` on the pages that run ahead, "for a driver to reach its plugins".
 
+### Affecting the game directly from the console, with no mouse or keys
+
+Never send clicks or keys to the browser to put the game in a state. Change the truth from the
+console instead (good-webviews `eval`). This was proven on demo_guns3d's `dev.html` (2026-12-11):
+the player aimed down the sights and swapped guns with no input at all.
+
+- The truth: `const t = window.__scenes.get('main')` (`__scenes` is a `Map` by scene name). It has
+  `n`, `rows`, `world`, `sim`, `inbox`, `step` and more; `t.sim` is the kinds and plugins by name.
+- A row: `t.rows` holds every row; find yours by a field, e.g. the player is the row with
+  `data.aiming` (`[...t.rows].find(r => r.data && 'aiming' in r.data)`; id 18 in demo_guns3d).
+- **A state field**: write it on the row. `row.data.aiming = true` put the player in its aim carry
+  (the readout showed `carried aim`, the camera went to the sight); `false` lets it go.
+- **An act** (a key's action, e.g. `swap`): send it as the seat's own message,
+  `t.inbox(0, { id: row.id, action: 'swap', args: [], n: t.n, seq: <higher than any sent before> })`.
+  The next step runs it (the readout showed the next gun). Calling `t.sim.player.acts.swap(row, t.world)`
+  directly does not work: an act's `w` is the engine's own, not `t.world`, and it throws.
+- Wait for a few steps (`eval "new Promise(r => setTimeout(r, 2500))"`), then `shot`.
+
 ## 4. Before the boot: the page's copy of the scene files
 
 `load` boots each truth from the scene files as they stand when it is called, its `world` copied and

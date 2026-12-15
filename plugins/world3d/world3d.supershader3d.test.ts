@@ -13,7 +13,7 @@ import { boot, type Scene } from '#engine/engine.ts'
 import { accept, link, load, manager, mod, modsOf, view } from '#addons/scenemanager/scenemanager.addon.ts'
 import { loopback } from '#addons/loopback/loopback.addon.ts'
 import { scenemanager } from '#plugins/scenemanager/scenemanager.sim.ts'
-import { written } from '#plugins/loader/loader.sim.ts'
+import { standardScene } from './world3d.fixture.ts'
 import type { Looks } from '#plugins/supershader3d/supershader3d.plugin.ts'
 import { behaviors, looks } from './world3d.supershader3d.ts'
 
@@ -81,30 +81,17 @@ const LOOKS: Looks = {
   needs: ['courses'],
   pictures: [],
 }
-const at = '/world3d-supershader3d-test/'
-written(`${at}yard.looks.json`, JSON.stringify(LOOKS))
-written(`${at}yard.glb`, glb())
-written(`${at}yard.clips.json`, JSON.stringify({ things: [] }))
-written(`${at}yard.effects.json`, JSON.stringify({ spawns: [] }))
-
-const sceneOf = (supershader3d: Record<string, unknown>): Scene => ({
-  world: {
-    loader: {
-      assets: {
-        'yard.looks': { type: 'json', url: `${at}yard.looks.json`, preload: true },
-        'yard.glb': { type: 'binary', url: `${at}yard.glb`, preload: true },
-        'yard.clips': { type: 'json', url: `${at}yard.clips.json`, preload: true },
-        'yard.effects': { type: 'json', url: `${at}yard.effects.json`, preload: true },
-      },
-    },
-    world3d: { place: 'yard' },
-    supershader3d,
-  },
-  prefabs: { engine: { dt: DT, width: 320, height: 200 }, scenemanager: { out: {} }, loader: {} },
-  actors: [{ is: 'scenemanager' }, { is: 'loader' }],
-  plugins: ['loader', 'scenemanager', 'supershader3d', 'world3d', 'render3d'],
-  seats: 1,
-})
+// a scene giving every line world3d asks for (`world3d.standard.fixture.ts`), its looks and glb this test's
+const sceneOf = (supershader3d: Record<string, unknown>): Scene => {
+  const s = standardScene('/world3d-supershader3d-test/', { files: { looks: LOOKS }, binary: { glb: glb() } })
+  return {
+    world: { ...s.world, supershader3d, lights3d: { grid: [16, 9], slices: 24, shadows: { atlas: 1024, tile: 256, bias: 0.04, normalBias: 0.05, budget: 4 } } },
+    prefabs: { engine: { dt: DT, width: 320, height: 200 }, scenemanager: { out: {} }, loader: {}, start: {} },
+    actors: [{ is: 'scenemanager' }, { is: 'loader' }, ...s.scene.actors],
+    plugins: ['loader', 'scenemanager', 'skydome3d', 'supershader3d', 'world3d', 'shadow3d', 'render3d', 'lights3d'],
+    seats: 1,
+  }
+}
 const scenes: Record<string, Scene> = {
   yard: sceneOf({ mods: { looks: 'world3d', behaviors: ['world3d'] } }),
 }
@@ -117,7 +104,7 @@ for (const [name, s] of Object.entries(scenes)) {
 import { scenemanager } from ${from('../scenemanager/scenemanager.sim.ts')}
 import { loader } from ${from('../loader/loader.sim.ts')}
 import file from './${name}.scene.json' with { type: 'json' }
-export const sim = { scenemanager, loader }
+export const sim = { scenemanager, loader, start: {} }
 export const scene = file
 `)
 }

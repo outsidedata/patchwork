@@ -18,7 +18,7 @@ import type { W } from '#engine/engine.ts'
 import type { Plugins } from '#engine/browser.ts'
 import type { Ask, Behavior, Seen, Surface } from '#plugins/lod3d/lod3d.sim.ts'
 import * as math from '#plugins/math/math.sim.ts'
-import { edits, heightAt, land as landOf, paintAt, ramp, type Field, type Land, type Rule, type Stroke } from './terrain3d.sim.ts'
+import { edits, heightAt, land as landOf, paintAt, ramp, type Field, type Heights, type Land, type Rule, type Stroke } from './terrain3d.sim.ts'
 
 const NORMAL = 0.5
 const LAND: Surface = { name: 'land', id: 'land', shape: { land: {} } }
@@ -33,15 +33,15 @@ const ids = new WeakMap<object, number>()
 let next = 0
 const idOf = (o: object) => ids.get(o) ?? (ids.set(o, next++), next - 1)
 
-// What a worker makes the land from: the field and each layer's unsaved stroke.
-export type Held = { field: Field; unsaved: (Stroke | undefined)[] }
+// What a worker makes the land from: the field, each layer's unsaved stroke and its heightmaps' pictures.
+export type Held = { field: Field; unsaved: (Stroke | undefined)[]; heights: Heights }
 
 export function seen(plugins: Plugins): Seen | undefined {
   const ground = plugins.terrain3d?.ground
   if (!ground) return undefined
   const e = ground.edits()
   const l = e.land as Land
-  const held: Held = { field: l.field, unsaved: (l.field.layers ?? []).map((_, k) => l.unsaved(k)) }
+  const held: Held = { field: l.field, unsaved: (l.field.layers ?? []).map((_, k) => l.unsaved(k)), heights: l.heights }
   return {
     surfaces: [LAND],
     version: `${idOf(e.land)} ${e.layers.map((x: { version: number }) => x.version).join(' ')}`,
@@ -55,7 +55,7 @@ type Q = { height(x: number, z: number): number; cover(x: number, z: number): nu
 
 // The land in a worker of lod3d's, made from what `seen` handed.
 export function worker(held: Held): Q {
-  const l = landOf(held.field, { unsaved: k => held.unsaved[k] })
+  const l = landOf(held.field, { unsaved: k => held.unsaved[k] }, held.heights)
   return { height: (x, z) => l.height(x, z), cover: (x, z) => l.paint(x, z).cover, ramp: (r, x, z) => l.ramp(r, x, z), rules: (list, what) => l.rules(list, what) }
 }
 

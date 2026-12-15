@@ -44,7 +44,7 @@ lights off the scene still finds them.
 |---|---|
 | `PointLight` | yes, with or without a shadow (with `shadows`) |
 | `SpotLight` | yes, its cone three's own (`angle`, `penumbra`); its `map` (a projected picture) is not drawn |
-| `DirectionalLight` (the sun: skydome3d, environment3d) | no, three's own, with its shadow |
+| `DirectionalLight` (the sun: skydome3d, environment3d) | no, three's own; its shadow is shadow3d's parts (`plugins/shadow3d/README.md`), the sky's own off |
 | `HemisphereLight`, `AmbientLight` | no, three's own |
 | `RectAreaLight` | with `areas`: yes, lit by LTC, shining `userData.picture` where it has one, a shadow tile with `castShadow`; without, three's own |
 | a glowing material of supershader3d's | with `areas.glow` and `mods.glow`: yes, each thing's glowing material one light |
@@ -85,12 +85,13 @@ lights3d had shadows.
 
 ### Texture slots
 
-A shader has 16. Each plugin that splices a lit material adds to every lit program: lights3d 7 (lights, cells,
-list, both atlases and their tiles), with `areas` 3 more (pictures, LTC tables, glowmap), with `probes` 1 more;
+A shader has 16. Each plugin that splices a lit material adds to every lit program: lights3d 2 (`uLights3dTables`,
+one array whose five layers are the lights, the cells, the list and both atlases' tiles, and `uLights3dAtlas`, one
+array whose two layers are the still atlas and the moving atlas), with `areas` 3 more (pictures, LTC tables, glowmap), with `probes` 1 more;
 supershader3d's own 2 or more (`lookPictures`, `lookSettings`, and `csNoise`, `cbRand`, `csCourses` as its looks
 need). An area-light plugin of a game's own, before it moved into lights3d, took 8 and pushed a supershader3d
 program to 17: `FRAGMENT shader texture image units count exceeds MAX_TEXTURE_IMAGE_UNITS(16)`. Count before adding
-a sampler.
+a sampler. render3d's `slots()`, and its panel's `slots` folder, give the count each material takes, by plugin.
 
 Where lights come from: any actor or plugin adding them to render3d's scene; particle3d's `light` on
 each particle of a layer and its `lamp` layer (below); solids' lights hung on a model's nodes;
@@ -98,7 +99,8 @@ box3dvehicle's lamps.
 
 ## Shadows: the still atlas and the moving atlas
 
-`shadows: { atlas, tile, bias, normalBias, budget }`. Each of the two atlases is `atlas` texels
+`shadows: { atlas, tile, bias, normalBias, budget }`. The two atlases are the two layers of one array
+target with one depth buffer. Each is `atlas` texels
 square cut into `tile` squares (4096 and 256 is 256 tiles); a spot takes one tile, a point light six,
 the same tiles in both. Tiles go to the shadowed lights whose reach is in view, nearest first, while
 they last; a light past them is lit without its shadow. Every mesh that should cast needs
@@ -113,13 +115,23 @@ it shadows its own light.
 - **The moving atlas**: what moves. A mesh is moving when the plugin that moves or poses it sets
   `userData.moving = true`: anim on every body and every prop it holds, crowd3d on its crowds,
   fabric3d on every fabric, hair3d on every patch of strands, grass3d on its blades. A game's
-  own plugin that moves a mesh sets it the same way. Every frame, each face of a light whose view holds
+  own plugin that moves a mesh sets it the same way. Every frame, every face of a light whose reach meets
   a moving mesh is cleared and drawn from the moving meshes alone, so a redraw costs a few bodies, never
-  the town. A mesh drawn wherever it is (`frustumCulled` false: crowd3d's, fabric3d's fabrics, hair3d's
-  strands) is in every face of every light. A fabric and a patch of hair carry their own depth and
+  the town. A mesh drawn wherever it is (`frustumCulled` false: crowd3d's groups, fabric3d's fabrics,
+  hair3d's strands, clothing3d's one mesh, item3d's moving objects and copies, the skins ragdoll3d and
+  dismember3d stop three culling) says where it is in `userData.bounds`, a sphere of the world its plugin
+  writes each frame, and reaches only the lights that sphere meets: an empty sphere none, one of Infinity
+  radius (item3d's GPU particles, a fabric laid with no pins) every one. One that gives none throws, naming
+  the mesh; a game's own plugin that draws a moving mesh wherever it is writes it the same way. A fabric and a patch of hair carry their own depth and
   distance materials, so their shadows are drawn where the GPU has moved them, and grass3d's chunks
   cast only within each grass's `shadow` metres of the camera.
 - A surface, and the fog, is lit by what gets past both.
+
+- **A light keeps its tiles while it is off** (`visible` false) or out of view, until a light given tiles finds no
+  room; the one longest without them lets them go. world3d turns the lamps of rooms the camera is not in off
+  (particle3d's `fx.lit`), and outdoors every room's lamp, so a house of 64 shadowed lamps has a handful on at once,
+  and walking back into a room draws nothing again. A lamp's `near` (particle3d) is its shadow's near: set it past the
+  lamp's own dome or shade, or the fixture shadows its own light.
 
 `plugins.lights3d.redrawn` is the still tiles drawn the last frame, `moving` the moving ones and
 `owed` the still ones waiting on the budget: read them on the dev page's readout.
@@ -199,7 +211,7 @@ searchlight; the particle workshop has "Add a lamp".
 |---|---|---|---|
 | Plain lights (no shadow) | Each pixel loops over the lights in its cell | Lights overlapping the same spot | Lights have a small reach (`distance`) |
 | Still shadows | Each light's still tiles hold a drawing of what never moves, drawn once when it takes them | Lights newly given tiles (`redrawn`) | The same lights stay in view |
-| Moving shadows | Each face of a light whose view holds a moving thing is drawn again every frame, from the moving things alone | Faces holding moving things (`moving`); a crowd, drawn wherever its people are, is in every face of every light | Few shadowed lights near what moves |
+| Moving shadows | Every face of a light whose reach meets a moving thing is drawn again every frame, from the moving things alone | Lights in reach of moving things (`moving`); a crowd reaches the lights its people's sphere (`userData.bounds`) meets | Few shadowed lights near what moves |
 | Point light against spot | A point light's shadow is 6 tiles, a spot's 1 | Point lights with shadows | Spots where a cone will do |
 | Shadow taps on surfaces | 9 reads of each atlas a lit pixel a shadowed light | Shadowed lights overlapping a spot | Few shadowed lights overlap |
 | The second atlas | As many texels as the first: 4096 square of half floats is 32 MB | `atlas` squared | A smaller `atlas` |
@@ -237,7 +249,7 @@ a probe, 1280×720) measured 33 a second with every tile drawn each frame and th
 | Reading a probe's picture said nothing changed after `capture()` | The test tab behind other windows draws no frames, so nothing was captured until a frame was drawn | A screenshot makes the tab draw; read after it |
 | A `const` in a page `eval` threw "already declared" | The page's console keeps top-level names between evals | Wrap a page eval in `(() => { ... })()` |
 | The fog's bulbs read as dark dots | The fog dims what is behind it, and a white bulb is only 1 | Bulbs brighter than white |
-| A supershader3d program failed to compile once area lights were added | lights3d's 7 samplers, an area plugin's 8 and supershader3d's 2 came to 17 of 16 | The area lights in lights3d, three samplers: the glowmap one texture, the LTC tables side by side in one, a mesh's matrix in the glowmap's own pass |
+| A supershader3d program failed to compile once area lights were added | lights3d's 7 samplers (now 2), an area plugin's 8 and supershader3d's 2 came to 17 of 16 | The area lights in lights3d, three samplers: the glowmap one texture, the LTC tables side by side in one, a mesh's matrix in the glowmap's own pass |
 | The glowmap held a quarter of the runes' glow | the look faded detail finer than a pixel of the quarter-size pass, and a rune's strokes are | The pass reads the look with its screen derivatives nought |
 | A panel's light shone a picture played through a canvas upside down | a canvas drawn from the loader's turned-over bitmap holds it the right way up again | The canvas texture uploaded turned over, as three does a picture |
 | A page's frame counter read 1 a second in every scene | the test tab was behind other windows; `requestAnimationFrame` was called 0 times a second | Read the frame rate with `benchmarking-a-game`, never a covered tab's counter |

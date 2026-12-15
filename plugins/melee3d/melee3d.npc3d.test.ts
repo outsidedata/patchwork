@@ -80,7 +80,7 @@ const DEFS = {
     sight: { eye: 1.6, at: 1.2, cone: 120, range: 30, kinds: ['foe', 'swordsman'] }, notice: { time: 0.2, fall: 2 }, memory: 10,
     think: 0.25, stay: 1, whim: 0, react: [0.05, 0.05], foes: ['foe', 'swordsman'], behaviors: { fight: FIGHT },
   },
-  foe: { body: 'walker', strikes: { cut: {} } },
+  foe: { body: 'walker' },
 }
 const BODY = { vel: [0, 0, 0], grounded: true, sliding: false, speed: 0, want: [0, 0], face: null, jump: false, side: 0, turned: 0, limp: false, health: 100 }
 const SWORDSMAN = {
@@ -117,7 +117,7 @@ async function scene(actors: { is: string; [field: string]: unknown }[]) {
       loader: { assets: { defs: { type: 'json', url: `${files}/defs.json`, preload: true }, rig: { type: 'json', url: `${files}/rig.json`, preload: true }, glb: { type: 'binary', url: `${files}/model.glb`, preload: true } } },
       anim: { still: 0.05, shift: 0.75, leap: 0.5, landFall: 7.5, moves: 0.05, turns: 30, kinds: { swordsman: kind, foe: kind } },
       walker: { kinds: { swordsman: WALKER, foe: WALKER }, mods: { height: 'fixture' } },
-      melee3d: { kinds: ['swordsman', 'foe'], limbs: { torso: { from: 'Hips', to: 'Head', radius: 0.15 } }, spacing: 0.04, edge: 2.5, clash: 0.04 },
+      melee3d: { kinds: { swordsman: { anim: {} }, foe: { anim: {} } }, limbs: { torso: { from: 'Hips', to: 'Head', radius: 0.15 } }, spacing: 0.04, edge: 2.5, clash: 0.04, mods: { behaviors: ['anim'] } },
       npc3d: { mods: { behaviors: 'melee3d' } },
     },
     prefabs: { engine: { dt: DT }, scenemanager: { out: {} }, loader: {}, npc3d: { time: 0, sounds: [], next: 1 }, swordsman: SWORDSMAN, foe: FOE },

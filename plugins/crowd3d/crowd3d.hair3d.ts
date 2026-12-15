@@ -10,7 +10,8 @@
 // handed the group. Its `name` is the mesh's (`crowd3d <body> <mesh>`) and its `key` its geometry's id;
 // its geometry is as the group was merged, in metres by the body's `unit`; it has as many copies as the
 // body has people, and its bones are the rows of crowd3d's pose, a person a row from the body's first:
-// hair3d's pass reads them where crowd3d's own pass wrote them.
+// hair3d's pass reads them where crowd3d's own pass wrote them. Its `bounds` are the group's, where its
+// people stand (crowd3d's `userData.bounds`, written in its `afterTick`).
 import type { BufferGeometry, Matrix4, Mesh } from 'three'
 import type { Plugins } from '#engine/browser.ts'
 import type { Behavior, Frame, Pose, Skinned, Wearer } from '#plugins/hair3d/hair3d.sim.ts'
@@ -40,7 +41,7 @@ const posed: Behavior = (plugins: Plugins, { body, mesh }: Posed): Skinned => {
     bind[12] *= first.unit; bind[13] *= first.unit; bind[14] *= first.unit
     return { name, bind }
   })
-  const pose: Pose = { bones: first.pose, first: 0, copies: 0, bind: new T.Matrix4() }
+  const pose: Pose = { bones: first.pose, first: 0, copies: 0, bind: new T.Matrix4(), bounds: new T.Sphere() }
   const mine = { body, skin: undefined as unknown as Skinned }
   mine.skin = {
     name: mesh.name, key: g.uuid, unit: first.unit, frames,
@@ -64,6 +65,7 @@ const posed: Behavior = (plugins: Plugins, { body, mesh }: Posed): Skinned => {
       pose.bones = mine.body.pose
       pose.first = mine.body.first
       pose.copies = mine.body.count
+      pose.bounds.copy(mesh.userData.bounds)
       return pose
     },
   }

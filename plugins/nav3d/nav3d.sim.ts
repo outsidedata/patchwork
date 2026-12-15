@@ -83,7 +83,8 @@
 // into a convex outline: a round one into a ring of `around` corners, far enough out that the ring holds
 // the circle; any other by moving each side out along its normal, its corners where the moved sides
 // meet; one of two points into the rectangle about them. Those are the graph's blocks. A place is put at
-// each corner of each block, in the area and inside no block, its height the `height` mod's. Two places
+// each corner of each block, in the area and inside no block, its height the `height` mod's, one place where
+// two blocks' corners meet (within a millimetre). Two places
 // are joined by a line when the straight walk between them crosses no block (a walk along a block's side
 // does not) and the `link` mod says the ground lets it be walked: it hands back the way's cost and its
 // word with the word's data, and the line carries them, `data: { nav3d: { word, cost }, <word>: { … } }`.
@@ -367,7 +368,9 @@ export function graphOf(w: W, name: string): Graph {
   const [x0, z0, x1, z1] = rules.area
   const feet = modsOf<Solids>(w.world, 'nav3d', 'solids').flatMap(f => f(w, rules.area))
   const blocks = feet.map(f => grow(f, rules.clearance, rules.around))
+  // A corner two blocks share (two footprints at one spot, or touching) is one place: a way's end stands on one.
   const spots = blocks.flat().filter(p => p[0] >= x0 && p[0] <= x1 && p[1] >= z0 && p[1] <= z1 && !blocks.some(b => inside(b, p)))
+    .filter((p, i, all) => !all.slice(0, i).some(q => math.hypot(p[0] - q[0], p[1] - q[1]) <= MATCH))
   const places: Place[] = spots.map(p => ({ point: { at: [p[0], height(w, p[0], p[1]), p[1]] } }))
   const ways: Way[] = []
   for (let i = 0; i < spots.length; i++) {

@@ -20,10 +20,28 @@ from this frame's rows and places render3d's camera:
 - the eye is the pivot plus `dist` times (−sin yaw·cos pitch, sin pitch, −cos yaw·cos pitch);
 - up is world up, and the camera looks at the pivot.
 
-That is the whole of it: no easing, no floor, no collision, no smoothing of its own. Anything that
-should turn or rise gradually (a lock-on's yaw, a crouch's pivot, a zoom) is a field of the row that
-its rule moves at a rate, and the camera sits on that field. A camera that shakes on a body that
-shakes is fixed in the body.
+No easing and no smoothing of its own. Anything that should turn or rise gradually (a lock-on's yaw, a
+crouch's pivot, a zoom) is a field of the row that its rule moves at a rate, and the camera sits on
+that field. A camera that shakes on a body that shakes is fixed in the body.
+
+## What stands in its way
+
+With no `reach` mod named the camera goes through whatever is there. A scene that wants it kept out of
+the shapes and off the ground names them:
+
+```json
+"chasecamera3d": { "radius": 0.3, "step": 1, "mods": { "reach": ["shapes3d", "terrain3d"] } }
+```
+
+The eye is a ball of `radius` metres, and it travels two segments, each of which a mod may shorten: the
+shoulder, from the body's own pivot the `side` metres to the right (so a body against a wall does not
+put its shoulder in it), and the arm, from that pivot out to the eye. A `reach` mod is `reach(plugins,
+from, dir, far, k)`: how far along the unit `dir` the ball goes before it touches what the mod knows of.
+The camera takes the least of every mod's answer. It is not eased: where the row's eye would be inside a
+wall the camera is at the wall that frame, and back at the row's eye the frame it is clear. Keep `radius`
+under the body's own, so the pivot is not in what the body stands against. `step` is the metres a line
+over the ground is walked at, for terrain3d's mod. With mods named, a `radius` or a `step` that is not
+above 0 throws.
 
 It places the camera only while `render3d.claimed()` is empty, and never claims it, so a cutscene
 holding the camera keeps it, and the frame it lets go the camera is back on the row. Before
@@ -43,6 +61,10 @@ holding the camera keeps it, and the frame it lets go the camera is back on the 
 
 - **render3d**: the camera it places, and `claimed()`, which tells it when someone else holds the
   camera.
+- **shapes3d**: `shapes3d.chasecamera3d.ts` (`reach`), the camera kept out of its boxes, cylinders,
+  planes and hyperplanes. It is not listed in `plugins`; the scene names it in the mods.
+- **terrain3d**: `terrain3d.chasecamera3d.ts` (`reach`), the camera kept a radius over the land. Unlike
+  shapes3d it has a browser half, so a scene that names it lists `terrain3d` too.
 - **cutscene**: claims the camera while it plays, and chasecamera3d gives way.
 - **player**: the seat's own `player` row is what it usually follows, the row's rule moving `look`
   from the seat's mouse or stick.
@@ -52,4 +74,5 @@ holding the camera keeps it, and the frame it lets go the camera is back on the 
 
 camera, third-person camera, chase camera, follow camera, orbit camera, over the shoulder, OTS,
 shoulder cam, pivot, yaw, pitch, distance, zoom, look, mouse look, free look, render3d camera,
-claimed, cutscene camera hand-off, eye, crosshair ray, `follow`, `eye`
+claimed, cutscene camera hand-off, eye, crosshair ray, camera collision, camera through walls, camera
+through the ground, camera clipping, spring arm, `follow`, `eye`, `reach`, `world.chasecamera3d`

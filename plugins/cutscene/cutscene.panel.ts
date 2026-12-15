@@ -145,11 +145,6 @@ export async function edit({ file, sim, base, scene: name }: { file: Scene; sim:
   // Bumped by every change of what the panel shows, which draws its parts again.
   let version = 0
   const changed = () => { version++ }
-  const fail = (e: unknown) => {
-    error = e instanceof Error ? e.message : String(e)
-    console.error(e)
-    changed()
-  }
 
   // ---------------------------------------------------------------- the link, the view and the clock
 
@@ -229,7 +224,7 @@ export async function edit({ file, sim, base, scene: name }: { file: Scene; sim:
   }
   // Something done with the clock held, one after another: a seek, a rebuild.
   function hold(f: () => Promise<void>) {
-    const going: Promise<void> = (busy ?? Promise.resolve()).then(f).catch(fail).finally(() => { if (busy === going) busy = undefined; changed() })
+    const going: Promise<void> = (busy ?? Promise.resolve()).then(f).finally(() => { if (busy === going) busy = undefined; changed() })
     busy = going
     changed()
     return going
@@ -1011,8 +1006,6 @@ export async function edit({ file, sim, base, scene: name }: { file: Scene; sim:
     e.preventDefault()
     keys[e.key]()
   }, true)
-  addEventListener('error', e => fail(e.error ?? e.message))
-  addEventListener('unhandledrejection', e => fail(e.reason))
 
   // One frame: the clock's steps, the view drawn, the camera, the stage, the timeline, the bar and the
   // form.
@@ -1050,8 +1043,6 @@ export async function edit({ file, sim, base, scene: name }: { file: Scene; sim:
       drawTimeline()
       drawBar()
       drawForm()
-    } catch (e) {
-      fail(e)
     } finally {
       drawing = false
     }

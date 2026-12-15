@@ -13,13 +13,15 @@
 //          this one reads in each, so it is listed before ik3d and a scene listing it after throws
 //          (`ahead`). render3d draws in its `afterTick`, so ik3d is listed before render3d, or the
 //          frame would be drawn before the limbs reach: the other order throws.
-//   limbs  `limbs(plugins, row)`, limbs another plugin hands for the row this frame, beside its kind's
+//   limbs  `limbs(plugins, row)`, limbs other plugins hand for the row this frame, beside its kind's
 //          own: `[{ bones, pole, target }]`, each as a kind's limb but `target` the three.js object it
 //          reaches (interact's, `plugins/interact/interact.ik3d.ts`: the hands and feet of a body in an
-//          interaction on its machine's points, for the step it is in); undefined or empty for none. A
-//          row whose kind `world.ik3d.kinds` does not list is solved for these alone. They are bent
-//          after the kind's own and counted after them in `short`. The plugin it is is listed before
-//          ik3d (`ahead`). With none named, a row is solved for its kind's limbs alone.
+//          interaction on its machine's points, for the step it is in; guns3d's,
+//          `plugins/guns3d/guns3d.ik3d.ts`: a holder's arms on its hands' places); undefined or empty for
+//          none. The entry names one plugin or a list, each asked in the list's order. A row whose kind
+//          `world.ik3d.kinds` does not list is solved for these alone. They are bent after the kind's own
+//          and counted after them in `short`. Each plugin named is listed before ik3d (`ahead`). With none
+//          named, a row is solved for its kind's limbs alone.
 //
 // The numbers, `world.ik3d.kinds.<kind>`:
 //   anchor  `{ prop, bone, at, turn, point }`, optional: the prop hung as `prop` (its loader model)
@@ -59,7 +61,7 @@
 import type * as THREE from 'three'
 import type { Plugins } from '#engine/browser.ts'
 import type { Row } from '#engine/engine.ts'
-import { ahead, mod } from '#addons/scenemanager/scenemanager.addon.ts'
+import { ahead, mod, modsOf } from '#addons/scenemanager/scenemanager.addon.ts'
 import { anchor, reach } from './ik3d.solve.ts'
 
 type Three = typeof import('three')
@@ -214,8 +216,8 @@ export function ik3d() {
     const body = mod<BodyMod>(scene.world!, 'ik3d', 'body')
     if (!body) throw new Error('ik3d bends the bodies a mod hands it, and the scene names none in world.ik3d.mods.body')
     ahead(scene, 'ik3d', 'body')
-    const handed = mod<LimbsMod>(scene.world!, 'ik3d', 'limbs')
-    if (handed) ahead(scene, 'ik3d', 'limbs')
+    const handed = modsOf<LimbsMod>(scene.world!, 'ik3d', 'limbs')
+    if (handed.length) ahead(scene, 'ik3d', 'limbs')
     const order: string[] = scene.plugins ?? []
     if (order.includes('render3d') && order.indexOf('render3d') < order.indexOf('ik3d')) throw new Error("ik3d must come before render3d in the scene's plugins, so the limbs reach before the frame is drawn")
     if (!plugins.render3d) throw new Error('ik3d bends bodies render3d draws, and this scene does not list it')
@@ -225,7 +227,7 @@ export function ik3d() {
       const b = body(plugins, r)
       if (!b || b.limp) continue
       const k = numbers.kinds[b.kind]
-      const more = handed?.(plugins, r) ?? []
+      const more = handed.flatMap(f => f(plugins, r) ?? [])
       if (!k && !more.length) continue
       const own = k ? reachesOf(b, k) : []
       if (!own) continue
@@ -247,6 +249,9 @@ export function ik3d() {
     tick(plugins: Plugins) { frame(plugins) },
     afterTick(plugins: Plugins) { frame(plugins) },
     short(id: number): number[] | undefined { return solved.get(id)?.short.slice() },
+    // The body `id` as its clip left it: each bone the last solve turned that still stands as it left it put back, as the
+    // next solve does first, for a plugin listed ahead of this one that reads the clip's pose before this solves.
+    loosen(id: number) { const s = solved.get(id); if (s) putBack(s) },
     close() {
       solved.clear()
       checked = undefined

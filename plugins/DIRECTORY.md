@@ -3,6 +3,7 @@
 | Plugin | What it does |
 | --- | --- |
 | anim | Skeletal animation for rigged 3D characters: clips picked from how the row moves, crossfades, gestures, aim, props on bones. |
+| animal3d | The animals the engine ships with: npc3d's NPC on walker's body, drawn by anim, lying along the land, and their bite, bolt, roam and perch. |
 | audio | Sound effects, ambient loops, music and per-row loops, in 3D or panned in 2D. |
 | audiodaw | A DAW-style song sequencer on Tone.js: instruments, effects, tracks, clips and offline render. |
 | box2d | 2D rigid-body physics (Box2D v3, WebAssembly), the same on server and page. |
@@ -12,20 +13,25 @@
 | chasecamera3d | A third-person camera orbiting one row. |
 | chat | Text chat on zone, global, party and whisper channels, with a chat box. |
 | clouds3d | The cloud deck, cirrus, god rays and cloud shadows, drawn into skydome3d's dome. |
+| closeup3d | Walking up to someone and using them: the camera eases into their view and an RPG menu comes up, each choice a word the game delivers. |
 | cover3d | Finds the places near a body where a solid hides it from a threat, for AI. |
 | crowd3d | Crowds of Mixamo bodies, one draw call per material, posed on the GPU along courses that cost nothing on the wire. |
 | cull3d | Frustum and shadow culling, level of detail and sorting for instanced meshes. |
 | cutscene | In-engine cutscenes from a cue file: shots, a cast, lines, fades, sound and skip. |
+| decal3d | Marks pressed into what is drawn (bullet holes, scorches, paint), cut from its triangles so they wrap corners, curves, the land and skinned bodies, and move with them. |
 | dismember3d | Limbs shot off Mixamo bodies, falling as physics pieces, with crawling and gore. |
 | dither3d | A PlayStation look: low resolution, too few colours, ordered dither. |
 | environment3d | The sun, sky light, ambient light and flat floor of a simple 3D scene. |
 | fabric3d | Fabric moved on the GPU: flags, capes, ribbons, banners, cloths and the garment shop's garments baked on a game's bodies, pinned to bones, props and shapes, draped on shapes and bodies, blown by the wind. |
+| fight3d | A fight between bodies: blows landed, hitstop, knockback, blood, the struck body's reaction and its walk back. |
 | flight3d | Fixed-wing flight: forces, stalls, engines, control surfaces, landing gear and crashes. |
+| flyer3d | A kinematic flying body for birds, bats and bees: holds a height over the ground, climbs, dives, banks, takes off, perches and seeks. |
 | gpgpu3d | The things of a scene held on the GPU, the land, the shapes, the bodies and the cars, with the GLSL that tells any shader where a line meets one and how far a point is to move clear of one: what particles bounce off, fabric drapes on, hair lies on and grass is pressed by; and the ops a sheet lists, noise, folds, remaps and the clock, compiled to GLSL for any plugin's shader. |
 | gpuparticle3d | particle3d with every particle on the GPU: the same effects files, moved, sorted and drawn there. |
 | grass3d | A meadow made blade by blade on the GPU round the camera: thins out with distance, sways in the wind, bends from cars and bodies and lies down in their tracks; a program of ops sets where it grows tall, short or dry. |
 | grid | A changing 2D map of cell layers in chunks, drawn on render2d, with picking and save as PNG. |
 | hair3d | Hair, fur and manes grown on a body's skin: locks rooted where the scene says, simulated on the GPU so they hang, swing and blow as the body moves, drawn strand by strand; tied into ponytails, pigtails and braids. |
+| guns3d | A person holding a gun, out of the box: one sheet of guns and holders, the gun's machine (trigger, charge, rate, feed, spread, flight, look) run as words, and everything done with it (carry, aim, fire, reload, inspect) played as moves, cues for each hand, its fingers, the gun, the body and the gun's parts; and a second path, guns on a mount of anything else (a mech's arm, a turret), the same machine at a path on a row, with no hands and no moves, its look drawn on the model a `mount` mod hands. A gun is held in the right hand by its grip, the body in the gun's stance; how each is held is set in the guns3d workshop. |
 | hitscan3d | Instant shots in 3D with lag compensation, line of sight and hurt. |
 | ik3d | Two-bone IK on the page: hands and feet put on grips, wheels, pedals and rungs. |
 | instances3d | Draws many copies of a look as instanced meshes, handed to it by other plugins. |
@@ -50,6 +56,7 @@
 | particle3d | 3D particle effects on render3d, including particles that carry point lights and lamp layers of point or spot lights. |
 | party | Player parties across scenes: invite, kick, promote, member frames. |
 | persist | The rule side of saving: which kinds are kept as records, and loading them back. |
+| plants3d | Plants grown by their words: a plant in its sheet is its pictures and the words it grows as (canes, bulb, crown, runners, ...), each with plain numbers, which make a parametric L-system of what every part becomes as it ages, by the states it is in and after a cut: its seasons, and the states the conditions a game gives it put it in, each of the weaknesses the sheet gives it keeping a count that rises outside its range and falls inside, a plant weak to nothing growing the same whatever it is given; every plant takes every job (cut, pluck, pinch, tie) its parts can take, and a game's plugin can add a word or replace one; stems drawn as curved tubes, each turning along its length as its sheet says, leaves, flowers and fruit as the library's generated pictures. Kept out of shapes3d's shapes, and grown on them: a stem clings to them, seeks them, and its rules sense how far it is from them. A plant can be grown offline (`yarn grow-plant`) into a json file its row names as `grown`, and the game grows it on from there instead of from its seed. |
 | player | The seat's input (keys, mouse, gamepads, rebinding) and its taking hold of other rows. |
 | playtester | A seat that plays itself: a bot that presses through the player plugin. |
 | ragdoll3d | Ragdolls for Mixamo bodies: limp, thrown, falling and settling, the same on every seat. |
@@ -77,4 +84,4 @@
 | volley3d | Rockets, shells, grenades and missiles that fly, hit, splash and can be shot down. |
 | walker | A kinematic 3D character controller: walk, jump, fall, step, slide and seek. |
 | weather3d | The rain, snow, dust, splashes and wet surfaces, under skydome3d. |
-| world3d | A place pro-ng baked, drawn and played, its files handed to shapes3d, nav3d, supershader3d and lod3d, and its people spawned on npc3d's loiter and transfer. |
+| world3d | A place pro-ng baked, drawn and played, its files handed to shapes3d, nav3d, supershader3d and lod3d, its people spawned on npc3d's loiter and transfer, its animals on its den and prowl, and its bugs for bugs3d. |

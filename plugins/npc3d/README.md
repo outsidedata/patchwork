@@ -1,10 +1,10 @@
 # npc3d
 
 NPCs in a 3D scene: people and soldiers that see, hear, notice, remember, choose what to do and do
-it. What an NPC senses and what it does are written once, in its kind's definition. Each NPC walks on
-one of two bodies: a `walker` drawn by `anim`, or a person drawn by `crowd3d`. Every order it gives
-goes to its body. A body does what it can of an order and drops the rest, so one definition works on
-either body.
+it. What an NPC senses and what it does are written once, in its kind's definition. Each NPC moves on
+one of four bodies: a `walker`, a `flyer` or a `swimmer` drawn by `anim`, or a person drawn by
+`crowd3d`. Every order it gives goes to its body. A body does what it can of an order and drops the
+rest, so one definition works on any body.
 
 ## Why use it
 
@@ -52,12 +52,19 @@ In its `tick` it asks every NPC that is due to `think` (Choosing, below).
 
 | field  | what it is |
 | ------ | ---------- |
-| `mods` | `{ sight, shot, route, behaviors }`, each naming the plugin that hands npc3d that knowledge (Plugins it works with, below). Leave out any it does not need. |
+| `mods` | `{ sight, shot, route, behaviors, bodies }`, each naming the plugin that hands npc3d that knowledge (Plugins it works with, below). Leave out any it does not need. |
 
 ## Bodies
 
 Every kind npc3d reads a place or a facing from names its body in its definition, `body`. That includes
 the kinds an NPC looks at, not only NPCs.
+
+npc3d has four bodies of its own, below. A plugin delivers more through `world.npc3d.mods.bodies` (one
+name or a list): each mod exports `bodies()`, returning `{ <name>: Body }` (the `Body` type in
+`npc3d.sim.ts`: `continuous`, `routes`, `where`, `facing`, `stand`, `go`, `moving`, `halt`, `face`,
+`hands`, `hold`, and `tick`). They are laid over npc3d's own in the order they are named, so a delivered
+body of npc3d's own name takes the place of npc3d's, and a later mod's the place of an earlier one's. A
+body no one has throws, naming it and the kind.
 
 ### `walker`
 
@@ -80,6 +87,53 @@ is from. The page draws it between steps. After the NPC's own work each step, it
   Walking one way while facing another, its legs take the matching gear, so it strafes.
 - **Its hands** play on anim's upper channel, and its legs carry on as they were.
 - It keeps apart from the bodies its walker kind's `bodies` names.
+
+### `flyer`
+
+Its row holds flyer3d's body and anim's fields: `pos` [x, y, z], the metres where the body is (a bird's
+feet on the ground when perched); `yaw`; `vel`; `grounded`, true perched; `pitch` and `roll`, which
+flyer3d writes for the look to lay on the body; and flyer3d's intents, `want` [x, y, z] and `face`. Where
+it is known only for the step its row is from, and the page draws it between steps, as a walker. After
+the NPC's own work each step, it flies (flyer3d's `fly`, in the air `world.flyer3d.mods` makes) and is
+animated (`animate`): anim plays its rig's `still` role perched, and its `jump`, `leap` and `fall` roles
+while it is off the ground.
+
+- **Standing** stops whatever anim is playing as an act, writes no goal and no want, and plays the clip
+  as one unless it is the rig's `still` role: a perched body stays, one in the air hangs where it is.
+  Stood held (a death), it falls at its flyer3d kind's `dive` and settles, the clip kept on its last
+  frame, and the body goes `limp` when it gets there.
+- **Flying** sets `goal` [x, y, z], the height too. flyer3d's `seek` takes it there at its flyer3d kind's
+  `seekSpeed`, and the flight ends within the definition's `arrive` metres of it. A goal at or under the
+  kind's `clearance` over the ground there is a perch: it flies to the clearance over it, comes down
+  slowing and settles. The flight's clip and speed are dropped, and so is any route: a flyer flies
+  straight, a route being the ground's.
+- **With no goal** it flies by its `want`: none once it has stood or halted, or the way a behaviour that
+  steers it itself has written there.
+- **Facing** sets flyer3d's `face`.
+- **Its hands** play on anim's upper channel.
+
+`wander`, `flee` and the rest roll their places at the height the body is at, so a bird in the air
+wanders and flees in the air, and one perched on the ground goes to the ground, flying to it. A
+behaviour that sends a bird to a height over the land rolls it itself (the wateringhole's `roam`, in
+`games/wateringhole/plugins/animals/animals.npc3d.ts`, asks flyer3d's `airOf` for the ground there).
+
+### `swimmer`
+
+Its row holds walker's body, swimmer3d's and anim's fields together, and `swimming`, true while it swims.
+After the NPC's own work each step it moves by swimmer3d's `move`: walked on land on the ground
+`world.walker.mods` makes, and swum in the water `world.swimmer3d.mods` makes once the water where it is
+or just ahead of it is deeper than its walker kind's `wade`. Then it is animated. Its definition's
+`stances` `{ walk, swim, under? }`, which it may leave out, names the anim stance it stands in on land,
+in the water, and wholly under it, its back (`pos` plus `tall`) under the surface (`swim` when `under` is
+left out): its row's `rig` is set to the one it
+moves in, so the rig's surface and underwater gears play as it swims.
+
+- **Standing** is a walker's, on land or afloat. Stood held (a death) in the water, it sinks at its
+  swimmer3d kind's `sink`.
+- **Walking** sets `goal` [x, y, z]. On land walker's `seek` takes it there round what is solid; in the
+  water swimmer3d's `seek` swims it straight there, the goal's height held in the water there. The walk
+  ends within `arrive`, or held up by `stall`, as a walker's does. It takes no route.
+- **Facing** sets `face`; **its hands** play on anim's upper channel.
 
 ### `crowd3d`
 
@@ -338,11 +392,13 @@ type Behavior = {
 ```
 
 `set` is the key's settings, `body` the NPC's body, `k` its definition. `travel`, `away`, `raise`,
-`recall`, `seeing`, `inView`, `listOf`, `roll`, `pick`, `nearness`, `toward`, `now`, `bodyOf` and `eyes`
-are exported for a behaviour to use. `travel(me, w, time, body, to, speed, clip)` walks it to `to`
+`recall`, `seeing`, `inView`, `listOf`, `roll`, `pick`, `nearness`, `toward`, `now`, `bodyOf`, `eyes` and
+`targetOf` are exported for a behaviour to use. `travel(me, w, time, body, to, speed, clip)` walks it to `to`
 [x, y, z] (Routes) and hands back when it gets there. `away(me, w, set, time, body, from)` runs it from
 `from` [x, y, z] on `set`'s `clip` at `speed`, `away` metres across the ground, kept within `bounds`, to
-a place at the height its feet stand, and writes its `until`.
+a place at the height its feet stand, and writes its `until`. `targetOf(me, w, set, k, time)` is the row `attack`
+shoots, the nearest of the list `set.at` names that `me` sees now, has noticed and is not `dead`, within
+`set.range`, handed back as `{ row, at, far }`, or `undefined` for none.
 
 ## Routes
 
@@ -384,6 +440,8 @@ steps as it draws the body. `close()` takes everything off the scene and dispose
 ## Plugins it works with
 
 - **walker** and **anim**: the `walker` body.
+- **flyer3d** and **anim**: the `flyer` body.
+- **swimmer3d**, **walker** and **anim**: the `swimmer` body.
 - **crowd3d**: the `crowd3d` body, which stands where `crowd3d.sim.ts` says its course puts it.
 - **shapes3d**: lines and splines, the courses and route legs a body walks.
 - **hitscan3d**: `hitscan3d.npc3d.ts` hands npc3d `sight` (hitscan3d's `sees`) and `shot` (hitscan3d's
@@ -391,7 +449,7 @@ steps as it draws the body. `close()` takes everything off the scene and dispose
   'hitscan3d' }`. The other way, `npc3d.hitscan3d.ts` hands hitscan3d `bodies`: an upright cylinder for
   each row of a kind whose definition names a `body`, of its definition's `radius` and `tall`, standing
   where its body says on npc3d's clock: `world.hitscan3d.mods: { bodies: 'npc3d' }`.
-- **nav3d**: `nav3d.npc3d.ts` hands npc3d `route`, nav3d's `route` over the scene's one graph, a step
+- **nav3d**: `nav3d.npc3d.ts` hands npc3d `route`, nav3d's `route` over the graph the NPC's definition names in `graph` (the scene's one graph when it names none), a step
   over a link with a course as that link's spline: `world.npc3d.mods: { route: 'nav3d' }`. A scene that names no graph in `world.nav3d.graphs`, or more
   than one, throws, naming them.
 - **melee3d**: `melee3d.npc3d.ts` hands npc3d the behaviour `fight`, a sword fight for an NPC on the
@@ -407,14 +465,16 @@ steps as it draws the body. `close()` takes everything off the scene and dispose
 - a key names a behaviour npc3d and its mods have not got;
 - a key is started that the definition's `behaviors` has not got;
 - an NPC attacks and the scene names no `shot` mod;
-- the `route` mod is nav3d's and the scene names no graph, or more than one.
+- the `route` mod is nav3d's and the NPC's definition names no `graph` while the scene names none or more than one, or names one the scene has not.
 
 ## Tests
 
 `npc3d.sim.test.ts`, beside the plugin, checks the `crowd3d` body on ground whose up is not
 `[0, 1, 0]`: walking from the floor onto an edge writes both ups and faces along the ground under it, a
 walk up a wall takes as long as the wall is tall, and a row that carries no up and is handed none is
-written as it always was.
+written as it always was; and the `flyer` body's orders: flying writes the whole goal, halting takes it
+and the want back, and facing sets the yaw. The `flyer` body flying and perching is checked on the
+wateringhole's toucan, `games/wateringhole/plugins/animals/animals.sim.test.ts`.
 
 npc3d's other tests boot the scenes of the game it was built in, `demo_npc3d` (`demo_npc3d.sim.test.ts`),
 which a clone of core does not have. They check:

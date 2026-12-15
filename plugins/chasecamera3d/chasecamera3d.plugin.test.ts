@@ -13,7 +13,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { boot, type Row, type Scene } from '#engine/engine.ts'
-import { accept, link, load, manager, scene as child, view } from '#addons/scenemanager/scenemanager.addon.ts'
+import { accept, link, load, manager, prepare, scene as child, view } from '#addons/scenemanager/scenemanager.addon.ts'
+import { landOf, type Field } from '#plugins/terrain3d/terrain3d.sim.ts'
 import { loopback } from '#addons/loopback/loopback.addon.ts'
 import { scenemanager } from '#plugins/scenemanager/scenemanager.sim.ts'
 import { render3d } from '#plugins/render3d/render3d.plugin.ts'
@@ -54,13 +55,14 @@ const close = (got: number[], want: number[], digits = 12) => got.forEach((g, i)
 
 // A page's plugins with render3d and chasecamera3d in `order`, and the rows the test writes. `frame`
 // ticks each listed plugin that exists here in the order listed, as a client does.
-const page = (order = ['render3d', 'chasecamera3d'], prefab: unknown = { camera: CAMERA }) => {
+const page = (order = ['render3d', 'chasecamera3d'], prefab: unknown = { camera: CAMERA }, world?: Record<string, any>, others: Record<string, unknown> = {}) => {
   const rows: Row[] = []
   const chase = chasecamera3d()
   const plugins: any = {
-    wire: { scene: { plugins: order, prefabs: { engine: { width: W, height: H }, ...(prefab ? { render3d: prefab } : {}) } }, rows },
+    wire: { scene: { plugins: order, ...(world ? { world } : {}), prefabs: { engine: { width: W, height: H }, ...(prefab ? { render3d: prefab } : {}) } }, rows },
     chasecamera3d: chase,
     ...(order.includes('render3d') ? { render3d: render3d() } : {}),
+    ...others,
   }
   const frame = () => { for (const name of order) plugins[name]?.tick?.(plugins) }
   const body = (data: Followed, id = 7) => {
@@ -199,6 +201,94 @@ test('its tick throws when it is listed before render3d, or with no render3d cam
   expect(run(['render3d', 'chasecamera3d'])).not.toThrow()
 })
 
+// ---------------------------------------------------------------- what stands in its way
+
+// A page whose scene names both reach mods, a wall kind of shapes3d's and a ground of `raw`'s. The mods are
+// loaded as `prepare` loads a scene's, and the page's rows are the test's.
+const hills: Field = {
+  program: { world: 600, hscale: 30, sea: 0.5, flood: false, out: 'hills', nodes: [{ id: 'hills', op: 'noise', kind: 'simplex', freq: 12, seed: 3 }] },
+  analysis: { slopeStep: 1.5, curveStep: 4, positionRadius: 18, occlusionRadius: 30, occlusionSteps: 5, cliffProbe: 12, cliffSlope: 0.5, cliffDrop: 7, flatAngle: 0.03, records: 50000 },
+  ground: { layers: [{ name: 'grass', map: 'grass', scale: 30 }] },
+  surfaces: {},
+  layers: [],
+}
+const RADIUS = 0.3
+const reaching = async (raw: (x: number, z: number) => number, numbers: Record<string, unknown> = { radius: RADIUS, step: 1 }) => {
+  const world = {
+    chasecamera3d: { ...numbers, mods: { reach: ['shapes3d', 'terrain3d'] } },
+    shapes3d: { kinds: { wall: { shape: { box: { size: [10, 3, 0.4] } } }, post: { shape: { cylinder: { radius: 0.5, height: 3 } } } } },
+  }
+  await prepare({}, [], world)
+  const p = page(undefined, undefined, world, { terrain3d: { ground: { raw } } })
+  p.chase.follow(7)
+  return { ...p, place: (...rows: Row[]) => p.plugins.wire.rows.push(...rows) }
+}
+const under = () => -100
+const wall = (z: number, x = 0): Row => ({ id: 8, kind: 'wall', data: { pos: [x, 0, z], yaw: 0 } })
+const walker = (look: Followed['look'], pos: Followed['pos'] = [0, 0, 0]): Row => ({ id: 7, kind: 'body', data: { pos, lift: 1.6, look } })
+
+test('a wall between the pivot and the eye pulls the eye in to a radius short of it, still looking at the pivot; with none in the way it is the camera law\'s eye', async () => {
+  const { plugins, frame, place, camera } = await reaching(under)
+  const look = { yaw: 0, pitch: 0, dist: 6 }
+  place(walker(look), wall(-3))
+  frame()
+  // The wall's face toward the pivot is at z = -2.8, and the ball is stopped a radius short of it.
+  close(camera().position.toArray(), [0, 1.6, -2.8 + RADIUS], 9)
+  close(plugins.chasecamera3d.eye().dir, [0, 0, 1], 12)
+  // The wall past the end of the arm, and to the side of it, are in nobody's way.
+  for (const row of [wall(-9), wall(-3, 9)]) {
+    plugins.wire.rows.splice(1, 1, row)
+    frame()
+    close(camera().position.toArray(), law(walker(look).data as Followed).eye, 9)
+  }
+  // And the frame the wall is gone, the eye is on the row again.
+  plugins.wire.rows.splice(1, 1)
+  frame()
+  close(camera().position.toArray(), [0, 1.6, -6], 9)
+})
+
+test('a body against a wall on its shoulder side puts the pivot a radius off it and the arm runs along the wall without the eye being pulled to the pivot', async () => {
+  for (const side of [1.5, -1.5]) {
+    const { plugins, frame, place, camera } = await reaching(under)
+    // yaw 0 looks along +z, so its right is -x: the wall stands on the side the shoulder goes to.
+    const at = -Math.sign(side)
+    place(walker({ yaw: 0, pitch: 0, dist: 4, side }), { id: 8, kind: 'wall', data: { pos: [at, 0, 0], yaw: Math.PI / 2 } })
+    frame()
+    // The wall is 0.4 m thick, 10 long and its face toward the body is 0.8 m off it.
+    const pivot = at * (0.8 - RADIUS)
+    close(camera().position.toArray(), [pivot, 1.6, -4], 5)
+    close(plugins.chasecamera3d.eye().dir, [0, 0, 1], 5)
+  }
+})
+
+test('the hills keep the eye a radius over them, and the camera that is clear of them is the camera law\'s', async () => {
+  const land = landOf(hills)
+  const { plugins, frame, place, camera } = await reaching((x, z) => land.raw(x, z))
+  const pos: Followed['pos'] = [10, land.raw(10, -20), -20]
+  // Looking up from under: the eye would stand 5.6 m below the pivot, in the hill.
+  const look = { yaw: 0.4, pitch: -0.6, dist: 10 }
+  place(walker(look, pos))
+  frame()
+  const eye = camera().position.toArray()
+  const arm = Math.hypot(eye[0] - pos[0], eye[1] - pos[1] - 1.6, eye[2] - pos[2])
+  expect(arm).toBeLessThan(look.dist)
+  expect(Math.abs(eye[1] - RADIUS - land.raw(eye[0], eye[2]))).toBeLessThan(1e-3)
+  // From well above, looking down on it, nothing is in its way.
+  const free = { yaw: 0.4, pitch: 0.5, dist: 10 }
+  const high: Followed['pos'] = [10, land.raw(10, -20) + 60, -20]
+  plugins.wire.rows.splice(0, 1, walker(free, high))
+  frame()
+  close(camera().position.toArray(), law(walker(free, high).data as Followed).eye, 9)
+})
+
+test('reach mods named with no radius or no step above 0 throw on the first tick, naming the key', async () => {
+  for (const key of ['radius', 'step']) {
+    const { frame, place } = await reaching(under, { radius: RADIUS, step: 1, [key]: 0 })
+    place(walker({ yaw: 0, pitch: 0, dist: 6 }))
+    expect(frame).toThrow(`world.chasecamera3d.${key} is not above 0`)
+  }
+})
+
 // ---------------------------------------------------------------- a booted scene
 
 // One scene under a manager: a body whose rule walks it at `vel` metres a second, and whose actor
@@ -216,32 +306,55 @@ const top: Scene = {
   world: {},
   plugins: ['scenemanager'],
   seats: 1,
-  prefabs: { engine: { dt: DT }, scenemanager: { scenes: { field: { file: 'field.scene.json', suspend: false } }, dt: DT, entry: 'field', port: 0 } },
+  prefabs: { engine: { dt: DT }, scenemanager: { scenes: { field: { file: 'field.scene.json', suspend: false }, walled: { file: 'walled.scene.json', suspend: false } }, dt: DT, entry: 'field', port: 0 } },
   actors: [{ is: 'scenemanager' }],
+}
+// The same body, walking along a wall 3 m behind its pivot, in a scene that names shapes3d's and terrain3d's
+// `reach` mods. terrain3d is not listed, so its mod's `ground` is not on the page: the walled scene names
+// shapes3d alone, and the ground's mod is proven by its own test and the hills above.
+const walled: Scene = {
+  world: { chasecamera3d: { radius: RADIUS, step: 1, mods: { reach: ['shapes3d'] } }, shapes3d: { kinds: { wall: { shape: { box: { size: [10, 3, 0.4] } } } } } },
+  plugins: ['scenemanager', 'render3d', 'chasecamera3d'],
+  seats: 1,
+  prefabs: {
+    engine: { dt: DT, width: W, height: H }, scenemanager: { out: {} }, render3d: { camera: CAMERA },
+    body: { pos: [0, 0, 0], vel: [2, 0, 0], lift: 1.6, look: { yaw: 0, pitch: 0, dist: 6 } },
+    wall: { pos: [0, 0, -3], yaw: 0 },
+  },
+  actors: [{ is: 'scenemanager' }, { is: 'body' }, { is: 'wall' }],
 }
 const dir = mkdtempSync(join(tmpdir(), 'chasecamera3d-'))
 afterAll(() => rmSync(dir, { recursive: true }))
-writeFileSync(join(dir, 'field.scene.json'), JSON.stringify(field))
-writeFileSync(join(dir, 'field.sim.ts'), `
+for (const [name, file] of [['field', field], ['walled', walled]] as const) {
+  writeFileSync(join(dir, `${name}.scene.json`), JSON.stringify(file))
+  writeFileSync(join(dir, `${name}.sim.ts`), `
 import { scenemanager } from ${JSON.stringify(new URL('../scenemanager/scenemanager.sim.ts', import.meta.url).pathname)}
-import file from './field.scene.json' with { type: 'json' }
+import file from './${name}.scene.json' with { type: 'json' }
 export const sim = {
   scenemanager,
   body: { tick(me, dt) { me.data.pos = me.data.pos.map((p, i) => p + me.data.vel[i] * dt) } },
+  wall: {},
 }
 export const scene = file
 `)
+}
 writeFileSync(join(dir, 'body.client.ts'), `export function setup(row, plugins) { plugins.chasecamera3d.follow(row.id) }
 export function tick() {}
 export function remove() {}
 `)
+writeFileSync(join(dir, 'wall.client.ts'), `export function setup() {}
+export function tick() {}
+export function remove() {}
+`)
 
-const booted = async () => {
+const booted = async (entry = 'field') => {
   const home = pathToFileURL(dir + '/').href
-  const truth = boot(structuredClone(top), { scenemanager })
+  const start = structuredClone(top)
+  start.prefabs!.scenemanager.entry = entry
+  const truth = boot(structuredClone(start), { scenemanager })
   await load(truth, home)
   const canvas = { style: {} as Record<string, string>, remove() {} }
-  const tab = view(link(loopback(accept(manager(truth)))), top, home, me => me.plugins.render3d.mount(canvas))
+  const tab = view(link(loopback(accept(manager(truth)))), start, home, me => me.plugins.render3d.mount(canvas))
   gpu.drawn.length = 0
   // One step of the truth, then the page's frame; what the frame drew, and the body as its rows hold it.
   const frame = async (): Promise<{ drawn: Drawn; body: Followed }> => {
@@ -249,7 +362,7 @@ const booted = async () => {
     await tab.frame()
     return { drawn: gpu.drawn[gpu.drawn.length - 1], body: tab.client!.rows.find(r => r.kind === 'body')!.data as Followed }
   }
-  return { truth, tab, frame, server: () => child(manager(truth), 'field') }
+  return { truth, tab, frame, server: () => child(manager(truth), entry) }
 }
 
 test('frame 1, the one render3d makes its prefab camera on, is drawn by the camera law', async () => {
@@ -275,4 +388,17 @@ test('a body walking at a constant speed moves the camera by exactly the body\'s
   }
   // The page drew the rows the server has.
   expect(last.body.pos).toEqual(server().rows.find(r => r.kind === 'body')!.data.pos)
+})
+
+test('a page whose scene names the shapes3d mod draws the eye against the wall behind a body that walks along it, sliding by the body\'s own step', async () => {
+  const { frame } = await booted('walled')
+  let last = await frame()
+  for (let k = 0; k < 90; k++) {
+    const now = await frame()
+    // The wall's face toward the pivot is at z = -2.8, and the eye is a radius short of it, on every frame.
+    close(now.drawn.pos.slice(1), [1.6, -2.8 + RADIUS], 9)
+    close(now.drawn.pos.map((p, i) => p - last.drawn.pos[i]), now.body.pos.map((p, i) => p - last.body.pos[i]), 9)
+    close(now.drawn.dir, [0, 0, 1], 9)
+    last = now
+  }
 })

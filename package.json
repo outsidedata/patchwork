@@ -21,12 +21,14 @@
     "test:game": "GAME=1 vitest run --project game",
     "tsc": "tsc",
     "bake": "node --experimental-strip-types scripts/bake.ts",
-    "health":"node --experimental-strip-types scripts/health.ts",
+    "grow-plant": "node --experimental-strip-types scripts/grow-plant.ts",
+    "health": "node --experimental-strip-types scripts/health.ts",
     "new-game": "node --experimental-strip-types scripts/new-game.ts",
     "workshop": "node --experimental-strip-types scripts/workshop.ts",
+    "poses": "node --experimental-strip-types games/homerobot/poses.serve.ts",
     "particle-views": "node --experimental-strip-types scripts/particle-views.ts",
     "particle-score": "node --experimental-strip-types --no-warnings scripts/particle-score.ts",
-    "particle-costs":"node --experimental-strip-types --no-warnings scripts/particle-costs.ts",
+    "particle-costs": "node --experimental-strip-types --no-warnings scripts/particle-costs.ts",
     "produce_static_site": "node --experimental-strip-types scripts/produce_static_site.ts",
     "preview_loading": "echo 'the loading screen at http://localhost:8000/loading.html' && python3 -m http.server 8000 --bind 127.0.0.1 --directory scripts",
     "publish_gh_pages_game": "node --experimental-strip-types scripts/publish_gh_pages_game.ts"
@@ -54,6 +56,7 @@
     "node-web-audio-api": "^2.2.0",
     "typescript": "^5.6.0",
     "vite": "^5.4.0",
-    "vitest": "^2.1.0"
+    "vitest": "^2.1.0",
+    "xatlas-wasm": "0.2.0"
   }
 }

@@ -52,6 +52,16 @@ key; `dress(material, { surface })` hands a material every splice and its own su
 each glsl goes right after `#include <chunk>` (`?chunk` where only some shaders have it). Every dressed
 program has `vDressWorld`, the fragment's world position, instancing and batching counted.
 
+**The slots.** A fragment shader has only so many texture slots (16 on most cards), and every sampler a
+splice, a surface or three declares takes one in every dressed program that reads it. `slots()` is the
+count as the GPU has it: `{ limit, materials }`, `limit` the card's, and for each dressed material whose
+program has compiled `{ name, total, by, vertex }`, `by` its fragment samplers under the key that declares
+each (a splice's key, `surface`, a key a plugin claimed with `samplers(key, names)`, or `three`), `total`
+the slots they take, `vertex` the samplers only its vertex side reads. A plugin that writes samplers into
+a dressed material itself, as supershader3d's looks do, claims them with `samplers(key, names, stage?)`,
+once per key. A shader the card refuses stops the page with a throw naming the material, what the card
+said, the limit and every key's samplers. The panel's `slots` folder counts them on a click.
+
 **Passes.** `pass(key, pass)` draws through a postprocessing Pass after the AO and before the overlay,
 bloom and tone mapping, handed the scene's depth; `finish(key, pass)` draws after tone mapping, on the
 screen's sRGB colours (a palette, a dither). `ratio(r, 'blocks' | 'smooth')` draws `r` pixels per

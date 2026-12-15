@@ -113,7 +113,8 @@
 # feet stand, the floors, the seat, every patch of skin held still and when (`plants`), by the cases of
 # `anim.touches.json`. It is written to <table.touches.json> as `{ <body>: { <clip>: <reading> } }`,
 # which `merge-table.mjs` writes into the rig file's `touches`. A mirrored clip is anim's own and has
-# none.
+# none. A body with no skin on some patch, a body's clothing baked on its own (`plugins/clothing3d`), is
+# not measured and has no touches.
 #
 # Each glb is packed by the native gltfpack (`GLTFPACK` from the environment or the repo's `.env`, else
 # `gltfpack` on the PATH; `yarn health` checks it) before it is written to its <out.glb>: meshopt compression (`-cc`), every named node, bone and
@@ -759,6 +760,9 @@ for body_name, out in OUTS.items():
     measured[body_name] = ends(body, acts, held)
     print(f'ENDS {body_name} clips={len(measured[body_name])}')
     skin = touches.skin_of(body, keep)
+    if skin is None:
+        print(f'SKIN {body_name} none: clothing, no skin on every patch')
+        continue
     skins[body_name] = {name: touches.measure(skin, act, file_of(spec['clips'][name])) for name, act in acts.items()}
     print(f'SKIN {body_name} clips={len(skins[body_name])}')
 

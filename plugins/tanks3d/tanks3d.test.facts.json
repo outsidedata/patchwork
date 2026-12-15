@@ -1,0 +1,407 @@
+{
+ "hull": {
+  "kind": "modern/tanks/m1a2/body",
+  "mass": 40100.0,
+  "com": [
+   0.0,
+   -0.9,
+   0.95
+  ],
+  "size": [
+   3.66,
+   7.9,
+   1.35
+  ],
+  "boxes": [
+   {
+    "at": [
+     0.0,
+     -0.95,
+     0.9249999999999999
+    ],
+    "size": [
+     2.16,
+     7.6,
+     0.95
+    ]
+   },
+   {
+    "at": [
+     0.0,
+     -0.98,
+     1.595
+    ],
+    "size": [
+     3.53,
+     8.3,
+     0.3900000000000001
+    ]
+   }
+  ],
+  "belly": {
+   "z": 0.45,
+   "y": [
+    -4.4,
+    2.7
+   ],
+   "x": 1.03
+  }
+ },
+ "turret": {
+  "kind": "modern/tanks/m1a2/turret_set",
+  "ring": [
+   0.0,
+   -0.8,
+   1.556
+  ],
+  "traverse": null,
+  "mass": 18700.0,
+  "com": [
+   0.0,
+   -1.0,
+   2.0
+  ],
+  "size": [
+   3.7,
+   4.7,
+   0.85
+  ]
+ },
+ "gun": {
+  "kind": "modern/tanks/m1a2/turret/main_gun",
+  "trunnion": [
+   0.0,
+   1.0,
+   1.914
+  ],
+  "elevation": [
+   -9.0,
+   20.0
+  ],
+  "mass": 3300.0,
+  "com": [
+   0.0,
+   2.2,
+   1.914
+  ],
+  "size": [
+   0.6,
+   4.0,
+   0.6
+  ]
+ },
+ "tracks": [
+  {
+   "side": "right",
+   "x": 1.425,
+   "width": 0.636,
+   "thickness": 0.086,
+   "shoe": {
+    "kind": "modern/tanks/m1a2/running/shoe",
+    "pitch": 0.19
+   },
+   "sprocket": {
+    "name": "right sprocket",
+    "kind": "modern/tanks/m1a2/running/drive_sprocket",
+    "at": [
+     -4.37,
+     0.99
+    ],
+    "radius": 0.31400000000000006,
+    "drives": true
+   },
+   "idler": {
+    "name": "right idler",
+    "kind": "modern/tanks/m1a2/running/idler",
+    "at": [
+     2.44,
+     0.895
+    ],
+    "radius": 0.33399999999999996
+   },
+   "wheels": [
+    {
+     "name": "right wheel 1",
+     "kind": "modern/tanks/m1a2/running/road_wheel",
+     "radius": 0.345,
+     "arm": {
+      "pivot": [
+       -2.961628314259158,
+       0.6609999999999999
+      ],
+      "length": 0.46,
+      "rest": 30.0,
+      "droop": 42.369798569375774,
+      "bump": -8.752929076882552
+     }
+    },
+    {
+     "name": "right wheel 2",
+     "kind": "modern/tanks/m1a2/running/road_wheel",
+     "radius": 0.345,
+     "arm": {
+      "pivot": [
+       -2.190628314259158,
+       0.6609999999999999
+      ],
+      "length": 0.46,
+      "rest": 30.0,
+      "droop": 42.369798569375774,
+      "bump": -8.752929076882552
+     }
+    },
+    {
+     "name": "right wheel 3",
+     "kind": "modern/tanks/m1a2/running/road_wheel",
+     "radius": 0.345,
+     "arm": {
+      "pivot": [
+       -1.4196283142591581,
+       0.6609999999999999
+      ],
+      "length": 0.46,
+      "rest": 30.0,
+      "droop": 42.369798569375774,
+      "bump": -8.752929076882552
+     }
+    },
+    {
+     "name": "right wheel 4",
+     "kind": "modern/tanks/m1a2/running/road_wheel",
+     "radius": 0.345,
+     "arm": {
+      "pivot": [
+       -0.6486283142591581,
+       0.6609999999999999
+      ],
+      "length": 0.46,
+      "rest": 30.0,
+      "droop": 42.369798569375774,
+      "bump": -8.752929076882552
+     }
+    },
+    {
+     "name": "right wheel 5",
+     "kind": "modern/tanks/m1a2/running/road_wheel",
+     "radius": 0.345,
+     "arm": {
+      "pivot": [
+       0.12237168574084178,
+       0.6609999999999999
+      ],
+      "length": 0.46,
+      "rest": 30.0,
+      "droop": 42.369798569375774,
+      "bump": -8.752929076882552
+     }
+    },
+    {
+     "name": "right wheel 6",
+     "kind": "modern/tanks/m1a2/running/road_wheel",
+     "radius": 0.345,
+     "arm": {
+      "pivot": [
+       0.8933716857408418,
+       0.6609999999999999
+      ],
+      "length": 0.46,
+      "rest": 30.0,
+      "droop": 42.369798569375774,
+      "bump": -8.752929076882552
+     }
+    },
+    {
+     "name": "right wheel 7",
+     "kind": "modern/tanks/m1a2/running/road_wheel",
+     "radius": 0.345,
+     "arm": {
+      "pivot": [
+       1.8683716857408417,
+       0.6609999999999999
+      ],
+      "length": 0.46,
+      "rest": 30.0,
+      "droop": 42.369798569375774,
+      "bump": -8.752929076882552
+     }
+    }
+   ],
+   "rollers": [
+    {
+     "name": "right roller 1",
+     "kind": "modern/tanks/m1a2/running/return_roller",
+     "at": [
+      -1.286,
+      1.158
+     ],
+     "radius": 0.12
+    },
+    {
+     "name": "right roller 2",
+     "kind": "modern/tanks/m1a2/running/return_roller",
+     "at": [
+      1.454,
+      1.158
+     ],
+     "radius": 0.12
+    }
+   ]
+  },
+  {
+   "side": "left",
+   "x": -1.425,
+   "width": 0.636,
+   "thickness": 0.086,
+   "shoe": {
+    "kind": "modern/tanks/m1a2/running/shoe",
+    "pitch": 0.19
+   },
+   "sprocket": {
+    "name": "left sprocket",
+    "kind": "modern/tanks/m1a2/running/drive_sprocket",
+    "at": [
+     -4.37,
+     0.99
+    ],
+    "radius": 0.31400000000000006,
+    "drives": true
+   },
+   "idler": {
+    "name": "left idler",
+    "kind": "modern/tanks/m1a2/running/idler",
+    "at": [
+     2.44,
+     0.895
+    ],
+    "radius": 0.33399999999999996
+   },
+   "wheels": [
+    {
+     "name": "left wheel 1",
+     "kind": "modern/tanks/m1a2/running/road_wheel",
+     "radius": 0.345,
+     "arm": {
+      "pivot": [
+       -2.961628314259158,
+       0.6609999999999999
+      ],
+      "length": 0.46,
+      "rest": 30.0,
+      "droop": 42.369798569375774,
+      "bump": -8.752929076882552
+     }
+    },
+    {
+     "name": "left wheel 2",
+     "kind": "modern/tanks/m1a2/running/road_wheel",
+     "radius": 0.345,
+     "arm": {
+      "pivot": [
+       -2.190628314259158,
+       0.6609999999999999
+      ],
+      "length": 0.46,
+      "rest": 30.0,
+      "droop": 42.369798569375774,
+      "bump": -8.752929076882552
+     }
+    },
+    {
+     "name": "left wheel 3",
+     "kind": "modern/tanks/m1a2/running/road_wheel",
+     "radius": 0.345,
+     "arm": {
+      "pivot": [
+       -1.4196283142591581,
+       0.6609999999999999
+      ],
+      "length": 0.46,
+      "rest": 30.0,
+      "droop": 42.369798569375774,
+      "bump": -8.752929076882552
+     }
+    },
+    {
+     "name": "left wheel 4",
+     "kind": "modern/tanks/m1a2/running/road_wheel",
+     "radius": 0.345,
+     "arm": {
+      "pivot": [
+       -0.6486283142591581,
+       0.6609999999999999
+      ],
+      "length": 0.46,
+      "rest": 30.0,
+      "droop": 42.369798569375774,
+      "bump": -8.752929076882552
+     }
+    },
+    {
+     "name": "left wheel 5",
+     "kind": "modern/tanks/m1a2/running/road_wheel",
+     "radius": 0.345,
+     "arm": {
+      "pivot": [
+       0.12237168574084178,
+       0.6609999999999999
+      ],
+      "length": 0.46,
+      "rest": 30.0,
+      "droop": 42.369798569375774,
+      "bump": -8.752929076882552
+     }
+    },
+    {
+     "name": "left wheel 6",
+     "kind": "modern/tanks/m1a2/running/road_wheel",
+     "radius": 0.345,
+     "arm": {
+      "pivot": [
+       0.8933716857408418,
+       0.6609999999999999
+      ],
+      "length": 0.46,
+      "rest": 30.0,
+      "droop": 42.369798569375774,
+      "bump": -8.752929076882552
+     }
+    },
+    {
+     "name": "left wheel 7",
+     "kind": "modern/tanks/m1a2/running/road_wheel",
+     "radius": 0.345,
+     "arm": {
+      "pivot": [
+       1.8683716857408417,
+       0.6609999999999999
+      ],
+      "length": 0.46,
+      "rest": 30.0,
+      "droop": 42.369798569375774,
+      "bump": -8.752929076882552
+     }
+    }
+   ],
+   "rollers": [
+    {
+     "name": "left roller 1",
+     "kind": "modern/tanks/m1a2/running/return_roller",
+     "at": [
+      -1.286,
+      1.158
+     ],
+     "radius": 0.12
+    },
+    {
+     "name": "left roller 2",
+     "kind": "modern/tanks/m1a2/running/return_roller",
+     "at": [
+      1.454,
+      1.158
+     ],
+     "radius": 0.12
+    }
+   ]
+  }
+ ]
+}

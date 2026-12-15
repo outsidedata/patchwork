@@ -5,10 +5,10 @@
 // brush, and writes its program from every op.
 import { expect, test } from 'vitest'
 import { boot, type Scene, type W } from '#engine/engine.ts'
-import { loader, written } from '#plugins/loader/loader.sim.ts'
+import { encodePng, loader, written } from '#plugins/loader/loader.sim.ts'
 import {
   analyse, depthAt, edits, ERASED, heightAt, land, normalAt, occludes, paintAt, ramp, rawAt, ray, restsAt,
-  type Field, type Node, type Program, type Stroke,
+  type Field, type Heights, type Node, type Program, type Stroke,
 } from './terrain3d.sim.ts'
 
 const ANALYSIS = { slopeStep: 1.5, curveStep: 4, positionRadius: 18, occlusionRadius: 30, occlusionSteps: 5, cliffProbe: 12, cliffSlope: 0.5, cliffDrop: 7, flatAngle: 0.03, records: 50000 }
@@ -271,4 +271,65 @@ test('a program written from every op is one ground, the same in every land made
   expect(h.every(Number.isFinite)).toBe(true)
   expect(GRID.map(([x, z]) => b.height(x, z))).toEqual(h)
   expect(Math.max(...h) - Math.min(...h)).toBeGreaterThan(20)
+})
+
+// A grey picture `w` × `h` whose pixel (i, j) is `grey(i, j)`, as the loader's `pixels` hands one.
+const picture = (w: number, h: number, grey: (i: number, j: number) => number) => {
+  const data = new Uint8ClampedArray(w * h * 4)
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) data.set([grey(i, j), grey(i, j), grey(i, j), 255], (j * w + i) * 4)
+  return { width: w, height: h, data, text: {} }
+}
+
+test('a heightmap adds its picture to the program: the middle grey nothing, white up and black down by its scale, placed by its anchor', () => {
+  const bare = land(fieldOf())
+  // 4 × 2 pixels of 10 m: white on the left half, black on the right, every pixel of the second row middle grey.
+  const heights: Heights = { bump: picture(4, 2, (i, j) => (j === 1 ? 128 : i < 2 ? 255 : 0)), flat: picture(2, 2, () => 128) }
+  const at = (more: Partial<Field>) => land(fieldOf(more), undefined, heights)
+  // Its top-left corner on (100, 100): pixel (0, 0)'s centre is (105, 105).
+  const one = at({ heightmaps: [{ map: 'bump', at: [100, 100], anchor: [0, 0], size: 40, scale: 8 }] })
+  expect(one.height(105, 105) - bare.height(105, 105)).toBeCloseTo((8 * 127) / 128, 9)
+  expect(one.height(135, 105) - bare.height(135, 105)).toBeCloseTo(-8, 9)
+  expect(one.height(115, 115)).toBeCloseTo(bare.height(115, 115), 9)
+  // Outside the picture, and a picture of middle grey or a scale of 0: the program alone.
+  for (const [x, z] of [[99, 105], [141, 105], [105, 121], [-50, -50]]) expect(one.height(x, z)).toBe(bare.height(x, z))
+  expect(at({ heightmaps: [{ map: 'flat', at: [0, 0], anchor: [0.5, 0.5], size: 40, scale: 8 }] }).height(3, 4)).toBe(bare.height(3, 4))
+  expect(at({ heightmaps: [{ map: 'bump', at: [100, 100], anchor: [0, 0], size: 40, scale: 0 }] }).height(105, 105)).toBe(bare.height(105, 105))
+  // Anchored by its middle, [0.5, 0.5], on (0, 0): the same picture 40 × 20 m round the origin.
+  const mid = at({ heightmaps: [{ map: 'bump', at: [0, 0], anchor: [0.5, 0.5], size: 40, scale: 8 }] })
+  expect(mid.height(-15, -5) - bare.height(-15, -5)).toBeCloseTo((8 * 127) / 128, 9)
+  expect(mid.height(15, -5) - bare.height(15, -5)).toBeCloseTo(-8, 9)
+  // Two overlapping, each its own size and pixels: their offsets add.
+  const two = at({ heightmaps: [
+    { map: 'bump', at: [100, 100], anchor: [0, 0], size: 40, scale: 8 },
+    { map: 'bump', at: [100, 100], anchor: [0, 0], size: 4, scale: 2 },
+  ] })
+  expect(two.height(100.5, 100.5) - bare.height(100.5, 100.5)).toBeCloseTo((10 * 127) / 128, 9)
+  // A heightmap whose picture was not handed, or with no size, throws naming it.
+  expect(() => land(fieldOf({ heightmaps: [{ map: 'gone', at: [0, 0], anchor: [0, 0], size: 4, scale: 1 }] }))).toThrow('terrain3d heightmap 0 names gone, which has no pixels')
+  expect(() => at({ heightmaps: [{ map: 'bump', at: [0, 0], anchor: [0, 0], size: 0, scale: 1 }] })).toThrow('terrain3d heightmap 0 (bump) size 0 is not above 0')
+})
+
+test('the brushes lie over the heightmaps: a bench across one follows the ground it leaves, and a rule reads it from a PNG in the catalogue', () => {
+  const ramp = picture(64, 64, i => i * 4)
+  const heightmaps = [{ map: 'ramp', at: [0, 0], anchor: [0.5, 0.5], size: 400, scale: 30 }]
+  const bare = land(fieldOf())
+  const on = land(fieldOf({ heightmaps }), undefined, { ramp })
+  const benched = land(fieldOf({ heightmaps, layers: [{ at: [0, 0], size: 400, px: 200, strokes: [BENCH] }] }), undefined, { ramp })
+  const [x, z] = PATH[1]
+  expect(Math.abs(on.height(x, z) - bare.height(x, z))).toBeGreaterThan(1)
+  // On its path the bench stands on the heightmapped ground, within the half metre its pixels blend over.
+  expect(Math.abs(benched.height(x, z) - on.height(x, z))).toBeLessThan(0.5)
+  // The same field through a scene: the picture a pixels entry of the catalogue, read by the server's queries.
+  const png = `/terrain3d-sim-test/${++files}.png`
+  written(png, encodePng(ramp))
+  const url = `/terrain3d-sim-test/${++files}.json`
+  written(url, JSON.stringify(fieldOf({ heightmaps })))
+  const scene: Scene = {
+    world: { terrain3d: { field: 'place' }, loader: { assets: { place: { type: 'json', url, preload: true }, ramp: { type: 'pixels', url: png, preload: true } } } },
+    prefabs: { loader: {}, probe: {} },
+    actors: [{ is: 'loader' }, { is: 'probe' }],
+  }
+  let w!: W
+  boot(scene, { loader, probe: { before(_me, _dt, got) { w = got } } }).step(1 / 60)
+  expect(heightAt(w, x, z)).toBe(on.height(x, z))
 })

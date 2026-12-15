@@ -44,6 +44,22 @@ owner, and the thing whose taking away saved the most.
 - **`--playtest`**, with either: the page played by the game's playtester while it is measured
   (Played, not sitting still, below).
 
+## More of the address: a scene with `?`
+
+A scene given to `bench.mjs`, `scene-profile.mjs` or `gpu-profile.mjs` may carry more of the page's
+address after a `?`, which the game's `dev.html` reads as it reads `scene`:
+
+```
+node .claude/skills/benchmarking-a-game/bench.mjs http://localhost:5291 mech \
+  "beats?beat=salvage&side=raiders" "beats?beat=fob raid" "beats?beat=escort&others=0"
+```
+
+opens `dev.html?scene=beats&beat=salvage&side=raiders`, and so on: mech's `dev.html` sends the stage's
+`go` for that beat once the stage stands. Each is filed under the address with every `?`, `&`, `=` and
+space a `-` (`beats-beat-salvage-side-raiders.cpu.json`), and that is its name on the page. `bench.mjs`
+runs no ticks for one (`page only` in its table): rules-profile.ts boots the scene on node with no
+page, and only the page reads the rest of the address.
+
 ## The page: `scripts/benchmarkPage.ts`
 
 ```

@@ -32,6 +32,7 @@ const flight: Flight = {
   air: { density: 1.225, scaleHeight: 8500, calm: 0.5 },
   materials: { engineDensity: 40, wingDensity: 10, structureDrag: 0.00005 },
   overspeed: 1.05,
+  parts: {},
   sweep: 1,
   planes: {
     monoplane: {
@@ -57,7 +58,7 @@ const flight: Flight = {
 }
 const prefab: Plane = {
   type: 'monoplane', pos: [0, 0, 0], rot: [0, 0, 0, 1], vel: [0, 0, 0], spin: [0, 0, 0], aileron: 0, elevator: 0, rudder: 0,
-  pitch: 0, roll: 0, yaw: 0, throttle: 0, throttling: 0, airbrake: 0, brake: 0, gear: 1, gearDown: true, press: [], crashed: false,
+  pitch: 0, roll: 0, yaw: 0, throttle: 0, throttling: 0, airbrake: 0, brake: 0, gear: 1, gearDown: true, press: [], crashed: false, broken: [],
 }
 
 const dir = mkdtempSync(join(tmpdir(), 'terrain3d-flight3d-'))

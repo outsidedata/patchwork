@@ -33,7 +33,7 @@ import { numbers as kindNumbers, type Behavior, type Place, type Way, type Where
 import type { Footprinter, Worded } from '#plugins/terrain3d/terrain3d.kinematics3d.ts'
 import type { Row, W } from '#engine/engine.ts'
 import * as math from '#plugins/math/math.sim.ts'
-import { carried, corners, moves, shapes, words, type Placed } from './shapes3d.sim.ts'
+import { around, carried, corners, kept, words } from './shapes3d.sim.ts'
 
 type Point = { at: number[]; yaw: number; normal?: number[] }
 type Line = { from: number[]; to: number[]; yaw: number; normal?: number[] }
@@ -183,7 +183,7 @@ const spline: Behavior = {
 function footing(pos: number[], yaw: number, me: Row, w: W, grounded: boolean): { pos: number[]; yaw: number } | undefined {
   const step = kindNumbers(me, w).triangles?.step
   if (step === undefined) return undefined
-  return carried(w, standing(w).movers, me, pos, yaw, step, grounded)
+  return carried(w, standing(w).movers.map(n => standing(w).placed[n]), me, pos, yaw, step, grounded)
 }
 
 export const behaviors = (): Record<string, Behavior> => ({
@@ -207,45 +207,8 @@ export const footprints = (): Record<string, Footprinter> => ({
   hyperplane: footed('hyperplane', () => ({ points: [], round: 0 })),
 })
 
-// A truth's shapes, `placed` in `shapes`' order, and by square SQUARE metres a side the places in
-// `placed` of the shapes whose footprint's box takes in some of it. Read again when a shape has moved.
-const SQUARE = 2
-type Standing = { placed: Placed[]; squares: Map<number, number[]>; moves: number; movers: Placed[] }
-const stood = new WeakMap<object, Standing>()
-const squareOf = (i: number, j: number) => (i + 32768) * 65536 + (j + 32768)
-
-function standing(w: W): Standing {
-  let s = stood.get(w.world)
-  if (s && s.moves === moves(w)) return s
-  const placed = shapes(w)
-  const squares = new Map<number, number[]>()
-  placed.forEach((p, n) => {
-    const { x, z, reach } = words[p.word].middle(p.shape[p.word])
-    for (let i = Math.floor((x - reach) / SQUARE); i <= Math.floor((x + reach) / SQUARE); i++) {
-      for (let j = Math.floor((z - reach) / SQUARE); j <= Math.floor((z + reach) / SQUARE); j++) {
-        const k = squareOf(i, j)
-        const there = squares.get(k)
-        if (there) there.push(n)
-        else squares.set(k, [n])
-      }
-    }
-  })
-  // The shapes that may move: a kind whose rows move gives `was` in its prefab, and a row with none was
-  // never moved.
-  const movers = placed.filter(p => p.id > 0 && 'was' in w.get(p.id).data)
-  stood.set(w.world, (s = { placed, squares, moves: moves(w), movers }))
-  return s
-}
-
-// The places in `placed`, in its order, of the shapes of the squares within r of (x, z).
-function around(s: Standing, x: number, z: number, r: number): number[] {
-  const i0 = Math.floor((x - r) / SQUARE), i1 = Math.floor((x + r) / SQUARE)
-  const j0 = Math.floor((z - r) / SQUARE), j1 = Math.floor((z + r) / SQUARE)
-  if (i0 === i1 && j0 === j1) return s.squares.get(squareOf(i0, j0)) ?? []
-  const found = new Set<number>()
-  for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (const n of s.squares.get(squareOf(i, j)) ?? []) found.add(n)
-  return [...found].sort((a, b) => a - b)
-}
+// A truth's shapes as shapes3d keeps them for kinematics3d (`kept`).
+const standing = (w: W) => kept(w, 'kinematics3d')
 
 // Every shape reaching within r of (x, z): a box or a cylinder by how far it stands from (x, z), a plane
 // or a hyperplane by its top being over it.

@@ -1,6 +1,6 @@
 // lights3d's lights: what every part of the plugin shares (the textures it made, the uniforms every lit shader is
 // handed, what it counts, whether the probes or the shadows are being drawn), the float textures it grows, and
-// each light's record in the lights texture, written each time the scene is drawn (step 3 of `lights3d.plugin.ts`).
+// each light's record in the lights' table, written each time the scene is drawn (step 3 of `lights3d.plugin.ts`).
 import type * as THREE from 'three'
 import type { Shadows } from './lights3d.plugin.ts'
 import { ROW, TEXELS } from './lights3d.glsl.ts'
@@ -13,9 +13,10 @@ export type Light = Lamp | THREE.RectAreaLight
 
 export const isRect = (light: Light): light is THREE.RectAreaLight => !!(light as THREE.RectAreaLight).isRectAreaLight
 
-// The atlases: the still one, the moving one beside it of the same tiles, its distance material and the camera each
-// tile is drawn through.
-export type Atlas = { target: THREE.WebGLRenderTarget; moving: THREE.WebGLRenderTarget; material: THREE.ShaderMaterial; camera: THREE.PerspectiveCamera; settings: Shadows; across: number }
+// The atlas: one target of two layers with one depth buffer, the still tiles in layer `STILL` and the moving ones, the
+// same tiles, in layer `MOVING`; its distance material and the camera each tile is drawn through.
+export type Atlas = { target: THREE.WebGLArrayRenderTarget; material: THREE.ShaderMaterial; camera: THREE.PerspectiveCamera; settings: Shadows; across: number }
+export const STILL = 0, MOVING = 1
 
 // What the plugin made on its first tick.
 export type Built = {
@@ -23,16 +24,12 @@ export type Built = {
   scene: THREE.Scene
   before: THREE.Scene['onBeforeRender']
   after: THREE.Scene['onAfterRender']
-  lights: THREE.DataTexture
-  cells: THREE.DataTexture
-  index: THREE.DataTexture
-  tiles: THREE.DataTexture
-  // the moving atlas's tiles' matrices, laid out as `tiles`
-  moved: THREE.DataTexture
+  // the five tables, a layer each (`LAYER`)
+  tables: THREE.DataArrayTexture
   // none with no `shadows`
   atlas?: Atlas
   // the atlas's stand-in, where there is none, so the sampler is always bound
-  blank: THREE.DataTexture
+  blank: THREE.DataArrayTexture
 }
 
 // What the plugin hands out as counts (`lights3d.plugin.ts`, the end of its header).
@@ -47,29 +44,48 @@ export type Counts = {
 export type Ctx = { built: Built; uniforms: Record<string, THREE.IUniform>; me: Counts; capturing: boolean; shadowing: boolean; areas?: Areas }
 
 export type Key = 'lights' | 'cells' | 'index' | 'tiles' | 'moved'
+// The layer of the tables each is: the lights' records, the cells' runs, the list, the still tiles' matrices and the
+// moving tiles', laid out as the still ones'.
+export const LAYER: Record<Key, number> = { lights: 0, cells: 1, index: 2, tiles: 3, moved: 4 }
+const KEYS = Object.keys(LAYER) as Key[]
 
-// A float texture `ROW` texels wide and `rows` high, read texel by texel: the lights and the tiles'
-// matrices four numbers a texel, the cells' runs two, the list one.
-export function texture(T: typeof THREE, key: Key, rows: number) {
-  const [format, channels] = key === 'lights' || key === 'tiles' || key === 'moved' ? [T.RGBAFormat, 4] : key === 'cells' ? [T.RGFormat, 2] : [T.RedFormat, 1]
-  const t = new T.DataTexture(new Float32Array(ROW * rows * channels), ROW, rows, format, T.FloatType)
+// The tables: one float texture of five layers, each `ROW` texels wide and `rows` high, four numbers a texel, read
+// texel by texel: a light's record and a tile's matrix four numbers a texel, a cell's run two (x, y), the list four
+// entries a texel.
+export function tables(T: typeof THREE, rows: number) {
+  const t = new T.DataArrayTexture(new Float32Array(ROW * rows * 4 * KEYS.length), ROW, rows, KEYS.length)
+  t.format = T.RGBAFormat
+  t.type = T.FloatType
   t.minFilter = t.magFilter = T.NearestFilter
   t.generateMipmaps = false
   t.needsUpdate = true
   return t
 }
 
-// A texture of `rows` rows at least, grown by doubling, the uniform pointing at it.
-export function room(ctx: Ctx, key: Key, uniform: string, rows: number) {
-  const b = ctx.built, t = b[key]
-  if (t.image.height >= rows) return t
-  let h = t.image.height
-  while (h < rows) h *= 2
-  const grown = texture(b.T, key, h)
-  t.dispose()
-  b[key] = grown
-  ctx.uniforms[uniform].value = grown
-  return grown
+// One table's numbers in the tables.
+export function table(t: THREE.DataArrayTexture, key: Key) {
+  const n = ROW * t.image.height * 4
+  return (t.image.data as Float32Array).subarray(LAYER[key] * n, (LAYER[key] + 1) * n)
+}
+
+// The table `key` of `rows` rows at least, to write, sent to the GPU this frame: the tables grown by doubling where
+// they are lower, every table's numbers kept, the uniform pointing at the new ones.
+export function room(ctx: Ctx, key: Key, rows: number) {
+  const b = ctx.built
+  let t = b.tables
+  if (t.image.height < rows) {
+    let h = t.image.height
+    while (h < rows) h *= 2
+    const grown = tables(b.T, h)
+    for (const k of KEYS) { table(grown, k).set(table(t, k)); grown.addLayerUpdate(LAYER[k]) }
+    t.dispose()
+    b.tables = grown
+    ctx.uniforms.uLights3dTables.value = grown
+    t = grown
+  }
+  t.addLayerUpdate(LAYER[key])
+  t.needsUpdate = true
+  return table(t, key)
 }
 
 // How far a light reaches, Infinity for a lamp of no `distance`: a lamp's `distance`, a rectangle's the reach past
@@ -88,11 +104,10 @@ export const farOf = (ctx: Ctx, light: Light) => (isRect(light) || light.distanc
 // and shadow, its first tile and how many it has (`given`, none where it has no shadow this frame), its shadow's near
 // and far, and its `shadow.bias` and `shadow.normalBias` added to the scene's; a rectangle's middle, reach, light,
 // picture (`first`, its first layer), half width and half height in view space and the same shadow.
-export function writeLights(ctx: Ctx, camera: THREE.Camera, found: Light[], given: Map<Light, [number, number]>, first: (light: THREE.RectAreaLight) => number) {
+export function writeLights(ctx: Ctx, camera: THREE.Camera, found: Light[], given: Map<Light, [number, number]>, first: (light: THREE.RectAreaLight) => number, moved: (light: Light) => boolean) {
   const b = ctx.built, T = b.T
   const n = found.length
-  const lights = room(ctx, 'lights', 'uLights3dLights', TEXELS * Math.max(1, Math.ceil(n / ROW)))
-  const ld = lights.image.data as Float32Array
+  const ld = room(ctx, 'lights', TEXELS * Math.max(1, Math.ceil(n / ROW)))
   const view = camera.matrixWorldInverse
   const v = new T.Vector3(), aim = new T.Vector3(), to = new T.Vector3(), turn = new T.Matrix4()
   const sh = b.atlas?.settings
@@ -109,7 +124,7 @@ export function writeLights(ctx: Ctx, camera: THREE.Camera, found: Light[], give
       ld[a] = v.x; ld[a + 1] = v.y; ld[a + 2] = v.z; ld[a + 3] = reachOf(ctx, light)
       ld[c] = light.color.r * light.intensity; ld[c + 1] = light.color.g * light.intensity; ld[c + 2] = light.color.b * light.intensity; ld[c + 3] = first(light)
       ld[s] = aim.x; ld[s + 1] = aim.y; ld[s + 2] = aim.z; ld[s + 3] = 0
-      ld[h] = to.x; ld[h + 1] = to.y; ld[h + 2] = to.z; ld[h + 3] = 0
+      ld[h] = to.x; ld[h + 1] = to.y; ld[h + 2] = to.z; ld[h + 3] = moved(light) ? 1 : 0
       const tiles = given.get(light)
       ld[q] = 0; ld[q + 1] = tiles ? tiles[0] : -1; ld[q + 2] = tiles ? tiles[1] : 0; ld[q + 3] = farOf(ctx, light)
       ld[e] = nearOf(ctx, light); ld[e + 1] = sh?.bias ?? 0; ld[e + 2] = sh?.normalBias ?? 0; ld[e + 3] = 1
@@ -136,6 +151,10 @@ export function writeLights(ctx: Ctx, camera: THREE.Camera, found: Light[], give
     ld[e + 1] = (sh?.bias ?? 0) + Math.abs(light.shadow.bias)
     ld[e + 2] = (sh?.normalBias ?? 0) + light.shadow.normalBias
     ld[e + 3] = 0
+    // the light map its light is baked into (`userData.lightmap`, particle3d's effect's), -1 none: passed over on that
+    // light map's surfaces
+    ld[h] = typeof light.userData.lightmap === 'number' ? light.userData.lightmap : -1
+    // whether it drew a moving tile this frame, so its shadow reads the moving atlas
+    ld[h + 3] = moved(light) ? 1 : 0
   }
-  lights.needsUpdate = true
 }

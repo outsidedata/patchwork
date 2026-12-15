@@ -104,25 +104,25 @@ export function makeClusters(ctx: Ctx) {
       }
     }
     // each cell's run: where it starts in the list, and how long it is
-    const cd = b.cells.image.data as Float32Array
+    // the list first: where it grows the tables, the cells' table is the new one's
+    const id = room(ctx, 'index', Math.max(1, Math.ceil(pairCount / (ROW * 4))))
+    const cd = room(ctx, 'cells', Math.ceil(me.cells / ROW))
     let start = 0
     for (let cell = 0; cell < me.cells; cell++) {
-      cd[cell * 2] = start
-      cd[cell * 2 + 1] = counts[cell]
+      cd[cell * 4] = start
+      cd[cell * 4 + 1] = counts[cell]
       start += counts[cell]
     }
-    b.cells.needsUpdate = true
     me.entries = pairCount
-    const index = room(ctx, 'index', 'uLights3dIndex', Math.max(1, Math.ceil(pairCount / ROW)))
-    const id = index.image.data as Float32Array
     const fill = counts
     fill.fill(0)
     for (let q = 0; q < pairCount; q++) {
       const cell = pairs[q * 2]
-      id[cd[cell * 2] + fill[cell]++] = pairs[q * 2 + 1]
+      id[cd[cell * 4] + fill[cell]++] = pairs[q * 2 + 1]
     }
-    index.needsUpdate = true
     ctx.uniforms.uLights3dScreen.value.set(width, height)
+    // the camera's view turned into the world, by which a point light's shadow face is picked
+    ;(ctx.uniforms.uLights3dWorld.value as THREE.Matrix3).setFromMatrix4(camera.matrixWorld)
     ctx.uniforms.uLights3dNear.value = near
     ctx.uniforms.uLights3dScale.value = logScale
   }

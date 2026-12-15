@@ -15,6 +15,8 @@ yarn workshop poses                          # the pose lab
 yarn workshop puppet3d <game>                # the puppet3d workshop
 yarn workshop hair3d <game>                  # the hair workshop
 yarn workshop grass3d <game>                 # the grass workshop
+yarn workshop guns3d <game>                  # the guns3d workshop
+yarn workshop fight3d <game>                 # the fight3d workshop
 ```
 
 Each starts the server and opens its page in the browser. The asset workshop is at
@@ -26,10 +28,11 @@ one model straight away, `&body=<kind>` to open one character, `&vehicle=<name>`
 Use `127.0.0.1`, not `localhost`, if another program on the machine also listens on port 5180.
 `WORKSHOP_PORT` in the shell serves it on another port.
 
-The same server serves six more pages, each described below: the pose lab at `/poses`, the UI
+The same server serves eight more pages, each described below: the pose lab at `/poses`, the UI
 workshop at `/ui?game=<game>`, the particle workshop at `/particles?game=<game>`, the puppet3d
-workshop at `/puppet3d?game=<game>`, the hair workshop at `/hair3d?game=<game>` and the grass workshop
-at `/grass3d?game=<game>`.
+workshop at `/puppet3d?game=<game>`, the hair workshop at `/hair3d?game=<game>`, the grass workshop
+at `/grass3d?game=<game>`, the guns3d workshop at `/guns3d?game=<game>` and the fight3d workshop at
+`/fight3d?game=<game>`.
 
 It reads `.env` at the repo's root (copied from `.env.example`), under what the shell sets:
 
@@ -214,9 +217,12 @@ where it was when the note was written.
 **Bring…** copies a glb from another game into this one, adds it to the game's catalogue, and can
 hand it to a character held the way the other game held it, as a starting point for the fit.
 
-## The pose lab (`/poses`)
+## The pose lab (`/poses`, `/poses?game=<game>`)
 
 Pose one of the library's rigged characters by hand and save the poses as one clip, a frame a pose.
+`yarn workshop poses <game>` opens it on a game: the body its motion3d rig names (`assets/<name>.rig.json`)
+and the rig's clip from the `poses` pack, opened with its poses. Saving writes that clip; the game's bake
+(`yarn bake <game>`) then brings its poses into the game.
 
 - Click a joint and turn it with the gizmo; the hips move too.
 - Add a pose at rest, as a copy of the one chosen, or from a frame of any pack clip laid on this body.
@@ -356,6 +362,93 @@ The field, the test grounds, the treaders, the views and the stage's light are
 ground and the treader are drawn by the workshop's own plugin, `tools/workshop/plugins/grounds/`, which
 hands grass3d the ground through its `land` mod as terrain3d hands it a game's land, and hands gpgpu3d
 the treader as a game's plugins hand it their cars and bodies.
+
+## The guns3d workshop (`/guns3d?game=<game>`)
+
+A game's guns sheet (`world.guns3d.sheet`, `plugins/guns3d/guns3d.sheet.ts`) and the moves its guns are
+handled with (`plugins/guns3d/guns3d.moves.ts`), drawn by the game's own loader, supershader3d, item3d, anim,
+guns3d, ik3d, particle3d, decal3d and render3d on a studio stage, with no game running. It is where how each gun is
+held is set, by looking.
+
+A gun is held in the holder's right hand by its `grip` point, so it goes wherever the body's clip puts the hand; the
+left hand reaches its `support`; a gun that rests on the body (the sheet's `rest`, the RPG-7 on the shoulder) is slid
+onto the holder's body point. The body stands, walks and runs in the gun's `stance` (the rifle pack's clips, or the
+pistol pack's).
+
+The header picks the gun (`&gun=`) and its carry (`&carry=`, its loops: ready, aim, low, sprint). The page draws the
+holder in the gun's stance standing, walking and running (the stance's still clip and its slowest and fastest gears
+straight ahead), each at 0%, 33% and 67% of the clip and the carry, from the right side, the front, above and close
+on the gun. The gun is drawn flat orange. Under each close view: how far the right hand is from the grip, the left
+from the support, and the stock from the right shoulder's joint.
+
+Above the views, buttons move the grip and the support (5 mm a press: left, right, back, forward, down, up, in the
+gun's frame) and turn them (5 degrees about x, y or z), and move and turn the carry's `gun` (every cue of it, 10 mm or
+5 degrees a press). Each press is saved at once, in place, through `POST /api/guns3d/<game>`, checked by guns3d's
+own checks, and the page draws again from the file. Any change to the sheet or a move on disk draws it again too.
+
+**Mounted guns** (guns3d's second path: a gun on a mount, no hands, the sheet's `mounted`): the task is offered
+only for a sheet that has one; the header picks the gun, and `&task=mounted&mounted=<gun>` opens one. The gun stands on the mech the game fits it to: the module whose definition's `gun` names it, on the first mount
+of its class of the first mech that has one, that mech's own prefab at the origin, fitted as its definition fits it
+with no other mounted gun, drawn by the game's own plugins as the asset workshop draws it (legs3d, mount3d and the rest,
+with item3d, guns3d, volley3d and particle3d). Its gun runs on a truth of its own: guns3d's `runAt` every step, the
+mech's own words (mech's `mount` aims from the module's muzzle), the mech's energy held full by its power modules, and
+the looks drawn on the model mount3d hangs: the muzzle flash, the tracer, the launched round. The stage has no land and
+no bodies, so a round meets nothing and no impact is drawn.
+
+- **Trigger:** Fire one holds the trigger until one more round has gone; **held** holds it; **Re-arm** makes the
+  stage again with the gun fresh on its mount.
+- **Right column:** the damage, every stage's words, each with a list to swap it for any word the scene delivers
+  for that stage, Take out, each number a field (× takes it out, a row adds one), a list to put another word in; then
+  each look word's numbers. A changed number is run the frame it changes; a changed word makes the stage again.
+- The hud: the gun's mode, its trigger, its spin or charge, its count, ammo and cone, its shots, its pause.
+- **Save to game** writes each value changed in place into the sheet; **Revert** drops them.
+
+## The fight3d workshop (`/fight3d?game=<game>`)
+
+A game's fight played by the game itself: its own scene booted in the page (a scene that lists motion3d and
+melee3d and gives `world.fight3d`), the fighter's strikes played on it against what it fights, through motion3d,
+melee3d, fight3d and the game's own rules, while each strike's time, speed, blow, clip, warp and fight3d numbers,
+and the numbers of the bodies it strikes, are changed and saved into the files the game reads them from. Add
+`&body=<kind>` for one of several fighters and `&strike=<activity>.<motion>` to open on one strike
+(`?game=demo_fight3d&strike=fight.light2`); the page keeps them in its address.
+
+- **Strikes** (left): every motion of the fighter's motion file whose clip has a `blow` window, and under it the
+  keys that chain to it from standing (`fight: light, light` for the second punch).
+- **Strike** presses those keys into the game as a player would, each as the one before it starts, so the game's
+  own buffer and cancel points run the chain. **again as each ends** strikes again each time it finishes. **Game
+  speed** plays it at ½×, ¼× or ⅒× to watch it. **Back to the start** starts the scene again, with every change
+  made here. **The blade and limb lines** draws what melee3d sweeps and what it meets.
+- **What it did**: each strike played, timed in the game's own steps: how long it played, and each part of
+  each body it met and when.
+- **Struck** (left, under the strikes): each kind of `world.fight3d.kinds` that gives no `strikes` (demo_fight3d's
+  `foe`): how many blows each of its rows has taken (their `hits`), and its hitstop (`stop`, s), frozen pace
+  (`pace`, the share of a step its clips run while frozen), knockback drag (`drag`, 1/s), large reaction from
+  (`large`, damage), walks home from (`home`, m) and walks home after (`recover`, s), and where it gives a `jolt`,
+  the jolt's stiffness (1/s²), damping (1/s), gain (rad per m·m/s) and most (rad) (its `limbs` and `body` are not
+  edited here), and where it gives a `knockdown`, the damage it is knocked down from (`from`), its launch (`knock`,
+  m/s), slide drag (`drag`, 1/s), time lying (`lie`, s) and hitstop (`stop`, s), laid into the running game as they
+  change.
+- **Its time** (right): how long the clip plays, in milliseconds, whatever its length (its `ms`, motion3d's Time
+  and speed), or as it was made. Under it, read off motion3d as it plays it now, when it strikes and with which
+  limb, when its blow opens and closes, and when it ends.
+- **Its speed**: the clip's ramp, a point a line, each a time in the clip (seconds, `NN%` or a moment such as
+  `strike-0.1`) and a speed, drawn over the clip with its blow window, its strike and the playhead. With a time
+  of its own the ramp is its shape. **Give it a ramp**, **Add a point**, ×, **One speed all through**.
+- **Its blow**: when its blow window opens and closes, and the limb its strike is read by.
+- **Its clip**: the clip the motion plays, any clip of the rig with a blow window.
+- **Its warp**: how far it reaches for its target, how short of it it lands, its accel and its turn.
+- **fight3d**: fight3d's numbers of the strike, `world.fight3d.kinds.<striker>.strikes.<clip>` in the scene
+  file, the striker the fight3d kind that gives `strikes` whose prefab is drawn as the motion3d body (its `as`):
+  its damage (0 to 100), knockback (`knock`, m/s) and hitstop (`stop`, s; × takes it out, and the kind's `stop`
+  holds). A clip the striker gives no entry for is shown so (fight3d throws when it lands), with a button that
+  gives it numbers; Save writes the entry whole.
+
+Each change is played from the next step: the rig and the motion file handed to the game's loader as written, and
+fight3d's numbers laid into the running scene's `world.fight3d.kinds`. **Save to game** writes every change in
+place into the rig file, the motion file and the scene file whose own `world` gives `fight3d` (the scene's, its
+partial's or the manager's), checked first by motion3d's own reading of every clip of the rig and by fight3d's
+numbers being in their ranges (`POST /api/fight3d/<game>`). **Revert** drops them. A file of the game written on disk loads the files again,
+unless there are changes not yet saved.
 
 ## The UI workshop (`/ui?game=<game>`)
 

@@ -1,5 +1,45 @@
 # Changelog
 
+## 2026-12-15-adda995
+
+- animal3d — a new plugin: animals that walk, run and fly at the pace of their own animations.
+- bugs3d — a new plugin: butterflies, moths and swarms of thousands of insects that fly about and land.
+- closeup3d — a new plugin: walk up to someone and the camera eases in while a menu comes up.
+- clothing3d — a new plugin: clothes worn on a character, moving with its body.
+- decal3d — a new plugin: bullet holes, scorches and paint pressed onto whatever they hit.
+- fight3d — a new plugin: blows that land, shove, knock down and bleed.
+- flyer3d — a new plugin: birds, bats and bees that fly, take off and perch.
+- guns3d — a new plugin: guns held in a character's hands or on a turret, aimed, fired, reloaded and sighted.
+- imprint3d — a new plugin: snow, sand and mud that take footprints and tracks and fill back in.
+- mlsmpm3d — a new plugin: dirt, mud and snow that pile, flow and get pushed around.
+- pbd3d — a new plugin: loose grains that pour, heap and slide.
+- plants3d — a new plugin: plants that grow, can be pruned and tended, and grow around what stands near them.
+- rpg3d — a new plugin: quests, vendors, loot, classes, crafting, inventory and enemies that hunt.
+- swimmer3d — a new plugin: characters that walk out of the water and swim in it.
+- tanks3d — a new plugin: tanks with sprung wheels, tracks, a turning turret and a gun that fires.
+- anim — a character's body can be any item, and its joints can be bent over what it plays.
+- chasecamera3d — the camera stays out of walls and above the ground.
+- environment3d — a scene can be lit by an HDRI.
+- flight3d — helicopters, and planes that lose engines and parts.
+- grass3d — grass has its own panel on the dev page.
+- item3d — items can be scattered in the distance and fired as particles.
+- lights3d — lamp shadows draw faster.
+- lod3d — far-off items draw as flat cards.
+- melee3d — a character with empty hands strikes with its fist or shin.
+- motion3d — an animation can be set to play for any length of time.
+- nav3d — characters can each walk their own route map.
+- npc3d — characters can swim, fly or move as animals.
+- ocean3d — the sea foams around what stands in it and breaks as surf on the shore.
+- shadow3d — the player's character gets its own sharp shadow, and the sun's shadows cost less.
+- supershader3d — cut-out materials, and a game's looks baked in one call.
+- volley3d — a round can wait in the launcher before it flies.
+- world3d — a place comes with its rooms, people, animals, sea and baked light from just its name.
+- ui — showing the same thing twice in a frame no longer breaks.
+- yarn new-game — makes a 3D game, and takes its size, seats, port and first scene.
+- yarn bake — can skip the parts of a place you don't want rebuilt.
+- yarn workshop — a workshop for tuning fights and one for posing a game's characters.
+- yarn grow-plant — grows a plant ahead of time and saves it.
+
 ## 2026-11-23-0300dfe
 
 - yarn bake — bakes feather pictures and reads textures and garments from the library's current layout.

@@ -95,7 +95,11 @@
 //                                            1, and with none 0 to 1 across and along the whole fabric
 //
 // fabric3d dresses the material (`render3d`'s `dress`) so the scene's light reaches it, draws it from both
-// sides, and has the mesh cast and take shadows. A word no plugin delivers throws, naming the fabric, the word
+// sides, and has the mesh cast and take shadows. The mesh is drawn wherever its points are (never culled) and
+// marked moving (`userData.moving`), and says where it can be (`userData.bounds`, a sphere of the world), so
+// lights3d draws its shadow only for the lights it is in reach of: a held fabric's, each frame, three times its
+// cut's radius round its cut's middle as each pin's frame carries it; a fabric laid with no pins, the whole
+// world, since only the GPU knows where it has fallen. A word no plugin delivers throws, naming the fabric, the word
 // and `world.fabric3d.mods.behaviors`; so does a fabric with no cut, no drawing, or two of either. shapes3d
 // delivers the cut `plane` (`shapes3d.fabric3d.ts`), loader the cut `garment` (`loader.fabric3d.ts`) and
 // solids the drawing `paint` (`solids.fabric3d.ts`).
@@ -488,6 +492,8 @@ type Held = {
   state: THREE.WebGLRenderTarget[]; scratch: THREE.WebGLRenderTarget[]; facing: THREE.WebGLRenderTarget
   mesh: THREE.Mesh; made: THREE.Material; shadows: THREE.Material[]
   placed: boolean; h: number
+  // the sphere round its cut at rest, in its own frame
+  cut: THREE.Sphere
 }
 
 export function fabric3d() {
@@ -596,6 +602,14 @@ export function fabric3d() {
     })
     return jumped
   }
+  // Where a held fabric can be this frame, its mesh's `userData.bounds`: round its cut's middle as each pin's frame
+  // carries its cut, three times its cut's radius: every point stands within the cut's width, twice its radius, of a
+  // point a pin holds, and that point within its radius of the middle.
+  const bound = (f: Held) => {
+    const T = gpu!.T, m = new T.Matrix4(), c = new T.Vector3(), box = new T.Box3()
+    for (let i = 0; i < f.fabric.pins!.length; i++) box.expandByPoint(c.copy(f.cut.center).applyMatrix4(m.fromArray(f.pins, i * PIN)))
+    box.getBoundingSphere(f.mesh.userData.bounds as THREE.Sphere).radius += 3 * f.cut.radius
+  }
   // A fabric laid as its cut has it, in its first pin's frame or where its attach lays it, and still.
   const lay = (f: Held) => {
     const T = gpu!.T, { w, h, count, rest, held: pinned } = f.lain
@@ -637,6 +651,7 @@ export function fabric3d() {
       const { move: moving, hold, meets, faces } = g.passes
       for (const f of held.values()) {
         const jumped = f.thing ? frames(f) : false
+        if (f.thing) bound(f)
         if (f.pinsTex) f.pinsTex.needsUpdate = true
         if (!f.placed || jumped) lay(f)
         const [here, there] = f.state
@@ -742,6 +757,9 @@ export function fabric3d() {
     const pins = new Float32Array((fabric.pins?.length ?? 0) * PIN)
     const uniforms = { fabricPos: { value: state[0].textures[0] }, fabricFacing: { value: facing.texture } }
     const mesh = meshOf(plugins, name, lain, drawn, uniforms)
+    // a fabric laid with no pins falls and blows wherever the GPU takes it, which no point on the CPU says: its bounds
+    // hold the whole world; a held one's are written each frame its pins are (`bound`)
+    mesh.userData.bounds = 'thing' in placing ? new T.Sphere() : new T.Sphere(new T.Vector3(), Infinity)
     g.scene.add(mesh)
     return {
       key, name, fabric, lain,
@@ -755,6 +773,7 @@ export function fabric3d() {
       state, scratch: [target(T, w, h, 1), target(T, w, h, 1)], facing,
       mesh, made: mesh.material as THREE.Material, shadows: [mesh.customDepthMaterial!, mesh.customDistanceMaterial!],
       placed: false, h: 0,
+      cut: new T.Sphere().setFromPoints(Array.from({ length: lain.count }, (_, i) => new T.Vector3(rest[i * 4], rest[i * 4 + 1], rest[i * 4 + 2]))),
     }
   }
   const drop = (f: Held) => {

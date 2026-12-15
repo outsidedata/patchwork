@@ -121,12 +121,16 @@ cloud's middle, and the smoke nearer the camera hides part of it. The same file 
 three force generators (`turn`, `inward`, `cone`) and four drivers (`amplitude`, `spin`, `draw`,
 `storm`), below.
 
-A layer `{ "lamp": { intensity, distance, decay, at?, tint?, shadow?, flicker?, spot? } }` throws no
+A layer `{ "lamp": { intensity, distance, decay, at?, tint?, shadow?, near?, flicker?, spot? } }` throws no
 particles: it is one light at the effect's point (and `at` off it), riding with it, for as long as the
 effect runs, keeping an effect of lamps alone running for its `life`. `shadow` casts shadows from
-lights3d's atlas, `flicker` (0 to 1) wavers its strength like a flame's, and `spot: { angle, penumbra }`
+lights3d's atlas, `near` (metres, below `distance`; three's 0.5 unwritten) is its shadow's near, so the glass or
+shade round a lamp casts nothing on its own light, `flicker` (0 to 1) wavers its strength like a flame's, and `spot: { angle, penumbra }`
 makes it a spot light pointed along the effect's `dir`, or straight down. A torch is a lamp and its
-flames in one effect. Without lights3d in the scene a lamp is not drawn.
+flames in one effect. Without lights3d in the scene a lamp is not drawn. An effect `emit` hands back has
+`lit`, true from the start: written false, its lamps are hidden and cost lights3d nothing, its particles
+flying on. It has `cast`, true from the start: written false, its lamps that say `shadow` shine with no shadow.
+`plugins.particle3d.lamps(name)` is an effect's lamps as the file writes them.
 
 ### Force generators
 
@@ -293,6 +297,8 @@ out their lives. Every driver a source hands is a driver of the effects file.
   particles are unlit, so without it they stand out at night. A fire that must shine at night is a `lamp`.
 - **lights3d**: draws every `lamp`; where the scene does not list lights3d, particle3d draws no lamp.
 - **loader**: the effects file and the sheets.
+- **fight3d**: `particle3d.fight3d.ts` (`world.fight3d.mods: { blood: 'particle3d' }`) hands fight3d `blood`, a
+  struck body's effect thrown where a blow met it, along the way the strike went, falling to the ground under it.
 - **box3dvehicle**: `box3dvehicle.particle3d.ts` hands every car's wheels and tailpipes as `sources`,
   each driven by its car and wheel, for `attach`.
 - **dismember3d**: its sever burst and drip are particle3d effects.

@@ -10,8 +10,17 @@
 //
 // `capsules(plugins)`, named with `world.anim.mods: { capsules: 'item3d' }`, hands back the `capsules` of the
 // sheet's body of a kind's name, [] for a kind it has none of.
+//
+// `models(plugins)`, named with `world.anim.mods: { models: 'item3d' }`, draws a kind that names an `item` in place
+// of a `model`, `world.anim.kinds.<kind>.item`, as that item of `world.item3d.items`: a rigged animal of the library's
+// pro-ng in supershader3d's looks. `make(item)` is `{ scene, animations }`, as the loader's model is: a new object of
+// the item (`mesh(item)`, its own bones) and the item's own clips (`clips(item)`), each by its name in the item's
+// sidecar, which anim's rig file lists. A pro-ng kit thing faces −z (its kind's +y, turned up as glTF turns it) and
+// anim's bodies face +z, so the object is handed in a group of its own, turned half round about y: the row's yaw
+// turns the group, and the item's nose is the way it faces.
+import type * as THREE from 'three'
 import type { Plugins } from '#engine/browser.ts'
-import type { Props } from '#plugins/anim/anim.plugin.ts'
+import type { Models, Props } from '#plugins/anim/anim.plugin.ts'
 import type { Capsules, Prop } from '#plugins/anim/anim.sim.ts'
 import { heldName, type Body } from './item3d.bodies.ts'
 
@@ -29,6 +38,19 @@ export const props: Props = (plugins: Plugins) => ({
   ready: item => plugins.item3d.ready(item),
   make: item => plugins.item3d.mesh(item),
   held: kind => boned(plugins.item3d.bodies(), kind, 'anim'),
+})
+
+export const models: Models = (plugins: Plugins) => ({
+  ready: item => plugins.item3d.ready(item),
+  make: item => {
+    const T = plugins.render3d.THREE as typeof THREE
+    const scene = new T.Group()
+    scene.name = `item3d ${item}`
+    const body = plugins.item3d.mesh(item) as THREE.Object3D
+    body.quaternion.setFromAxisAngle(new T.Vector3(0, 1, 0), Math.PI)
+    scene.add(body)
+    return { scene, animations: plugins.item3d.clips(item) }
+  },
 })
 
 export const capsules: Capsules = (plugins: Plugins) => kind => plugins.item3d.bodies()?.[kind]?.capsules ?? NONE

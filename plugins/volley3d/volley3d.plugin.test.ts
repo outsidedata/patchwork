@@ -8,7 +8,8 @@
 // pattern, a muzzle and an aim, and each one's `pull(n)` act fires that round on the server with
 // `from` its id and `n` the count it is handed, as a launcher's rule does on its press; a tube with a
 // `target` fires at that body. `volleys()` is read against `flight`, the ledger row's entries and
-// particle3d's effects, and the order of the plugins is checked.
+// particle3d's effects, and the order of the plugins is checked. A `floor` actor draws the ground on the
+// page, a plane at y 0, and decal3d, named as volley3d's `mark` mod, presses a pattern's mark into it.
 import { afterAll, expect, test, vi } from 'vitest'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -38,6 +39,8 @@ const field: Field = {
 }
 const rocket = { speed: 30, life: 3, look: { body: 'flame', trail: 'smoke', burst: 'boom' } }
 const seeker = { ...rocket, seek: 2 }
+const scorcher = { ...rocket, look: { ...rocket.look, mark: 'scorch' } }
+const marks = { scorch: { map: 'scorch', size: [1, 1], deep: 0.5, angle: 80, spin: 0, colour: '#202020', life: 0, fade: 0, lift: 0.01 } }
 const effects: Effects = {
   cap: 400,
   effects: {
@@ -46,10 +49,11 @@ const effects: Effects = {
     boom: [{ n: [6, 6], life: [2, 2], speed: [1, 1] }],
   },
 }
-const urls = { land: '/volley3d-plugin-test/yard.json', patterns: '/volley3d-plugin-test/patterns.json', effects: '/volley3d-plugin-test/effects.json' }
+const urls = { land: '/volley3d-plugin-test/yard.json', patterns: '/volley3d-plugin-test/patterns.json', effects: '/volley3d-plugin-test/effects.json', marks: '/volley3d-plugin-test/marks.json' }
 written(urls.land, JSON.stringify(field))
-written(urls.patterns, JSON.stringify({ patterns: { rocket, seeker } }))
+written(urls.patterns, JSON.stringify({ patterns: { rocket, seeker, scorcher } }))
 written(urls.effects, JSON.stringify(effects))
+written(urls.marks, JSON.stringify(marks))
 
 const DUMMY: Walker = {
   radius: 1, height: 4, accel: 14, turnRate: 12, gravity: 20, jumpH: 0.9,
@@ -70,15 +74,18 @@ const yard: Scene = {
         land: { type: 'json', url: urls.land, preload: true },
         patterns: { type: 'json', url: urls.patterns, preload: true },
         effects: { type: 'json', url: urls.effects, preload: true },
+        marks: { type: 'json', url: urls.marks, preload: true },
+        scorch: { type: 'texture', url: '/volley3d-plugin-test/scorch.png' },
       },
     },
     terrain3d: { field: 'land' },
     walker: { kinds: { dummy: DUMMY } },
     hitscan3d: { mods: { ground: 'terrain3d', bodies: 'walker' }, kinds: { dummy: { parts: { legs: [0, 0.5], chest: [0.5, 1] } } }, rewind: 1 },
-    volley3d: { patterns: 'patterns', hold: 0.25, mods: { shoot: 'hitscan3d', bodies: 'hitscan3d' } },
+    volley3d: { patterns: 'patterns', hold: 0.25, mods: { shoot: 'hitscan3d', bodies: 'hitscan3d', mark: 'decal3d' } },
     particle3d: { effects: 'effects', hold: 0.1 },
+    decal3d: { looks: 'marks', most: 10, mods: { words: ['render3d'], behaviors: ['render3d'] } },
   },
-  plugins: ['loader', 'scenemanager', 'volley3d', 'particle3d', 'render3d'],
+  plugins: ['loader', 'scenemanager', 'volley3d', 'particle3d', 'decal3d', 'render3d'],
   seats: 1,
   prefabs: {
     engine: { dt: DT, width: 320, height: 180 },
@@ -86,6 +93,7 @@ const yard: Scene = {
     scenemanager: { out: {} }, loader: {}, volley3d: { next: 1, live: [] },
     tube: { name: '', pattern: 'rocket', muzzle: [0, 0, 0], aim: [0, 0, 1], target: 0, landed: [] },
     dummy: { pos: [0, 0, 0] },
+    floor: {},
   },
   // `level` fires flat at the dummy's chest, 11 m off; `low` down onto the ground 2.67 m off; `high`
   // straight up; `other` up and away, meeting nothing in its life. `seek` fires a guided round off to
@@ -98,6 +106,10 @@ const yard: Scene = {
     { is: 'tube', name: 'other', muzzle: [-10, 2, 0], aim: [0, 0.6, 0.8] },
     { is: 'dummy', pos: [0, 0, 12] },
     { is: 'tube', name: 'seek', pattern: 'seeker', muzzle: [0, 3, 0], aim: [0.3, 0, 1], target: 8 },
+    // `scorch` fires down onto the ground as `low` does, a round whose look presses a mark; `floor` draws the
+    // ground on the page, a plane at y 0, for the mark to be pressed into
+    { is: 'tube', name: 'scorch', pattern: 'scorcher', muzzle: [10, 2, 0], aim: [0, -0.6, 0.8] },
+    { is: 'floor' },
   ],
 }
 
@@ -111,7 +123,7 @@ import { loader } from ${path('../loader/loader.sim.ts')}
 import { volley3d, fire } from ${path('./volley3d.sim.ts')}
 import file from './yard.scene.json' with { type: 'json' }
 export const sim = {
-  scenemanager, loader, volley3d, dummy: {},
+  scenemanager, loader, volley3d, dummy: {}, floor: {},
   tube: {
     open: ['pull'],
     acts: {
@@ -121,6 +133,16 @@ export const sim = {
   },
 }
 export const scene = file
+`)
+writeFileSync(join(dir, 'floor.client.ts'), `
+export function setup(_row, plugins) {
+  const T = plugins.render3d.THREE
+  const floor = new T.Mesh(new T.PlaneGeometry(100, 100, 10, 10), new T.MeshStandardMaterial())
+  floor.quaternion.setFromAxisAngle(new T.Vector3(1, 0, 0), -Math.PI / 2)
+  floor.name = 'floor'
+  plugins.render3d.scene.add(floor)
+}
+export function tick() {}
 `)
 
 // The page's clock and the loopback's are one, in milliseconds, which the test moves.
@@ -218,6 +240,33 @@ test('a round that meets something takes the entry\'s hit the frame a packet bri
   await frame()
   if (liveOf(client).length) close(volleys()[0].pos, e.hit!.point)
   expect(effectsOf(client, 'boom')).toHaveLength(1)
+})
+
+test('a round whose look gives a mark presses it where it met, into the face it met, through the mark mod', async () => {
+  const { client, frame, tube, volleys } = await opened()
+  const scorch = tube('scorch')
+  await frame(() => { client.plugins.wire.send(scorch.id, 'pull', 1) })
+  for (let i = 0; i < 200 && !volleys()[0]?.hit; i++) await frame()
+  const [e] = liveOf(client) as { hit?: Hit & { normal?: number[] } }[]
+  expect(e.hit!.what).toBe('ground')
+  close(e.hit!.normal!, [0, 1, 0])
+  expect(client.plugins.decal3d.marks()).toBe(1)
+  const [m] = client.plugins.decal3d.drawn()
+  expect(m.look).toBe('scorch')
+  expect(m.mesh.parent.name).toBe('floor')
+  // the mark's corners, in the world, lie a metre square about the point met, lifted off the floor
+  m.mesh.updateWorldMatrix(true, false)
+  const pos = m.mesh.geometry.getAttribute('position')
+  const v = new (client.plugins.render3d.THREE.Vector3)()
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i).applyMatrix4(m.mesh.matrixWorld)
+    expect(v.y).toBeCloseTo(0.01, 6)
+    expect(Math.abs(v.x - e.hit!.point[0])).toBeLessThanOrEqual(0.5 + 1e-6)
+    expect(Math.abs(v.z - e.hit!.point[2])).toBeLessThanOrEqual(0.5 + 1e-6)
+  }
+  // pressed once, however long the entry is held
+  await frame()
+  expect(client.plugins.decal3d.marks()).toBe(1)
 })
 
 // ---------------------------------------------------------------- the order

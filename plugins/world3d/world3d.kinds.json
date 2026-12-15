@@ -1,0 +1,218 @@
+{
+  "person": {
+    "body": "crowd3d",
+    "sight": {
+      "eye": 1.6,
+      "at": 1.4,
+      "cone": 110,
+      "range": 10,
+      "kinds": []
+    },
+    "look": {
+      "rate": 3,
+      "reach": 0
+    },
+    "notice": {
+      "time": 1,
+      "fall": 1
+    },
+    "memory": 1,
+    "think": 30,
+    "stay": 0.5,
+    "whim": 1,
+    "react": [
+      0.3,
+      1
+    ],
+    "behaviors": {
+      "loiter": {
+        "weight": 1,
+        "for": [
+          4,
+          10
+        ]
+      },
+      "transfer": {
+        "weight": 1,
+        "speed": 1.4,
+        "for": [
+          4,
+          10
+        ]
+      }
+    }
+  },
+  "bear": {
+    "body": "animal",
+    "radius": 0.5,
+    "tall": 1.4,
+    "arrive": 0.7,
+    "stall": {
+      "speed": 0.2,
+      "time": 1.5
+    },
+    "tilt": {
+      "along": 0.9,
+      "across": 0.35,
+      "ease": 8
+    },
+    "lays": {
+      "pitch": 1,
+      "roll": 1
+    },
+    "sight": {
+      "eye": 1.1,
+      "at": 0.8,
+      "cone": 160,
+      "range": 10,
+      "kinds": []
+    },
+    "look": {
+      "rate": 3,
+      "reach": 0
+    },
+    "notice": {
+      "time": 1,
+      "fall": 1
+    },
+    "memory": 1,
+    "think": 30,
+    "stay": 1.5,
+    "whim": 1,
+    "react": [
+      0.3,
+      1
+    ],
+    "behaviors": {
+      "den": {
+        "weight": 1,
+        "for": [
+          6,
+          14
+        ]
+      },
+      "prowl": {
+        "weight": 1,
+        "for": [
+          6,
+          14
+        ]
+      }
+    }
+  },
+  "bird": {
+    "body": "bird",
+    "radius": 0.15,
+    "tall": 0.25,
+    "arrive": 0.4,
+    "stall": {
+      "speed": 0.05,
+      "time": 2
+    },
+    "ground": [
+      "Walk",
+      "WalkSpeed"
+    ],
+    "lays": {
+      "pitch": 1,
+      "roll": -1
+    },
+    "sight": {
+      "eye": 0.2,
+      "at": 0.1,
+      "cone": 280,
+      "range": 10,
+      "kinds": []
+    },
+    "look": {
+      "rate": 4,
+      "reach": 90
+    },
+    "notice": {
+      "time": 0.8,
+      "fall": 2
+    },
+    "memory": 1,
+    "think": 30,
+    "stay": 1.5,
+    "whim": 1,
+    "react": [
+      0.1,
+      0.5
+    ],
+    "behaviors": {
+      "den": {
+        "weight": 1,
+        "for": [
+          3,
+          8
+        ]
+      },
+      "prowl": {
+        "weight": 1,
+        "for": [
+          3,
+          8
+        ]
+      }
+    }
+  },
+  "dog": {
+    "body": "animal",
+    "radius": 0.3,
+    "tall": 0.8,
+    "arrive": 0.5,
+    "stall": {
+      "speed": 0.2,
+      "time": 1.5
+    },
+    "tilt": {
+      "along": 0.4,
+      "across": 0.15,
+      "ease": 8
+    },
+    "lays": {
+      "pitch": 1,
+      "roll": 1
+    },
+    "sight": {
+      "eye": 0.6,
+      "at": 0.4,
+      "cone": 200,
+      "range": 10,
+      "kinds": []
+    },
+    "look": {
+      "rate": 3,
+      "reach": 0
+    },
+    "notice": {
+      "time": 1,
+      "fall": 1
+    },
+    "memory": 1,
+    "think": 30,
+    "stay": 1.5,
+    "whim": 1,
+    "react": [
+      0.3,
+      1
+    ],
+    "behaviors": {
+      "den": {
+        "weight": 1,
+        "for": [
+          3,
+          8
+        ]
+      },
+      "prowl": {
+        "weight": 1,
+        "for": [
+          3,
+          8
+        ]
+      }
+    }
+  }
+}

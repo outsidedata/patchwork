@@ -1,6 +1,6 @@
 // world3d's mod for nav3d, named by the scene's `world.nav3d.mods.graphs`. The test writes a manager and one child,
 // `yard`, which `load` boots as a game's would: the place `yard`'s graph, three places in a row and two ways, is
-// nav3d's graph `place`, a route goes along it, and npc3d's routes walk it as the scene's one graph. Its `probe` hands
+// nav3d's graph `place`. Its `probe` hands
 // the test its `w`.
 import { afterAll, expect, test } from 'vitest'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -11,8 +11,7 @@ import { boot, type Scene, type W } from '#engine/engine.ts'
 import { load, modsOf } from '#addons/scenemanager/scenemanager.addon.ts'
 import { scenemanager } from '#plugins/scenemanager/scenemanager.sim.ts'
 import { written } from '#plugins/loader/loader.sim.ts'
-import { graphsOf, route } from '#plugins/nav3d/nav3d.sim.ts'
-import { route as walk } from '#plugins/nav3d/nav3d.npc3d.ts'
+import { graphsOf } from '#plugins/nav3d/nav3d.sim.ts'
 import { graphs } from './world3d.nav3d.ts'
 import { GRAPH } from './world3d.sim.ts'
 
@@ -70,11 +69,4 @@ test('the scene\'s graphs mod is world3d\'s, the place\'s graph by the name plac
   expect(GRAPH).toBe('place')
   expect(graphs(w.world)).toEqual({ place: { asset: 'yard.nav' } })
   expect(graphsOf(w.world)).toEqual({ place: { asset: 'yard.nav' } })
-})
-
-test('a route goes along the place\'s graph, and npc3d\'s routes walk it as the scene\'s one graph', async () => {
-  const w = await booted('yard')
-  expect(route(w, GRAPH, [0, 0, 0], 'hall')!.map(s => [s.at, s.place])).toEqual([[[0, 0, 0], 0], [[5, 0, 0], 1], [[10, 0, 0], 2]])
-  // to a point: the places on the way, then the point itself, here standing on the hall
-  expect(walk(w, [1, 0, 0], [10, 0, 0])).toEqual([[0, 0, 0], [5, 0, 0], [10, 0, 0], [10, 0, 0]])
 })

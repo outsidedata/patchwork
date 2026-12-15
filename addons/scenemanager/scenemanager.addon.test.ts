@@ -538,3 +538,15 @@ test('run asks for nothing more once stopped, and the call already asked for ste
 test('run refuses a manager with no engine dt', () => {
   expect(() => run(boot({ world: {}, prefabs: {}, actors: [] }, {}), held().time)).toThrow('the manager scene has no engine prefab with a dt above 0')
 })
+
+test('each plugin world.scenemanager.mods.scene names is handed the child scene before it boots, in order, and the mods stay named', async () => {
+  const d = forgeDir({ scenemanager: { mods: { scene: ['bellows', 'anvil'] } }, marks: [] })
+  const dir = new URL(d).pathname
+  writeFileSync(join(dir, 'plugins', 'bellows', 'bellows.scenemanager.ts'), `export const scene = s => ({ ...s, world: { ...s.world, marks: [...s.world.marks, 'bellows'] } })`)
+  writeFileSync(join(dir, 'plugins', 'anvil', 'anvil.scenemanager.ts'), `export const scene = s => ({ ...s, world: { ...s.world, marks: [...s.world.marks, 'anvil'] } })`)
+  const child = (await load(boot(structuredClone(forgeTop), { scenemanager }), d)).get('forge')!
+  expect(child.world.marks).toEqual(['bellows', 'anvil'])
+  expect(child.world.scenemanager.mods).toEqual({ scene: ['bellows', 'anvil'] })
+  expect(child.world.scenemanager.home).toBe(d)
+})
+

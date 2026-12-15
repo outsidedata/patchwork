@@ -8,6 +8,7 @@ import { render3d } from '#plugins/render3d/render3d.plugin.ts'
 import { fogNoise, lights3d, type Settings } from './lights3d.plugin.ts'
 import { ROW, TEXELS } from './lights3d.glsl.ts'
 import { rectReach, type Areas } from './lights3d.areas.ts'
+import { table } from './lights3d.lights.ts'
 
 const SET: Settings = { grid: [16, 9], slices: 24 }
 const W = 1280, H = 720
@@ -56,16 +57,15 @@ function looped(me: ReturnType<typeof lights3d>, p: THREE.Vector3, cam: THREE.Pe
   const at = [(frag[0] / screen.x) * g.x, (frag[1] / screen.y) * g.y, Math.log(depth / u.uLights3dNear.value) * u.uLights3dScale.value]
   const cell = at.map((a, i) => Math.min([g.x, g.y, g.z][i] - 1, Math.max(0, Math.floor(a))))
   const c = cell[0] + g.x * (cell[1] + g.y * cell[2])
-  const cells = (u.uLights3dCells.value as THREE.DataTexture).image.data as Float32Array
-  const index = (u.uLights3dIndex.value as THREE.DataTexture).image.data as Float32Array
-  const [start, count] = [cells[c * 2], cells[c * 2 + 1]]
+  const cells = table(u.uLights3dTables.value, 'cells'), index = table(u.uLights3dTables.value, 'index')
+  const [start, count] = [cells[c * 4], cells[c * 4 + 1]]
   return [...index.slice(start, start + count)]
 }
 
 // Light `k`'s place in view space, its reach, colour, fall off and cone, read off the lights texture; its kind, and a
 // rectangle's half width and half height.
 function light(me: ReturnType<typeof lights3d>, k: number) {
-  const data = (me.uniforms.uLights3dLights.value as THREE.DataTexture).image.data as Float32Array
+  const data = table(me.uniforms.uLights3dTables.value, 'lights')
   const row = Math.floor(k / ROW) * TEXELS, col = k % ROW
   const [a, b, s, q, e, h] = [0, 1, 2, 3, 4, 5].map(t => ((row + t) * ROW + col) * 4)
   return {
@@ -135,11 +135,10 @@ test('a light of no reach is in every cell, and past 1024 lights the lights and 
   const cam = camera()
   draw(cam)
   expect(me.count).toBe(2600)
-  expect((me.uniforms.uLights3dLights.value as THREE.DataTexture).image.height).toBeGreaterThanOrEqual(15)
+  expect((me.uniforms.uLights3dTables.value as THREE.DataArrayTexture).image.height).toBeGreaterThanOrEqual(15)
   const endless = Array.from({ length: me.count }, (_, k) => k).filter(k => light(me, k).distance === 0)
   expect(endless.length).toBeGreaterThan(0)
-  const index = (me.uniforms.uLights3dIndex.value as THREE.DataTexture).image
-  expect(index.width * index.height).toBeGreaterThanOrEqual(me.entries)
+  expect(table(me.uniforms.uLights3dTables.value, 'index').length).toBeGreaterThanOrEqual(me.entries)
   // one of no reach reaches every cell
   expect(me.entries).toBeGreaterThanOrEqual(me.cells * endless.length)
   const { checked } = covered(me, cam, 5)
@@ -233,14 +232,13 @@ test('the scene\'s own hooks still run, and closing gives back the hooks, every 
   expect(before).toHaveBeenCalledTimes(1)
   expect(after).toHaveBeenCalledTimes(1)
   expect(l.layers.mask).toBe(0)
-  const textures = ['uLights3dLights', 'uLights3dCells', 'uLights3dIndex'].map(k => me.uniforms[k].value as THREE.DataTexture)
   const freed = vi.fn()
-  for (const t of textures) t.addEventListener('dispose', freed)
+  ;(me.uniforms.uLights3dTables.value as THREE.DataArrayTexture).addEventListener('dispose', freed)
   me.close()
   expect(l.layers.mask).toBe(1 << 2)
   expect(scene.onBeforeRender).toBe(before)
   expect(scene.onAfterRender).toBe(after)
-  expect(freed).toHaveBeenCalledTimes(3)
+  expect(freed).toHaveBeenCalledTimes(1)
 })
 
 test('every dressed material that lights loops over its cell\'s lights after three\'s own; one that does not light is left alone', () => {
@@ -253,7 +251,7 @@ test('every dressed material that lights loops over its cell\'s lights after thr
     expect(after.indexOf('RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );')).toBeLessThan(after.indexOf('#include <lights_fragment_maps>'))
     expect(after).toContain('getDistanceAttenuation( length( l3V ), l3A.w, l3B.w )')
     expect(after).toContain('getSpotAttenuation( l3S.w, l3P.x, dot( directLight.direction, l3S.xyz ) )')
-    expect(s.fragmentShader).toContain('uniform highp sampler2D uLights3dLights;')
+    expect(s.fragmentShader).toContain('uniform highp sampler2DArray uLights3dTables;')
     for (const k of Object.keys(me.uniforms)) expect(s.uniforms[k]).toBe(me.uniforms[k])
   }
   const basic = plugins.render3d.dress(new THREE.MeshBasicMaterial())
@@ -354,4 +352,86 @@ test('a lights3d it cannot cut the frame by throws on its first tick, naming wha
   expect(bad({ grid: [16, 9], slices: 24, shadows: { atlas: 4096, tile: 300, bias: 0, normalBias: 0 } })).toThrow('lights3d shadows atlas 4096 is not a whole number of tiles of 300')
   expect(bad({ grid: [16, 9], slices: 24, shadows: { atlas: 4096, tile: 256, bias: -1, normalBias: 0 } })).toThrow('lights3d shadows bias -1 and normalBias 0 are not numbers of 0 or more')
   expect(() => lights3d().tick({ wire: { scene: { world: { lights3d: SET } } } } as never)).toThrow('lights3d needs render3d, which this scene does not name')
+})
+
+test('a shadowed lamp reads the moving atlas only in a frame it drew a moving tile: its sixth texel\'s w is 1 with a moving thing in its reach, 0 without', () => {
+  const { me, scene } = page({ lights3d: { ...SET, shadows: { atlas: 1024, tile: 256, bias: 0, normalBias: 0, budget: 48 } } })
+  // a renderer that draws nothing, so the shadows' passes run in node
+  const renderer = {
+    getDrawingBufferSize: (v: THREE.Vector2) => v.set(W, H), getRenderTarget: () => null, getActiveCubeFace: () => 0,
+    getActiveMipmapLevel: () => 0, getClearColor: (c: THREE.Color) => c, getClearAlpha: () => 1, setClearColor() {},
+    setRenderTarget() {}, clear() {}, render() {}, autoClear: true, properties: { get: () => ({}) },
+  } as unknown as THREE.WebGLRenderer
+  const cam = new THREE.PerspectiveCamera(60, W / H, 0.1, 100)
+  cam.position.set(0, 1, 8)
+  cam.lookAt(0, 1, 0)
+  const lamp = new THREE.PointLight(0xffffff, 10, 6, 2)
+  lamp.castShadow = true
+  lamp.position.set(0, 2, 0)
+  scene.add(lamp)
+  const robot = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1, 0.5), new THREE.MeshStandardMaterial())
+  robot.castShadow = true
+  robot.userData.moving = true
+  robot.position.set(1, 0.5, 0)
+  scene.add(robot)
+  const moved = () => {
+    scene.updateMatrixWorld()
+    cam.updateMatrixWorld()
+    scene.onBeforeRender(renderer, scene, cam, null as never, undefined as never, undefined as never)
+    const data = table(me.uniforms.uLights3dTables.value, 'lights')
+    return data[(5 * ROW + 0) * 4 + 3]
+  }
+  expect(moved()).toBe(1)
+  robot.position.set(40, 0.5, 0)
+  expect(moved()).toBe(0)
+})
+
+test('a moving thing drawn wherever it is gives its sphere in userData.bounds: a lamp draws its moving tile only where that sphere is in its reach, none for an empty one, and one that gives none throws naming it', () => {
+  const { me, scene } = page({ lights3d: { ...SET, shadows: { atlas: 1024, tile: 256, bias: 0, normalBias: 0, budget: 48 } } })
+  const renderer = {
+    getDrawingBufferSize: (v: THREE.Vector2) => v.set(W, H), getRenderTarget: () => null, getActiveCubeFace: () => 0,
+    getActiveMipmapLevel: () => 0, getClearColor: (c: THREE.Color) => c, getClearAlpha: () => 1, setClearColor() {},
+    setRenderTarget() {}, clear() {}, render() {}, autoClear: true, properties: { get: () => ({}) },
+  } as unknown as THREE.WebGLRenderer
+  const cam = new THREE.PerspectiveCamera(60, W / H, 0.1, 100)
+  cam.position.set(0, 1, 8)
+  cam.lookAt(0, 1, 0)
+  const lamp = new THREE.PointLight(0xffffff, 10, 6, 2)
+  lamp.castShadow = true
+  lamp.position.set(0, 2, 0)
+  scene.add(lamp)
+  // a crowd at the world's zero, its copies placed on the GPU, so where it stands is only its bounds
+  const crowd = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1, 0.5), new THREE.MeshStandardMaterial())
+  crowd.name = 'crowd3d body walker'
+  crowd.castShadow = true
+  crowd.frustumCulled = false
+  crowd.userData.moving = true
+  scene.add(crowd)
+  const moved = () => {
+    scene.updateMatrixWorld()
+    cam.updateMatrixWorld()
+    scene.onBeforeRender(renderer, scene, cam, null as never, undefined as never, undefined as never)
+    const data = table(me.uniforms.uLights3dTables.value, 'lights')
+    return data[(5 * ROW + 0) * 4 + 3]
+  }
+  expect(moved).toThrow('lights3d: crowd3d body walker moves (userData.moving) and is drawn wherever it is (frustumCulled false), and gives no userData.bounds')
+  crowd.userData.bounds = new THREE.Sphere(new THREE.Vector3(1, 0.5, 0), 1)
+  expect(moved()).toBe(1)
+  crowd.userData.bounds = new THREE.Sphere(new THREE.Vector3(40, 0.5, 0), 1)
+  expect(moved()).toBe(0)
+  crowd.userData.bounds = new THREE.Sphere().makeEmpty()
+  expect(moved()).toBe(0)
+  crowd.userData.bounds = new THREE.Sphere(new THREE.Vector3(), Infinity)
+  expect(moved()).toBe(1)
+  expect(me.moving).toBe(6)
+  // beside a robot in the lamp's reach, an empty sphere adds no face, though the world's zero, where it is, is in
+  // the view of the lamp's face looking down
+  const robot = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), new THREE.MeshStandardMaterial())
+  robot.castShadow = true
+  robot.userData.moving = true
+  robot.position.set(0, 2, 1.5)
+  scene.add(robot)
+  crowd.userData.bounds = new THREE.Sphere().makeEmpty()
+  expect(moved()).toBe(1)
+  expect(me.moving).toBe(1)
 })

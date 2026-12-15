@@ -87,6 +87,9 @@ Then draw in it:
   opacity beside it;
 - a terrain3d ground layer `{ "name": "grass", "look": "grass" }`, with `"terrain3d": { "mods": { "behaviors":
   ["supershader3d"] } }`;
+- clothing, with `"clothing3d": { "mods": { "bodies": [...], "looks": "supershader3d" } }` and
+  `world.clothing3d.models` naming the look each garment material is worn as and its `uvScale`: every piece
+  on every body is one skinned mesh, one draw per call (`plugins/clothing3d`, `games/demo_clothes3d`);
 - a game's own mesh: every vertex given `lookId` (`plugins.supershader3d.idOf(name)`) and `lookInfo` (that number, a
   number of the thing's own, a part number), its `uv` in metres, its material `plugins.supershader3d.material(
   plugins.supershader3d.callOf(name))`, set once `looks()` has landed. `plugins/supershader3d/bench/swatch.client.ts`
@@ -100,7 +103,8 @@ Then draw in it:
 looks again with the `looks` tool to add a material only its people wear: the glb's materials first, in the order
 its looks file lists them (the order its vertices count them), then the new ones. A looks file straight out of pro-ng
 holds `uniforms` in place of `settings`; one shipped as it is must go through `packLooks` (`scripts/pack-looks.ts`)
-first, as demo_world3d's bake does.
+first. `bakeLooks` of `plugins/supershader3d/supershader3d.bake.ts` does that, copies the pictures and makes the
+stack, as demo_world3d's bake calls it; the plugin's README says how.
 
 The glb is drawn by the game's own plugin, `games/demo_lights3d/plugins/prong/prong.plugin.ts`, loaded by `shipped`:
 `mesh(glb)` reads the glb's node `pro-ng` (its extras' `vertex`: the meshes, each shader input's attributes, each
@@ -153,9 +157,9 @@ with `world3d` in `plugins` after supershader3d and particle3d, as demo_world3d'
 `world3d` actor, its prefab `{ "peopled": false }`, and `world3d` in the scene's sim.
 
 **The bake writes the scene's side.** `games/demo_world3d/assets/demo_world3d.bake.ts` builds each place, copies every
-part in, renames the crowd's clips and models to the rig's names, runs `packLooks` on the looks file, copies the
-pictures, writes `world.world3d.place` and an entry for every part (`PARTS`, `world3d.sim.ts`), lists every picture,
-and lays the place's flatten into the terrain3d field's `layers`. A new world3d game copies that bake's shape.
+part in, renames the crowd's clips and models to the rig's names, makes the looks file the game's with
+supershader3d's `bakeLooks` (the pack, the pictures, the stack), writes `world.world3d.place` and an entry for every part
+(`PARTS`, `world3d.sim.ts`), lists the stack with `listStack`, and lays the place's flatten into the terrain3d field's `layers`. A new world3d game copies that bake's shape.
 
 **Clips.** A kit thing that moves (a tavern's ceiling fan) is part of the one mesh, skinned. Each clip of the clips
 file whose `start` is `on` plays from the moment the place is built. A game starts and stops one by its thing's name

@@ -13,7 +13,7 @@
 //                  unsaved strokes `land` handed, so a block filled there is the page's to the bit.
 import type { Plugins } from '#engine/browser.ts'
 import type { Ground, Land as Handed } from '#plugins/grass3d/grass3d.sim.ts'
-import { land as landOf, type Field, type Land, type Stroke } from './terrain3d.sim.ts'
+import { land as landOf, type Field, type Heights, type Land, type Stroke } from './terrain3d.sim.ts'
 import { layoutOf } from './terrain3d.rings.ts'
 
 // This module, which grass3d's workers load to answer the land. Named as a `new URL` of its own file so
@@ -24,8 +24,8 @@ const ids = new WeakMap<object, number>()
 let next = 0
 const idOf = (o: object) => ids.get(o) ?? (ids.set(o, next++), next - 1)
 
-// What a worker makes the land from: the field and each layer's unsaved stroke.
-export type Held = { field: Field; unsaved: (Stroke | undefined)[] }
+// What a worker makes the land from: the field, each layer's unsaved stroke and its heightmaps' pictures.
+export type Held = { field: Field; unsaved: (Stroke | undefined)[]; heights: Heights }
 
 export function land(plugins: Plugins): Handed | undefined {
   const t = plugins.terrain3d
@@ -33,7 +33,7 @@ export function land(plugins: Plugins): Handed | undefined {
   if (!ground) return undefined
   const e = ground.edits()
   const l = e.land as Land
-  const held: Held = { field: l.field, unsaved: (l.field.layers ?? []).map((_, k) => l.unsaved(k)) }
+  const held: Held = { field: l.field, unsaved: (l.field.layers ?? []).map((_, k) => l.unsaved(k)), heights: l.heights }
   const prepared = ground.prepared()
   return {
     ground: { height: ground.height, cover: ground.cover, ramp: ground.ramp, rules: ground.rules },
@@ -47,6 +47,6 @@ export function land(plugins: Plugins): Handed | undefined {
 
 // The ground in a worker of grass3d's, made from what `land` handed.
 export function worker(held: Held): Ground {
-  const l = landOf(held.field, { unsaved: k => held.unsaved[k] })
+  const l = landOf(held.field, { unsaved: k => held.unsaved[k] }, held.heights)
   return { height: (x, z) => l.height(x, z), cover: (x, z) => l.paint(x, z).cover, ramp: (r, x, z) => l.ramp(r, x, z), rules: (list, what) => l.rules(list, what) }
 }

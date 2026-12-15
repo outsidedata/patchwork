@@ -1,4 +1,5 @@
-// melee3d's page half: each blade a body holds (`blades`, `melee3d.sim.ts`), drawn as a rod from its
+// melee3d's page half: each blade a body of `world.melee3d.kinds` holds (`blades`, `melee3d.sim.ts`, asked of the
+// plugin its kind's word names, through the same mods the server reads, off the rows), drawn as a rod from its
 // guard to its tip, `world.melee3d.show`'s colour and radius, over everything else, so it shows where
 // the rows put a blade beside the sword the model draws; with `show.limbs`, each limb a body still has
 // (`limbs`) as a line from bone to bone in that colour, and a limb a swing in play has met, named on
@@ -8,7 +9,7 @@
 // and render3d draws all of them between the last two steps alike. It draws through render3d's scene.
 import type * as THREE from 'three'
 import type { Plugins } from '#engine/browser.ts'
-import { blades, limbs } from './melee3d.sim.ts'
+import { blades, known, limbs } from './melee3d.sim.ts'
 
 export function melee3d() {
   // Each body's rods, by blade, made the first time it holds that blade, and its limbs' lines.
@@ -43,8 +44,7 @@ export function melee3d() {
       const struck = new Set(plugins.wire.rows.flatMap(r => (r.data.swing ? (r.data.struck ?? []) as string[] : [])))
       const plain = new T.Color(show.limbs ?? 0), met = new T.Color(show.struck ?? show.limbs ?? 0)
       const live = new Set<number>()
-      for (const row of plugins.wire.rows) {
-        if (!numbers.kinds.includes(row.kind)) continue
+      for (const row of known(plugins.wire)) {
         live.add(row.id)
         const held = blades(plugins.wire, row)
         let mine = rods.get(row.id)

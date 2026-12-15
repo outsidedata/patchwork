@@ -4,7 +4,7 @@
 // written (step 2 of `lights3d.plugin.ts`, its `shadows`).
 import type * as THREE from 'three'
 import { MATRIX, ROW } from './lights3d.glsl.ts'
-import { farOf, isRect, nearOf, room, type Ctx, type Light } from './lights3d.lights.ts'
+import { farOf, isRect, nearOf, room, type Ctx, type Light, MOVING, STILL } from './lights3d.lights.ts'
 
 // A point light's six faces: the way each looks, and its up.
 const FACES: [number, number, number, number, number, number][] = [
@@ -30,9 +30,8 @@ export function makeShadows(ctx: Ctx) {
     for (const [first, faces] of lastGiven.values()) last = Math.max(last, first + faces - 1)
     if (last < 0) return
     const clip = new T.Matrix4()
-    const write = (key: 'tiles' | 'moved', uniform: string, views: (THREE.Matrix4 | undefined)[]) => {
-      const tiles = room(ctx, key, uniform, MATRIX * Math.ceil((last + 1) / ROW))
-      const td = tiles.image.data as Float32Array
+    const write = (key: 'tiles' | 'moved', views: (THREE.Matrix4 | undefined)[]) => {
+      const td = room(ctx, key, MATRIX * Math.ceil((last + 1) / ROW))
       for (const [first, faces] of lastGiven.values()) {
         for (let t = first; t < first + faces; t++) {
           const view = views[t]
@@ -45,14 +44,16 @@ export function makeShadows(ctx: Ctx) {
           }
         }
       }
-      tiles.needsUpdate = true
     }
-    write('tiles', 'uLights3dTiles', tileView)
-    write('moved', 'uLights3dMoved', movedView)
+    write('tiles', tileView)
+    write('moved', movedView)
   }
 
-  // The tiles each shadowed light holds, kept from frame to frame.
+  // The tiles each shadowed light holds, kept from frame to frame, and kept while it is off or out of view until a light
+  // given tiles needs them; and the frame each was last given its tiles, the one longest without them let go first.
   const held = new Map<Light, { first: number; faces: number }>()
+  const lastChosen = new Map<Light, number>()
+  let frame = 0
   // Each light's faces owed a drawing that the budget has not reached yet.
   const owed = new Map<Light, Set<number>>()
 
@@ -98,9 +99,11 @@ export function makeShadows(ctx: Ctx) {
       chosen.add(light)
       count += faces
     }
-    for (const light of [...held.keys()]) if (!chosen.has(light)) held.delete(light)
-    // each newly chosen light takes the first run of free tiles it fits; where the free tiles are too
-    // broken up for it, every light is given its tiles afresh, and every one is drawn again
+    frame++
+    for (const light of chosen) lastChosen.set(light, frame)
+    // each newly chosen light takes the first run of free tiles it fits, letting go the tiles of a light not chosen,
+    // the longest unchosen first, while it does not fit; where the free tiles are still too broken up for it, every
+    // chosen light is given its tiles afresh, and every one is drawn again
     const free = new Uint8Array(room_).fill(1)
     for (const h of held.values()) free.fill(0, h.first, h.first + h.faces)
     const run = (faces: number) => {
@@ -110,12 +113,29 @@ export function makeShadows(ctx: Ctx) {
       }
       return -1
     }
+    // a light not chosen lets its tiles go: freed, its still drawing forgotten, owed nothing
+    const letGo = (light: Light) => {
+      const h = held.get(light)!
+      free.fill(1, h.first, h.first + h.faces)
+      for (let t = h.first; t < h.first + h.faces; t++) tileView[t] = undefined as unknown as THREE.Matrix4
+      held.delete(light)
+      lastChosen.delete(light)
+      owed.delete(light)
+    }
     const fresh = new Set<Light>()
     for (const light of chosen) {
       if (held.has(light)) continue
       const faces = (light as THREE.SpotLight).isSpotLight || isRect(light) ? 1 : 6
       let first = run(faces)
+      while (first < 0) {
+        let oldest: Light | undefined
+        for (const l of held.keys()) if (!chosen.has(l) && (!oldest || lastChosen.get(l)! < lastChosen.get(oldest)!)) oldest = l
+        if (!oldest) break
+        letGo(oldest)
+        first = run(faces)
+      }
       if (first < 0) {
+        for (const l of held.keys()) if (!chosen.has(l)) { lastChosen.delete(l); owed.delete(l) }
         held.clear()
         free.fill(1)
         for (const l of chosen) fresh.add(l)
@@ -131,7 +151,7 @@ export function makeShadows(ctx: Ctx) {
       held.set(light, { first, faces })
       fresh.add(light)
     }
-    for (const [light, h] of held) given.set(light, [h.first, h.faces])
+    for (const light of chosen) { const h = held.get(light)!; given.set(light, [h.first, h.faces]) }
     ctx.me.shadowed = given.size
     ctx.me.tiles = count
     if (!given.size) return given
@@ -139,14 +159,14 @@ export function makeShadows(ctx: Ctx) {
     // light new to its tiles, and nothing else
     for (const light of [...owed.keys()]) if (!held.has(light)) owed.delete(light)
     for (const [light, h] of held) {
-      if (!fresh.has(light)) continue
+      if (!fresh.has(light) || !chosen.has(light)) continue
       const faces = owed.get(light) ?? new Set<number>()
       for (let f = 0; f < h.faces; f++) faces.add(f)
       owed.set(light, faces)
     }
     // the faces drawn this frame, no more than the budget: a light never drawn first, so nothing new is
     // lit without its shadow for long, then the nearest the camera; the rest wait for the next frame
-    const order = [...owed.keys()].sort((p, q) => {
+    const order = [...owed.keys()].filter(l => chosen.has(l)).sort((p, q) => {
       const np = tileView[held.get(p)!.first] === undefined ? 0 : 1, nq = tileView[held.get(q)!.first] === undefined ? 0 : 1
       if (np !== nq) return np - nq
       return at.setFromMatrixPosition(p.matrixWorld).distanceTo(eye) - at.setFromMatrixPosition(q.matrixWorld).distanceTo(eye)
@@ -174,10 +194,16 @@ export function makeShadows(ctx: Ctx) {
       else if (o.userData.moving === true) moving.push(o)
       else still.push(o)
     })
-    // where each moving thing is, a sphere of the world; none for one drawn wherever it is (frustumCulled
-    // false, crowd3d's people placed on the GPU), which is in reach of every light
+    // where each moving thing is, a sphere of the world: its own bounds where it is culled, and where it is
+    // drawn wherever it is (frustumCulled false: crowd3d's people placed on the GPU, a skin, hair, cloth) the
+    // sphere the plugin that moves it writes each frame, `userData.bounds`; an empty one is nowhere, and in
+    // reach of no light
     const spheres = moving.map(o => {
-      if (!o.frustumCulled) return null
+      if (!o.frustumCulled) {
+        const bounds = o.userData.bounds as THREE.Sphere | undefined
+        if (!bounds) throw new Error(`lights3d: ${o.name || o.type} moves (userData.moving) and is drawn wherever it is (frustumCulled false), and gives no userData.bounds, the sphere of the world it is in this frame, which the plugin that moves it writes each frame`)
+        return bounds
+      }
       const m = o as THREE.Mesh & { boundingSphere?: THREE.Sphere | null; computeBoundingSphere?: () => void }
       if (m.computeBoundingSphere && 'boundingSphere' in m) {
         if (!m.boundingSphere) m.computeBoundingSphere()
@@ -191,11 +217,11 @@ export function makeShadows(ctx: Ctx) {
     const reached = new Map<Light, number[]>()
     movedView = []
     if (moving.length) {
-      for (const [light, h] of held) {
+      for (const [light, [, faces]] of given) {
         at.setFromMatrixPosition(light.matrixWorld)
         sphere.set(at, farOf(ctx, light))
-        if (!spheres.some(s => !s || s.intersectsSphere(sphere))) continue
-        reached.set(light, Array.from({ length: h.faces }, (_, f) => f))
+        if (!spheres.some(s => !s.isEmpty() && s.intersectsSphere(sphere))) continue
+        reached.set(light, Array.from({ length: faces }, (_, f) => f))
       }
     }
     if (!dirty.size && !reached.size) {
@@ -226,15 +252,14 @@ export function makeShadows(ctx: Ctx) {
     renderer.autoClear = false
     renderer.setClearColor(0xffffff, 1)
     a.target.scissorTest = true
-    a.moving.scissorTest = true
     ctx.shadowing = true
     const cam = a.camera, tile = a.settings.tile, look = new T.Vector3()
     cam.layers.mask = camera.layers.mask
     const view = new T.Frustum()
-    // each light's faces drawn into `target` from what is visible, each face's camera kept in `views`;
+    // each light's faces drawn into the atlas's layer `layer` from what is visible, each face's camera kept in `views`;
     // with `only`, a face whose view holds none of the spheres (a null one held by every view) is left
     // undrawn
-    const pass = (target: THREE.WebGLRenderTarget, faces: Map<Light, number[]>, views: (THREE.Matrix4 | undefined)[], only?: (THREE.Sphere | null)[]) => {
+    const pass = (layer: number, faces: Map<Light, number[]>, views: (THREE.Matrix4 | undefined)[], only?: THREE.Sphere[]) => {
       for (const [light, redraw] of faces) {
         const [first] = given.get(light)!
         at.setFromMatrixPosition(light.matrixWorld)
@@ -277,13 +302,13 @@ export function makeShadows(ctx: Ctx) {
           const shot = new T.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)
           if (only) {
             view.setFromProjectionMatrix(shot)
-            if (!only.some(s => !s || view.intersectsSphere(s))) continue
+            if (!only.some(s => !s.isEmpty() && view.intersectsSphere(s))) continue
           }
           const x = (t % a.across) * tile, y = Math.floor(t / a.across) * tile
           // the tile's square of the atlas, set on the target itself, which three draws into whole
-          target.viewport.set(x, y, tile, tile)
-          target.scissor.set(x, y, tile, tile)
-          renderer.setRenderTarget(target)
+          a.target.viewport.set(x, y, tile, tile)
+          a.target.scissor.set(x, y, tile, tile)
+          renderer.setRenderTarget(a.target, layer)
           renderer.clear(true, true, false)
           renderer.render(b.scene, cam)
           // the tile's own camera, read by every frame's camera until it is drawn again
@@ -296,13 +321,13 @@ export function makeShadows(ctx: Ctx) {
       if (dirty.size) {
         for (const o of moving) o.visible = false
         for (const redraw of dirty.values()) ctx.me.redrawn += redraw.length
-        pass(a.target, dirty, tileView)
+        pass(STILL, dirty, tileView)
         for (const o of moving) o.visible = true
       }
       // what moves, into the moving atlas, for the faces whose view holds it
       if (reached.size) {
         for (const o of still) o.visible = false
-        pass(a.moving, reached, movedView, spheres)
+        pass(MOVING, reached, movedView, spheres)
         for (const o of still) o.visible = true
         ctx.me.moving = movedView.filter(Boolean).length
       }
@@ -320,5 +345,13 @@ export function makeShadows(ctx: Ctx) {
     return given
   }
 
-  return { shadows }
+  // Whether `light` drew a moving tile this frame, so its shadow reads the moving atlas (its record's `moved`).
+  function moved(light: Light) {
+    const tiles = lastGiven.get(light)
+    if (!tiles) return false
+    for (let t = tiles[0]; t < tiles[0] + tiles[1]; t++) if (movedView[t]) return true
+    return false
+  }
+
+  return { shadows, moved }
 }

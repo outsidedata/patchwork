@@ -697,7 +697,6 @@ export function ui() {
     },
     show<T extends PIXI.Container>(panel: string, key: string, make: () => T): T {
       const p = made(panel)
-      if (p.asked.has(key)) throw new Error(`ui showed ${panel} ${key} twice in one frame`)
       p.asked.add(key)
       if (typeof plugins?.wire.n === 'number') p.steps.set(key, plugins.wire.n)
       let it = p.shown.get(key)

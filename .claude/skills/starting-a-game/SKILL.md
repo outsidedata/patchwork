@@ -1,6 +1,6 @@
 ---
 name: starting-a-game
-description: Use when starting a new game in core or a clone of it, from `yarn new-game <name>` to the first thing of its own playing. Triggers on "make a new game", "new game", "start a game", "set up a game folder", "what is this file in my game for" (`<game>.scene.json`, `<scene>.scene.json`, `<scene>.sim.ts`, `start.sim.ts`, `player.sim.ts`, `assets/<game>.json`, `index.html`, `client.html`, `<game>.server.ts`), where a new game's first numbers go, giving a scene a seed, adding the game's first kind of its own, its first texture or model (`assets/cc0-textures.json`, `assets/<game>.bake.ts`, `yarn bake <game>`, never a fetch script of its own or jpgs in `assets/`), writing a `dev.html` testbed, serving the game with `yarn dev`, playing it in one tab, and running it on node against its server with `client.html`.
+description: Use when starting a new game in core or a clone of it, from `yarn new-game <name>` (with `--look 3d`, `--seats`, `--scene`, `--port`, `--width`, `--height`, `--dry-run`) to the first thing of its own playing. Triggers on "make a new game", "new game", "start a game", "set up a game folder", "what is this file in my game for" (`<game>.scene.json`, `<scene>.scene.json`, `<scene>.sim.ts`, `start.sim.ts`, `player.sim.ts`, `assets/<game>.json`, `index.html`, `client.html`, `<game>.server.ts`), where a new game's first numbers go, giving a scene a seed, adding the game's first kind of its own, its first texture or model (`assets/cc0-textures.json`, `assets/<game>.bake.ts`, `yarn bake <game>`, never a fetch script of its own or jpgs in `assets/`), writing a `dev.html` testbed, serving the game with `yarn dev`, playing it in one tab, and running it on node against its server with `client.html`.
 ---
 
 # Starting a game
@@ -18,12 +18,24 @@ seat's input are `input-and-seats`'. Where anything else goes is `prime-directiv
 
 ## Making it
 
-From the repo's root, `yarn new-game <name>` (`scripts/new-game.ts`) writes `games/<name>/`: one
-scene, `main` (`play` for a game named `main`, whose manager is `main.scene.json`), 960 by 540, on
-the port after the highest the games in `games/` use, or 9001. It prints the files and the port. It
-refuses, writing nothing, a name that is not a lower-case letter then letters, digits and underscores,
-`start`, `player` or `body` (the new game's kinds), the name of a plugin or an addon (`plugins/<name>`,
-`addons/<name>`), and a game that is there. The header of `scripts/new-game.ts` lists the files.
+From the repo's root, `yarn new-game <name> [options]` (`scripts/new-game.ts`) writes `games/<name>/`.
+`yarn new-game --help` lists every option with its default and rule:
+
+| option | default | rule |
+|---|---|---|
+| `--scene <s>` | `main` (`play` for a game named `main`) | lower-case letters, digits and dashes, not the game's name |
+| `--width <px>`, `--height <px>` | 960, 540 | whole pixels, 1 to 8192 |
+| `--seats <n>` | 1 | 1 to 16; one `start` actor per seat |
+| `--port <p>` | the highest a game in `games/` serves on, plus 1, or 9001 | 1024 to 65535, no other game's |
+| `--look 2d\|3d` | `2d` | `2d`: render2d, a square in the canvas's pixels. `3d`: render3d with a camera prefab, a `ground` actor drawing the floor and light, a box body moving on x/z in metres; every number in the scene file or `assets/<game>.json` |
+| `--dry-run` | off | check everything, list the files and port, write nothing |
+
+`yarn new-game <name>` with no options writes the same game it always has. It prints the files, the
+port, and how to play, serve and test the game. It refuses, writing nothing, a bad option, an option
+given twice, a name that is not a lower-case letter then letters, digits and underscores, `start`,
+`player` or `body` (and `ground` for `3d`; the new game's kinds), the name of a plugin or an addon
+(`plugins/<name>`, `addons/<name>`), a game that is there, and a port another game uses. The header of
+`scripts/new-game.ts` lists the files.
 
 Name the game after the game, never after a kind it will have: `<game>.sim.ts` is the manager's, and
 a kind's rule is `<kind>.sim.ts`, so a kind named as its game would be the manager's file.
@@ -120,8 +132,7 @@ the loader reads it under the working directory, which is why the server is star
 root.
 
 The seed. `w.die()` is the scene's own seeded random, and it is seeded from the scene's
-`world.seed`. A new scene has none, and the first roll throws `scene has no seed` on the step that
-rolls it, not at boot. A scene whose rules roll the die gives its `world` a `seed`. Each scene has its
+`world.seed`, 0 when the scene gives none. Each scene has its
 own die and its own count of rolls, and a `suspend: true` scene nobody is in keeps its count where it
 was. A rule never calls `Math.random`: the recorder goes back in time by booting again and replaying
 what reached the truth (`addons/recorder/recorder.addon.ts`), which reproduces the die's rolls
@@ -259,8 +270,6 @@ another, so of two tabs in one window only the front one plays; the server keeps
   <game>.server.ts`) cannot read the definitions: the loader reads each url under the working
   directory and fails with `loader <game>: loader could not read /games/<game>/assets/<game>.json:
   ENOENT`. Start the server from the repo's root.
-- A rule rolls `w.die()` and the scene has no `world.seed`: `scene has no seed`, thrown the first step
-  it rolls.
 - A kind is written and placed but not listed in its scene's `sim`: `no code for kind <kind>`. Or
   listed with no prefab: `no prefab for <kind>`.
 - A fixed number is put on the prefab or on an `actors` entry because the row is easy to reach. It is

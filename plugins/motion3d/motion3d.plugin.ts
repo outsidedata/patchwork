@@ -252,8 +252,8 @@ export function motion3d() {
   const texts = new WeakMap<object, string>()
   // Each row's limb targets, by the bone each limb ends in.
   const targets = new Map<number, Map<string, THREE.Object3D>>()
-  // Each body root this tilted, and the turn it left it at.
-  const tilted = new WeakMap<THREE.Object3D, THREE.Quaternion>()
+  // Each body root this tilted: the turn it left it at, and the tilt it laid.
+  const tilted = new WeakMap<THREE.Object3D, { turn: THREE.Quaternion; tilt: THREE.Quaternion }>()
   let three: Three | undefined
   let scene: THREE.Scene | undefined
 
@@ -710,15 +710,21 @@ export function motion3d() {
         continue
       }
       // Tilted about its root as drawn this frame; once a frame, so a root this already tilted, untouched
-      // since, is left.
+      // since, is left. A root standing as this left it whose row's tilt has changed is turned from the
+      // tilt it carries to the new one: when the tilt last laid was none, a root put back at its yaw
+      // stands just as this left it, and is tilted all the same.
       b.root.updateWorldMatrix(true, false)
       b.root.matrixWorld.decompose(p, q, new T.Vector3())
+      const tilt = new T.Quaternion(d.tilt[0], d.tilt[1], d.tilt[2], d.tilt[3])
       const was = tilted.get(b.root)
-      if (was && was.angleTo(q) < 1e-6) continue
-      q.premultiply(new T.Quaternion(d.tilt[0], d.tilt[1], d.tilt[2], d.tilt[3]))
+      if (was && was.turn.angleTo(q) < 1e-6) {
+        if (was.tilt.angleTo(tilt) < 1e-6) continue
+        q.premultiply(was.tilt.clone().invert())
+      }
+      q.premultiply(tilt)
       seat(T, b.root, propRoots, new T.Matrix4().compose(p, q, new T.Vector3(1, 1, 1)))
       b.root.updateWorldMatrix(true, false)
-      tilted.set(b.root, b.root.getWorldQuaternion(new T.Quaternion()))
+      tilted.set(b.root, { turn: b.root.getWorldQuaternion(new T.Quaternion()), tilt })
     }
   }
 

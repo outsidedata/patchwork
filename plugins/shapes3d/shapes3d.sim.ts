@@ -22,11 +22,17 @@
 //   shapes `[name, …]`: shapes files, each the catalogue name of a `json` entry (`preload` it) of `{ kinds,
 //          shapes }`: `kinds` as above, and `shapes` `[{ kind, pos, yaw }]`, each a shape of its kind standing
 //          where it says, with no row (a baked level's walls and floors).
-//   mods   `{ height?, shapes? }`: `height`, one, the ground the shapes stand over, `(w, x, z) → y`, for
+//   square, drop  what shapes3d keeps for the plugins that ask what is in the way, and the shapes each is
+//          never handed (`kept`, below).
+//   mods   `{ height?, shapes?, carry? }`: `height`, one, the ground the shapes stand over, `(w, x, z) → y`, for
 //          `ground` and walker's ground (`shapes3d.walker.ts`); terrain3d's land, `terrain3d.shapes3d.ts`.
 //          With none, the ground is flat at y = 0. `shapes`, many, `(world) → [name, …]`: more shapes files
 //          by their catalogue names, from the plugin that makes the scene's place (world3d's,
-//          `world3d.shapes3d.ts`), read after `shapes`.
+//          `world3d.shapes3d.ts`), read after `shapes`. `carry`, many, `(w) → { count, at(bone) }`: a file's
+//          shape whose entry names a `bone` (a door's leaf on its hinge) stands where `at(bone)` puts it, turned
+//          `turn` radians round up through `pivot` and moved `slide`, or as filed where it says undefined; `count`
+//          goes up each time one of its bones moves, and `moves` counts it, so walker's and kinematics3d's grounds
+//          read the shapes again (world3d's, `world3d.shapes3d.ts`).
 // A row of one of these kinds carries `pos` [x, y, z] metres and `yaw` radians, as every row solids
 // draws does, and stands where it was put: walker takes the shapes as fixed and asks for them once a
 // tile; a hyperplane's row carries `pos` and `rot` in place of `yaw`. A rule moves one with
@@ -97,7 +103,9 @@ export type Box = { pos: number[]; size: number[]; yaw: number }
 export type Plane = { pos: number[]; size: number[]; yaw: number; slope: number }
 export type Hyperplane = { pos: number[]; size: number[]; rot: number[] }
 export type Triangles = { triangles: number[][][] }
-export type Placed = { id: number; kind: string; word: string; shape: Record<string, any> }
+// A shape where it stands: its row's id (a file's count down from -1), its kind's name and its kind, the kind's word
+// and the shape placed.
+export type Placed = { id: number; kind: string; k: Kind; word: string; shape: Record<string, any> }
 export type Kind = {
   shape: Record<string, any>
   look?: { colour?: string; look?: string; roughness?: number; sides?: number; thick?: number; map?: string; scale?: number }
@@ -269,25 +277,82 @@ export function shapes(w: W): Placed[] {
   for (const [kind, k] of Object.entries(kinds)) {
     if (k.activities) continue
     const { word, known } = wordOf(kind, k)
-    for (const r of w.all(kind)) out.push({ id: r.id, kind, word, shape: { [word]: known.place(k.shape[word], r) } })
+    for (const r of w.all(kind)) out.push({ id: r.id, kind, k, word, shape: { [word]: known.place(k.shape[word], r) } })
   }
-  return out.concat(fromFiles(w))
+  return out.concat(carriedFiles(w))
+}
+
+// A `carry` mod: `(w) → Carry`, from the plugin whose file's shapes a bone carries (world3d's,
+// `world3d.shapes3d.ts`). `count` goes up each time one of its bones moves; `at(bone)` is where the bone stands now
+// against where the file's shape stands: `turn` radians round up through `pivot` [x, y, z] (round `axis` [x, y, z]
+// where it has one), then `slide` [x, y, z] metres, or undefined where it stands as filed. A box turned round any axis
+// but up stands upright round its turned corners.
+export type Carry = { count: number; at(bone: string): { pivot: number[]; turn: number; axis?: number[]; slide: number[] } | undefined }
+export type Carrier = (w: W) => Carry
+
+// The files' shapes, each one a bone carries (its entry's `bone`) where the carry mods put it now.
+function carriedFiles(w: W): Placed[] {
+  const all = fromFiles(w)
+  const carriers = modsOf<Carrier>(w.world, 'shapes3d', 'carry')
+  if (!carriers.length) return all
+  const carry = carriers.map(c => c(w))
+  return all.map(p => {
+    const filed = filedOf.get(p)
+    if (!filed) return p
+    let at: ReturnType<Carry['at']>
+    for (const c of carry) at ??= c.at(filed.bone)
+    if (!at) return p
+    const { pivot, turn, axis, slide } = at
+    if (axis && Math.abs(Math.abs(axis[1]) - 1) > 1e-6) return { ...p, shape: { [p.word]: tilted(p.word, filed, pivot, turn, axis, slide) } }
+    const dx = filed.pos[0] - pivot[0], dz = filed.pos[2] - pivot[2]
+    const c = Math.cos(turn), s = Math.sin(turn)
+    const pos = [pivot[0] + dx * c + dz * s + slide[0], filed.pos[1] + slide[1], pivot[2] - dx * s + dz * c + slide[2]]
+    const row = { data: { ...filed, pos, yaw: (filed.yaw ?? 0) + turn } } as unknown as Row
+    return { ...p, shape: { [p.word]: words[p.word].place(filed.k.shape[p.word], row) } }
+  })
+}
+
+// A file's shape turned `turn` radians round `axis` through `pivot`, then slid: a box's eight corners turned, and the
+// box standing upright round them in its own yaw; any other word its place turned, its own turn kept.
+function tilted(word: string, filed: { pos: number[]; yaw?: number; k: Kind }, pivot: number[], turn: number, axis: number[], slide: number[]) {
+  const l = math.hypot(axis[0], axis[1], axis[2]), h = Math.sin(turn / 2) / l
+  const q = [axis[0] * h, axis[1] * h, axis[2] * h, Math.cos(turn / 2)]
+  const moved = (v: number[]) => {
+    const r = rotate(q, [v[0] - pivot[0], v[1] - pivot[1], v[2] - pivot[2]])
+    return [pivot[0] + r[0] + slide[0], pivot[1] + r[1] + slide[1], pivot[2] + r[2] + slide[2]]
+  }
+  if (word !== 'box') return words[word].place(filed.k.shape[word], { data: { ...filed, pos: moved(filed.pos) } } as unknown as Row)
+  const size = filed.k.shape.box.size as number[], yaw = filed.yaw ?? 0
+  // the box's own across and along on the ground, as `local` reads them
+  const c = math.cos(yaw), n = math.sin(yaw), ax = [c, 0, -n], az = [n, 0, c]
+  const lx: number[] = [], ly: number[] = [], lz: number[] = []
+  for (const a of [-0.5, 0.5]) for (const b of [-0.5, 0.5]) for (const y of [0, size[1]]) {
+    const v = moved([filed.pos[0] + ax[0] * a * size[0] + az[0] * b * size[2], filed.pos[1] + y, filed.pos[2] + ax[2] * a * size[0] + az[2] * b * size[2]])
+    lx.push(v[0] * ax[0] + v[2] * ax[2]); ly.push(v[1]); lz.push(v[0] * az[0] + v[2] * az[2])
+  }
+  const mx = (Math.min(...lx) + Math.max(...lx)) / 2, mz = (Math.min(...lz) + Math.max(...lz)) / 2
+  const pos = [ax[0] * mx + az[0] * mz, Math.min(...ly), ax[2] * mx + az[2] * mz]
+  return { pos, size: [Math.max(...lx) - Math.min(...lx), Math.max(...ly) - Math.min(...ly), Math.max(...lz) - Math.min(...lz)], yaw } as Box
 }
 
 // The shapes of the files `world.shapes3d.shapes` names, then those each `shapes` mod names, each a loader entry of
 // `{ kinds, shapes }`, read once per truth; their ids count down from -1, so none is a row's.
 export type Files = (world: Record<string, any>) => string[]
 const loaded = new WeakMap<object, Placed[]>()
+// a file's shape a bone carries: its entry as filed and its kind, for `carriedFiles` to place again
+const filedOf = new WeakMap<Placed, { bone: string; pos: number[]; yaw?: number; k: Kind }>()
 function fromFiles(w: W): Placed[] {
   let l = loaded.get(w.world)
   if (!l) {
     let id = 0
     const names = [...((w.world.shapes3d?.shapes ?? []) as string[]), ...modsOf<Files>(w.world, 'shapes3d', 'shapes').flatMap(f => f(w.world))]
     loaded.set(w.world, (l = names.flatMap(name => {
-      const file = json(w, name) as { kinds: Record<string, Kind>; shapes: { kind: string; pos: number[]; yaw: number }[] }
+      const file = json(w, name) as { kinds: Record<string, Kind>; shapes: { kind: string; pos: number[]; yaw: number; bone?: string }[] }
       return file.shapes.map(s => {
         const k = file.kinds[s.kind], { word, known } = wordOf(s.kind, k)
-        return { id: --id, kind: s.kind, word, shape: { [word]: known.place(k.shape[word], { data: s } as unknown as Row) } }
+        const p: Placed = { id: --id, kind: s.kind, k, word, shape: { [word]: known.place(k.shape[word], { data: s } as unknown as Row) } }
+        if (s.bone) filedOf.set(p, { bone: s.bone, pos: s.pos, yaw: s.yaw, k })
+        return p
       })
     })))
   }
@@ -297,7 +362,8 @@ function fromFiles(w: W): Placed[] {
 // How many times a shape of the truth has been moved, so what is kept of its shapes knows when to read
 // them again.
 const moved = new WeakMap<object, number>()
-export const moves = (w: W) => moved.get(w.world) ?? 0
+export const moves = (w: W) =>
+  (moved.get(w.world) ?? 0) + modsOf<Carrier>(w.world, 'shapes3d', 'carry').reduce((n, c) => n + c(w).count, 0)
 
 export function move(w: W, row: Row, pos: number[], turn: number | number[]) {
   const [x, y, z] = row.data.pos as number[]
@@ -363,8 +429,10 @@ export function carried(w: W, movers: Placed[], me: Row, pos: number[], yaw: num
   return out
 }
 
-export const near = (w: W, x: number, z: number, r: number): Placed[] =>
-  shapes(w).filter(p => words[p.word].base && words[p.word].gap(p.shape[p.word], x, z) <= r)
+export function near(w: W, x: number, z: number, r: number, ask = 'cover3d'): Placed[] {
+  const k = kept(w, ask)
+  return around(k, x, z, r).map(n => k.placed[n]).filter(p => words[p.word].base && words[p.word].gap(p.shape[p.word], x, z) <= r)
+}
 
 // The ground under the shapes, the `height` mod's, found once per world.
 type Height = (w: W, x: number, z: number) => number
@@ -376,15 +444,128 @@ export function land(w: W): Height {
   return h
 }
 
-export function along(w: W, from: number[], dir: number[], far: number): Placed[] {
+export function along(w: W, from: number[], dir: number[], far: number, ask = 'hitscan3d'): Placed[] {
   const l = math.hypot(dir[0], dir[1], dir[2])
   const ax = from[0], az = from[2]
   const ex = (dir[0] / l) * far, ez = (dir[2] / l) * far, len2 = ex * ex + ez * ez
-  return shapes(w).filter(p => {
-    const { x, z, reach } = words[p.word].middle(p.shape[p.word])
+  const k = kept(w, ask)
+  return across(k, from, [ex, 0, ez], 1, 0).filter(n => {
+    const { x, z, reach } = k.middles[n]
     const t = len2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / len2)) : 0
     return math.hypot(x - (ax + ex * t), z - (az + ez * t)) <= reach
+  }).map(n => k.placed[n])
+}
+
+// What shapes3d keeps of its shapes for each plugin that asks what is in the way (`ASKERS`), so a
+// question looks only at the shapes near it and never places a shape or works out its size again:
+// `placed`, `shapes(w)` in its order less the shapes the scene's `drop` leaves out for that plugin;
+// `middles`, each one's middle and reach on the ground; `squares`, by square `square` metres a side,
+// the places in `placed` of the shapes whose footprint's box takes in some of it, in order; and
+// `movers`, the places of the shapes that may move (a kind whose rows move gives `was` in its prefab).
+// Built again when a shape has moved (`moves(w)`), or a row of a shape's kind has come or gone.
+//
+// The scene's `world.shapes3d`:
+//   square  the side of a square, in metres; 2 where left out.
+//   drop    `{ <plugin>: { under?, kinds? } }`: the shapes that plugin is never handed, those whose reach on
+//           the ground (the round that holds their footprint) is under `under` metres, and those of the
+//           kinds `kinds` names. A plugin none of `ASKERS`, or a kind none of the scene's, throws.
+export const ASKERS = ['hitscan3d', 'cover3d', 'chasecamera3d', 'particle3d', 'walker', 'kinematics3d']
+export type Drop = { under?: number; kinds?: string[] }
+export type Kept = {
+  placed: Placed[]
+  middles: { x: number; z: number; reach: number }[]
+  squares: Map<number, number[]>
+  movers: number[]
+  side: number
+  moves: number
+  rows: Row[]
+}
+const keptOf = new WeakMap<object, Map<string, Kept>>()
+const squareOf = (i: number, j: number) => (i + 32768) * 65536 + (j + 32768)
+
+// The rows of the shapes' kinds, in `shapes`' order, so what is kept knows when one has come or gone.
+function shapeRows(w: W): Row[] {
+  const out: Row[] = []
+  for (const [kind, k] of Object.entries((w.world.shapes3d?.kinds ?? {}) as Record<string, Kind>)) if (!k.activities) for (const r of w.all(kind)) out.push(r)
+  return out
+}
+
+function checked(w: W, placed: Placed[]): Record<string, Drop> {
+  const drop = (w.world.shapes3d?.drop ?? {}) as Record<string, Drop>
+  for (const [asker, d] of Object.entries(drop)) {
+    if (!ASKERS.includes(asker)) throw new Error(`shapes3d drop names ${asker}, which is none of ${ASKERS.join(', ')}`)
+    for (const kind of d.kinds ?? []) {
+      if (!(kind in (w.world.shapes3d?.kinds ?? {})) && !placed.some(p => p.kind === kind)) throw new Error(`shapes3d drop for ${asker} names ${kind}, which is no kind of shapes3d's`)
+    }
+  }
+  return drop
+}
+
+export function kept(w: W, asker: string): Kept {
+  if (!ASKERS.includes(asker)) throw new Error(`shapes3d keeps nothing for ${asker}; it keeps for ${ASKERS.join(', ')}`)
+  let all = keptOf.get(w.world)
+  if (!all) keptOf.set(w.world, (all = new Map()))
+  const now = moves(w), rows = shapeRows(w)
+  const k = all.get(asker)
+  if (k && k.moves === now && k.rows.length === rows.length && k.rows.every((r, n) => r === rows[n])) return k
+  const every = shapes(w), d = checked(w, every)[asker] ?? {}
+  const side = (w.world.shapes3d?.square ?? 2) as number
+  const placed: Placed[] = [], middles: Kept['middles'] = []
+  for (const p of every) {
+    if (d.kinds?.includes(p.kind)) continue
+    const m = words[p.word].middle(p.shape[p.word])
+    if (d.under !== undefined && m.reach < d.under) continue
+    placed.push(p)
+    middles.push(m)
+  }
+  const squares = new Map<number, number[]>()
+  middles.forEach(({ x, z, reach }, n) => {
+    for (let i = Math.floor((x - reach) / side); i <= Math.floor((x + reach) / side); i++) {
+      for (let j = Math.floor((z - reach) / side); j <= Math.floor((z + reach) / side); j++) {
+        const key = squareOf(i, j), there = squares.get(key)
+        if (there) there.push(n)
+        else squares.set(key, [n])
+      }
+    }
   })
+  const movers = placed.flatMap((p, n) => (p.id > 0 && 'was' in w.get(p.id).data ? [n] : []))
+  const out = { placed, middles, squares, movers, side, moves: now, rows }
+  all.set(asker, out)
+  return out
+}
+
+// The places in `placed`, in order, of the shapes of the squares within r of (x, z).
+export function around(k: Kept, x: number, z: number, r: number): number[] {
+  const s = k.side
+  const i0 = Math.floor((x - r) / s), i1 = Math.floor((x + r) / s)
+  const j0 = Math.floor((z - r) / s), j1 = Math.floor((z + r) / s)
+  if (i0 === i1 && j0 === j1) return k.squares.get(squareOf(i0, j0)) ?? []
+  const found = new Set<number>()
+  for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (const n of k.squares.get(squareOf(i, j)) ?? []) found.add(n)
+  return [...found].sort((a, b) => a - b)
+}
+
+// The places in `placed`, in order, of the shapes of the squares that the line's path over the ground,
+// from `from` along `dir`·`far`, widened `grow` each side, takes in some of: the squares of its box on
+// the ground, less those whose middle stands further from the path than half their diagonal and `grow`.
+export function across(k: Kept, from: number[], dir: number[], far: number, grow: number): number[] {
+  const s = k.side, ax = from[0], az = from[2], ex = dir[0] * far, ez = dir[2] * far, len2 = ex * ex + ez * ez
+  const i0 = Math.floor((Math.min(ax, ax + ex) - grow) / s), i1 = Math.floor((Math.max(ax, ax + ex) + grow) / s)
+  const j0 = Math.floor((Math.min(az, az + ez) - grow) / s), j1 = Math.floor((Math.max(az, az + ez) + grow) / s)
+  if (i0 === i1 && j0 === j1) return k.squares.get(squareOf(i0, j0)) ?? []
+  const most = (s * Math.SQRT2) / 2 + grow
+  const found = new Set<number>()
+  for (let i = i0; i <= i1; i++) {
+    for (let j = j0; j <= j1; j++) {
+      const there = k.squares.get(squareOf(i, j))
+      if (!there) continue
+      const cx = (i + 0.5) * s, cz = (j + 0.5) * s
+      const t = len2 > 0 ? Math.max(0, Math.min(1, ((cx - ax) * ex + (cz - az) * ez) / len2)) : 0
+      if (Math.hypot(cx - (ax + ex * t), cz - (az + ez * t)) > most) continue
+      for (const n of there) found.add(n)
+    }
+  }
+  return [...found].sort((a, b) => a - b)
 }
 
 // A box's footprint's corners, [x, z], in order round it.

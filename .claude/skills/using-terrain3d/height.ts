@@ -1,7 +1,7 @@
 // The ground of a game's scene at points, worked out on node as its server works it out: the scene
 // made as `load` makes each child (`child`: the manager's world under the child's, its partial, its
 // actorsFile), the field `world.terrain3d.field` names read through the loader as its `prepare` reads
-// it (`mount`, `prepared`), and asked of `landOf`, the land `heightAt`, `rawAt` and `depthAt` read. So a
+// it (`mount`, `prepared`), with the pictures its heightmaps name, and asked of `landOf`, the land `heightAt`, `rawAt` and `depthAt` read. So a
 // height printed here is the one a rule and a page get, to the last bit, for writing into an `actors`
 // entry's `pos[1]` while a level is made.
 //   node --experimental-strip-types height.ts <game> [<scene>] <x> <z> [<x> <z>]… [--actors]
@@ -51,7 +51,10 @@ const { scene } = await child(file, name, entry, at(`games/${game}/${game}.serve
 const field = scene.world.terrain3d?.field
 if (typeof field !== 'string') throw new Error(`${game}'s scene ${name} has no world.terrain3d.field`)
 await mount(scene.world)
-const land = landOf(await prepared(scene.world, field))
+const parsed = await prepared(scene.world, field)
+// Each heightmap's picture, read through the loader as its pixels entry.
+const maps: string[] = (parsed.heightmaps ?? []).map((h: { map: string }) => h.map)
+const land = landOf(parsed, Object.fromEntries(await Promise.all(maps.map(async m => [m, await prepared(scene.world, m)]))))
 
 const f = (v: number) => v.toFixed(3)
 const columns = (cells: string[], widths: number[]) => cells.map((c, i) => c.padStart(widths[i])).join('  ')

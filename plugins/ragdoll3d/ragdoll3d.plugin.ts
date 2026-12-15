@@ -140,7 +140,10 @@
 // (`ragdoll3d.sim.ts`'s `fall`, `ragdoll3d.box3d.ts`), and none of the above runs. A body lying limp
 // with a `ragdoll` (bone name to its `bone` row's id) has its model's bones turned to follow its
 // bodies every frame, for a row of a kind `kinds` names. anim draws no limp row, so the model is the ragdoll's.
-//   The frame a ragdoll is first drawn, its meshes stop being culled by their rest-pose bounds, and
+//   The frame a ragdoll is first drawn, its meshes stop being culled by their rest-pose bounds (each
+//   then says where it is in `userData.bounds`, written each `afterTick` while it is in a scene: the
+//   sphere round its bones as they stand, grown by the farthest any vertex stood from a bone that holds
+//   it, in that bone's own frame as bound, times the largest scale a bone carries), and
 //   each bone's turn in the world against its body's, and the hips' place against the torso's body,
 //   are kept: the model stands as it stood. Each frame after, each bone of `PHYSICS.bones`
 //   (`ragdoll3d.sim.ts`; its `model` the suffix of the model's bone), parents first, is
@@ -370,9 +373,37 @@ function same(a: unknown, b: unknown): boolean {
   return true
 }
 
+// The farthest any vertex of a skin stood from a bone that holds it, in that bone's own frame as bound.
+function reachOf(T: typeof THREE, mesh: THREE.SkinnedMesh) {
+  const g = mesh.geometry, pos = g.getAttribute('position'), si = g.getAttribute('skinIndex'), sw = g.getAttribute('skinWeight')
+  const inverses = mesh.skeleton.boneInverses, v = new T.Vector3(), local = new T.Vector3()
+  let far = 0
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i).applyMatrix4(mesh.bindMatrix)
+    for (let k = 0; k < 4; k++) if (sw.getComponent(i, k) > 0) far = Math.max(far, local.copy(v).applyMatrix4(inverses[si.getComponent(i, k)]).length())
+  }
+  return far
+}
+// Where a skin is as its bones stand, their world matrices up to date: the sphere round its bones, grown by its
+// reach times the largest scale a bone carries, and for a skin bound detached carried on to where it stands.
+function boundOf(T: typeof THREE, mesh: THREE.SkinnedMesh, reach: number, into: THREE.Sphere) {
+  const box = new T.Box3(), at = new T.Vector3()
+  let scale = 0
+  for (const b of mesh.skeleton.bones) {
+    box.expandByPoint(at.setFromMatrixPosition(b.matrixWorld))
+    scale = Math.max(scale, b.matrixWorld.getMaxScaleOnAxis())
+  }
+  box.getBoundingSphere(into).radius += reach * scale
+  if (mesh.bindMode === T.DetachedBindMode) into.applyMatrix4(new T.Matrix4().multiplyMatrices(mesh.matrixWorld, mesh.bindMatrixInverse))
+  return into
+}
+
 export function ragdoll3d() {
   const bodies = new Map<number, Body>()
   const held = new Map<number, Held>()
+  // Every skinned mesh the physics mode stopped three culling, and its reach (`reachOf`), whose
+  // `userData.bounds` is written each `afterTick` while it is in a scene.
+  const loose = new Map<THREE.SkinnedMesh, number>()
   // A copy of world.ragdoll3d as it was last checked, taken when it changes, in place or not.
   let checked: Numbers | undefined
 
@@ -393,7 +424,13 @@ export function ragdoll3d() {
       if (!h || h.root !== root) {
         // three culls a skinned mesh by bounds measured round its rest pose; a ragdoll throws the body
         // out of them, and its meshes would blink out.
-        root.traverse(o => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) o.frustumCulled = false })
+        root.traverse(o => {
+          const m = o as THREE.SkinnedMesh
+          if (!m.isSkinnedMesh || loose.has(m)) return
+          m.frustumCulled = false
+          m.userData.bounds = new T.Sphere()
+          loose.set(m, reachOf(T, m))
+        })
         root.updateMatrixWorld(true)
         const first = (suffix: string) => {
           let found: THREE.Object3D | undefined
@@ -639,9 +676,23 @@ export function ragdoll3d() {
       }
       for (const id of [...bodies.keys()]) if (!seen.has(id)) bodies.delete(id)
     },
+    // Where each skinned mesh it stopped three culling is this frame; one taken out of its scene forgotten.
+    afterTick(plugins: Plugins) {
+      const T: Three = plugins.render3d.THREE
+      const placed = new Set<THREE.Object3D>()
+      for (const [m, reach] of loose) {
+        // the model it is of: what stands in the scene above it, its world matrices brought up to date once
+        let top: THREE.Object3D = m, model: THREE.Object3D = m
+        while (top.parent) { model = top; top = top.parent }
+        if (!(top as THREE.Scene).isScene) { loose.delete(m); continue }
+        if (!placed.has(model)) { model.updateWorldMatrix(true, true); placed.add(model) }
+        boundOf(T, m, reach, m.userData.bounds as THREE.Sphere)
+      }
+    },
     close() {
       bodies.clear()
       held.clear()
+      loose.clear()
       checked = undefined
     },
   }

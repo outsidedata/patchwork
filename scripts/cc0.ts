@@ -13,7 +13,8 @@
 //
 // The sets are the library's: its `scripts/cc0-textures/cc0-textures.mjs` resolves a name against its list and
 // downloads a set from cc0-textures.com into `textures/cc0-textures/<zip>/`, once, where git ignores
-// it. This file loads that module from the library, so core and the library share one download.
+// it. This file loads that module from the library, so core and the library share one download. A mounted game's
+// (`mounts.ts`) assets are its own folder's.
 // Which file of a set is which map is read off the vendors' names for them: ambientCG's `_Color`,
 // `_NormalGL`, `_Roughness`; Poly Haven's `_diff_`, `_nor_gl_`, `_rough_`; ShareTextures' `basecolor`,
 // `diffuse`, `albedo`, `normal`, `roughness`. A set with an OpenGL and a DirectX normal gives the
@@ -22,6 +23,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Tools } from './bake.ts'
+import { where } from './mounts.ts'
 
 export type Map = 'color' | 'normal' | 'roughness'
 export type Config = { folder: string, sizes: number[], sets: Record<string, { set: string, maps: Map[] }> }
@@ -64,7 +66,7 @@ const isWhole = (n: unknown) => typeof n === 'number' && Number.isInteger(n) && 
 // that is wrong.
 export const config = (root: string, game: string): Config | undefined => {
   const rel = path.join('games', game, 'assets', 'cc0-textures.json')
-  const file = path.join(root, rel)
+  const file = where(root, rel)
   if (!fs.existsSync(file)) return undefined
   const c = JSON.parse(fs.readFileSync(file, 'utf8'))
   const wrong = (field: string, what: string) => { throw new Error(`${rel}: ${field} is not ${what}`) }
@@ -91,7 +93,7 @@ export const outputs = (c: Config): string[] =>
 export const cut = async (root: string, game: string, tools: Pick<Tools, 'library' | 'webp'>): Promise<string[]> => {
   const c = config(root, game)
   if (!c) return []
-  const assets = path.join(root, 'games', game, 'assets')
+  const assets = where(root, path.join('games', game, 'assets'))
   const missing = (name: string, map: Map) => c.sizes.filter(size => !fs.existsSync(path.join(assets, output(c, name, map, size))))
   const sets = Object.entries(c.sets).filter(([name, s]) => s.maps.some(map => missing(name, map).length))
   if (!sets.length) return []

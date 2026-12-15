@@ -55,7 +55,11 @@ its normal, as a placed tree does.
 ## Plugins it works with
 
 - **lod3d**: `instances3d.lod3d.ts` delivers lod3d the `mesh` word, so a layer's instances are drawn
-  here (demo_lod3d).
+  here (demo_lod3d). A layer's `mesh` is an instances3d look with `asset` (a model) or a word (a geometry a mod of
+  `world.instances3d.mods.behaviors` delivers), and `lods`, `shadow` and `leaf`, all three required: `lods[k]` is the
+  model LOD drawn in ring k (a word draws its one geometry in each), so a layer has `lods.length` rings, at most
+  lod3d's `rings`. A `mesh` that gives `shape` throws.
+  To draw an item3d item in place of a model, the layer gives `item` (`using-lod3d`).
 - **particle3d**: `instances3d.particle3d.ts` delivers particle3d the `mesh` word, so a layer's
   particles are drawn here as meshes (the particle workshop's `explosion`).
 - **box3d**: `box3d.instances3d.ts` hands it every body row and the `body` geometry (demo_box3d).

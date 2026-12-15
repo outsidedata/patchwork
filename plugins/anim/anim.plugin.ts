@@ -8,7 +8,13 @@
 // The model. Each row gets its own `plugins.loader.model(kinds.<kind>.model)` clone, placed at the
 // row's position and turned to its facing, the fields its kind's `reads` names `pos` and `yaw`, and
 // added to render3d's scene. The model is asked of the
-// loader once, and the row is drawn once it has landed. Every material is handed to
+// loader once, and the row is drawn once it has landed. A kind that names an `item` in place of a `model`
+// is drawn as the body the `models` mod hands (`world.anim.mods: { models: 'item3d' }`,
+// `plugins/item3d/item3d.anim.ts`): `models(plugins)` hands back `{ ready(item), make(item) }`, `make` a new
+// object of the item, wearing its maker's materials, casting its shadows and marked moving, and the item's
+// clips by name (`{ scene, animations }`, as the loader's model is), which is never dressed. The mod's plugin
+// is listed before anim (`ahead`), and a kind naming an item in a scene whose `world.anim.mods` names no
+// `models` throws, naming the item. Every material of a loader model is handed to
 // `render3d.dress` once, and every mesh casts and takes shadows and is marked moving
 // (`userData.moving`), so lights3d draws its shadow each frame apart from the still scene's, which it
 // draws once. The model is taken off the scene
@@ -79,6 +85,12 @@
 // number, is drawn as the mixer leaves it. A kind with an `aim` and no `reads.aim` throws, and so does
 // a suffix no bone ends with. A limp row is not aimed, and neither is `pose`.
 //
+// The bends. After the aim, each joint the scene's `bends` mods bend (`world.anim.mods.bends`, the server
+// half's Bends: fight3d's blow springing back) is turned about itself, its turn in the body's frame taken into
+// the world by the body's yaw and into the bone's parent's frame, parents first. Each bent bone's quaternion as
+// the aim left it is kept and put back before the aim's are, before the next `mixer.update(0)`, so a bend is
+// never laid on the frame before's. A limp row is not bent.
+//
 // Props. `kinds.<kind>.props: [{ model, bone, at, turn }]` hangs loader models on the body. Each row
 // gets its own `plugins.loader.model(model)` clone per prop, each asked of the loader once, made
 // once every one has landed and added to render3d's scene, not under the bone; every material is
@@ -125,10 +137,12 @@ import type * as THREE from 'three'
 import type { Plugins } from '#engine/browser.ts'
 import type { Row } from '#engine/engine.ts'
 import { ahead, mod } from '#addons/scenemanager/scenemanager.addon.ts'
-import { animKind, at, carries, clipOf, momentOf, numbersOf, propsOf, readsOf, rigOf, stanceOf, type Numbers, type Prop, type Reads, type Rig } from './anim.sim.ts'
+import { animKind, at, bendsOf, bodyName, carries, clipOf, momentOf, numbersOf, propsOf, readsOf, rigOf, stanceOf, type Numbers, type Prop, type Reads, type Rig } from './anim.sim.ts'
 
 // The `props` mod: what hands a prop that names an `item`, and the props it hangs on a kind (Props, the header).
 export type Props = (plugins: Plugins) => { ready(item: string): boolean; make(item: string): THREE.Object3D; held(kind: string): Prop[] }
+// The `models` mod: what hands the body of a kind that names an `item` (The model, the header).
+export type Models = (plugins: Plugins) => { ready(item: string): boolean; make(item: string): { scene: THREE.Object3D; animations: THREE.AnimationClip[] } }
 
 type Three = typeof import('three')
 type Kind = Numbers['kinds'][string]
@@ -160,6 +174,7 @@ type Body = {
   sockets: Map<string, THREE.Object3D | undefined>
   bones: Map<string, THREE.Object3D> // by the suffix `aim` and `props` name them by
   aimed: [THREE.Object3D, THREE.Quaternion][] // each bone the aim turned last frame, as the mixer left it
+  bent: [THREE.Object3D, THREE.Quaternion][] // each bone the bends turned last frame, as the aim left it
   props: { root: THREE.Object3D; bone: THREE.Object3D; offset: THREE.Matrix4 }[] | undefined
   hung: Prop[] | undefined // a copy of the kind's `props` the body's props were hung by
   row: Row
@@ -290,6 +305,7 @@ export function anim() {
     b.mixer = new three!.AnimationMixer(b.root)
     b.actions.clear()
     b.aimed = []
+    b.bent = []
   }
 
   // What the `props` mod hands, for a prop that names the item `item`.
@@ -343,25 +359,38 @@ export function anim() {
     return found
   }
 
+  // What the `models` mod hands, for a kind whose body is the item `item`.
+  function models(plugins: Plugins, item: string) {
+    const scene = plugins.wire.scene
+    const from = mod<Models>(scene.world!, 'anim', 'models')
+    if (!from) throw new Error(`anim: a kind's body is the item ${item}, and world.anim.mods names no models to hand it`)
+    ahead(scene, 'anim', 'models')
+    return from(plugins)
+  }
+
   function make(r: Row, plugins: Plugins, rig: Rig, text: string, reads: Reads): Body | undefined {
     const T = three!
     const k = numbers!.kinds[animKind(r)]
-    if (!ready(plugins, k.model)) return undefined
-    const { scene: root, animations } = plugins.loader.model(k.model) as { scene: THREE.Object3D; animations: THREE.AnimationClip[] }
-    const key = `${k.model}\n${k.rig}`
+    const name = bodyName(k)
+    if (k.item !== undefined ? !models(plugins, k.item).ready(k.item) : !ready(plugins, k.model)) return undefined
+    const { scene: root, animations } = k.item !== undefined ? models(plugins, k.item).make(k.item) : plugins.loader.model(k.model) as { scene: THREE.Object3D; animations: THREE.AnimationClip[] }
+    const key = `${name}\n${k.rig}`
     let kit = kits.get(key)
     if (!kit) {
-      kit = kitOf(root, animations, rig, k.model, text)
+      kit = kitOf(root, animations, rig, name, text)
       kits.set(key, kit)
     }
     const rest: Body['rest'] = []
     const meshes: Body['meshes'] = []
     root.traverse(o => { rest.push([o, o.position.clone(), o.quaternion.clone(), o.scale.clone()]) })
-    dress(root, plugins, mesh => { meshes.push({ mesh, roles: kit.roles.filter(([, re]) => re.test(mesh.name)).map(([role]) => role) }) })
+    const role = (mesh: THREE.Object3D) => { meshes.push({ mesh, roles: kit.roles.filter(([, re]) => re.test(mesh.name)).map(([role]) => role) }) }
+    // An item's body wears its maker's materials, lit and marked moving by it, and is never dressed.
+    if (k.item !== undefined) root.traverse(o => { if ((o as THREE.Mesh).isMesh) role(o) })
+    else dress(root, plugins, role)
     const hips = kit.hips === undefined ? undefined : T.PropertyBinding.findNode(root, kit.hips) as THREE.Object3D
     const b: Body = {
       root, kit, key, mixer: new T.AnimationMixer(root), actions: new Map(), rest, hips, bind: hips && [hips.position.clone(), hips.quaternion.clone()], meshes, sockets: new Map(),
-      bones: new Map(), aimed: [], props: undefined, hung: undefined, row: r, limp: false,
+      bones: new Map(), aimed: [], bent: [], props: undefined, hung: undefined, row: r, limp: false,
     }
     place(b, r.data, reads)
     b.root.updateMatrixWorld(true)
@@ -404,7 +433,7 @@ export function anim() {
       }
       scene!.add(root)
       const turn = new T.Quaternion().setFromEuler(new T.Euler(p.turn[0] * DEG, p.turn[1] * DEG, p.turn[2] * DEG, 'XYZ'))
-      return { root, bone: boneOf(b, p.bone, k.model), offset: new T.Matrix4().compose(new T.Vector3().fromArray(p.at), turn, new T.Vector3(1, 1, 1)) }
+      return { root, bone: boneOf(b, p.bone, bodyName(k)), offset: new T.Matrix4().compose(new T.Vector3().fromArray(p.at), turn, new T.Vector3(1, 1, 1)) }
     })
   }
 
@@ -443,6 +472,9 @@ export function anim() {
       a.time = p.t
       a.setEffectiveWeight(p.w)
     }
+    // The bends put back first, to the bone as the aim left it, then the aim, to the bone as the mixer left it.
+    for (let i = b.bent.length - 1; i >= 0; i--) b.bent[i][0].quaternion.copy(b.bent[i][1])
+    b.bent = []
     for (const [bone, sampled] of b.aimed) bone.quaternion.copy(sampled)
     b.aimed = []
     b.mixer.update(0)
@@ -515,7 +547,7 @@ export function anim() {
     if (typeof pitch !== 'number') return
     const T = three!
     const right = new T.Vector3(-1, 0, 0).applyQuaternion(b.root.quaternion)
-    const bones = Object.entries(k.aim.bones).map(([suffix, share]) => [boneOf(b, suffix, k.model), share] as const)
+    const bones = Object.entries(k.aim.bones).map(([suffix, share]) => [boneOf(b, suffix, bodyName(k)), share] as const)
     b.aimed = bones.map(([bone]) => [bone, bone.quaternion.clone()])
     const parent = new T.Quaternion()
     for (const [bone, share] of bones) {
@@ -524,12 +556,35 @@ export function anim() {
     }
   }
 
-  function draw(b: Body, d: any, rig: Rig, reads: Reads, k: Kind) {
+  // Each joint the scene's `bends` mods bend (the server half's Bends) turned about itself in the body's frame,
+  // taken into the world by the body's turn and into its parent's frame, parents first, each kept first as the
+  // aim left it.
+  function bend(b: Body, plugins: Plugins, k: Kind) {
+    const bends = bendsOf(plugins.wire, b.row)
+    const T = three!
+    const depth = (o: THREE.Object3D) => {
+      let n = 0
+      for (let p = o.parent; p; p = p.parent) n++
+      return n
+    }
+    const bones = Object.entries(bends).map(([suffix, v]) => [boneOf(b, suffix, bodyName(k)), v] as const).sort((x, y) => depth(x[0]) - depth(y[0]))
+    const parent = new T.Quaternion()
+    for (const [bone, v] of bones) {
+      const angle = Math.hypot(v[0], v[1], v[2])
+      if (!(angle > 0)) continue
+      b.bent.push([bone, bone.quaternion.clone()])
+      const axis = new T.Vector3(v[0] / angle, v[1] / angle, v[2] / angle).applyQuaternion(b.root.quaternion).applyQuaternion(bone.parent!.getWorldQuaternion(parent).invert())
+      bone.quaternion.premultiply(new T.Quaternion().setFromAxisAngle(axis, angle))
+    }
+  }
+
+  function draw(b: Body, plugins: Plugins, d: any, rig: Rig, reads: Reads, k: Kind) {
     place(b, d, reads)
     const show = rig.show?.[stanceOf(rig, d)]
     for (const { mesh, roles } of b.meshes) mesh.visible = !show || !roles.length || roles.some(r => show.includes(r))
     weigh(b, rig, parts(d, rig))
     aim(b, d, k, reads)
+    bend(b, plugins, k)
     b.root.updateMatrixWorld(true)
   }
 
@@ -548,7 +603,7 @@ export function anim() {
         if (!numbers.kinds[kind]) continue
         seen.add(r.id)
         const k = numbers.kinds[kind]
-        const key = `${k.model}\n${k.rig}`
+        const key = `${bodyName(k)}\n${k.rig}`
         let got = rigs.get(kind)
         if (!got) {
           const rig = rigOf(plugins.wire, kind)
@@ -580,7 +635,7 @@ export function anim() {
           rebuild(b)
           b.limp = false
         }
-        draw(b, r.data, rig, reads, k)
+        draw(b, plugins, r.data, rig, reads, k)
         hang(b)
       }
       for (const id of [...bodies.keys()]) if (!seen.has(id)) drop(id)

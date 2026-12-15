@@ -27,10 +27,11 @@
 // step (Mixes); a file whose motions mix nothing needs none.
 //
 // The rig file:
-//   clips   name to a file string, or `{ file, loop, markers, scale, rate, mirror, rebase }`: `loop` laps
+//   clips   name to a file string, or `{ file, loop, markers, scale, rate, ms, strike, mirror, rebase }`: `strike`
+//           the limb its strike is read by (`handL`, `handR`, `footL`, `footR`; Moments), else the fastest; `loop` laps
 //           the clip; `markers` name to a time, or to `[from, to]`, two times, a window open between
 //           them; a time is seconds, "NN%", or a moment the bake measured (Moments); `scale` multiplies the distance a
-//           one-shot carries; `rate` its playhead; `mirror: "<clip>"` the named clip mirrored across the
+//           one-shot carries; `rate` its playhead and `ms` how long it plays (Speed); `mirror: "<clip>"` the named clip mirrored across the
 //           body's x, its table row with `left` and `yaw` negated. A mirror of a mirror throws. `file`
 //           and `rebase` are the bake's.
 //   roles   `still`: the name of the motion a space lays over a body standing still (Layers).
@@ -118,6 +119,21 @@
 //   touchOf(from, me, clip), plantsOf(from, me, clip), posed(from, me), skeletonOf(from, kind)
 //                     what the rest read, each as its comment says.
 //
+// Speed. A clip's `rate` is how many seconds of the clip play in a second: a number, the whole clip at
+// that speed (2 plays it twice as fast), or a ramp, `[[at, rate], …]`, points along the clip, each a time
+// in it (seconds, "NN%", or a moment, Moments) and the speed there, the speed between two points running
+// straight from one to the other, before the first the first's, after the last the last's: a swing
+// `[[0, 2], ["strike-0.1", 3], ["strike+0.1", 1.2], ["100%", 1.8]]` winds up fast, snaps through its
+// strike and recovers. Every marker, window, moment, travel and warp stays a time of the clip, so a clip
+// sped up keeps them all where they are on it and only reaches them sooner. A step moves the playhead by
+// the step's time at the speed half way through it (the speed where the playhead stands, half the step on).
+// A loop's lap sets how fast its body walks, so a loop given a ramp throws; a loop's `rate` is a number.
+// A clip's `ms` is how long it plays, in milliseconds of the row's time, whatever its length: a clip of
+// 1.2 s given `"ms": 300` plays through in 300 ms. With no ramp it is played at the one speed that takes
+// it that long (its length over `ms`), so it gives no number `rate` beside it, which throws. With a ramp,
+// the ramp is its shape: every speed of it is scaled by the one number that makes the whole clip take
+// `ms`, so it still winds up, snaps through its strike and recovers in the same proportions, in `ms`.
+//
 // Moments. A marker's time may name a moment the bake measured of the clip on the row's body, read off
 // its `ends` and `touches`, so a clip's timing comes from the clip itself:
 //   "peak"     the second its right hand moves fastest (the table's `peak`)
@@ -142,7 +158,7 @@ await MeshoptDecoder.ready
 
 // A time in a clip: seconds, "NN%", or a moment the bake measured (Moments, the header).
 export type Time = number | string
-export type Entry = string | { file?: string; loop?: boolean; markers?: Record<string, Time | [Time, Time]>; scale?: number; rate?: number; mirror?: string; rebase?: { from: string; onto: string } }
+export type Entry = string | { file?: string; loop?: boolean; markers?: Record<string, Time | [Time, Time]>; scale?: number; rate?: number | [Time, number][]; ms?: number; strike?: Limb; mirror?: string; rebase?: { from: string; onto: string } }
 export type Measure = {
   frames?: number; dur: number; forward: number; left: number; yaw: number; rise?: number; height?: number; low?: number; peak?: number
   travel: number[][]
@@ -209,7 +225,10 @@ export type Clip = {
   mirrored: boolean
   loop: boolean
   scale: number
-  rate: number
+  rate: number // the clip's speed when it gives a number, 1 when it gives a ramp
+  ramp: { at: Time; rate: number }[] | null // the speed along the clip, when its `rate` is a ramp (Speed)
+  ms: number | null // how long the clip plays, in milliseconds, when its entry gives `ms` (Speed)
+  strike: Limb | null // the limb it strikes with, when its entry names one (Moments)
   markers: { name: string; at: Time }[]
   windows: { name: string; from: Time; to: Time }[]
   dur: number
@@ -286,13 +305,36 @@ export function clipOf(rig: Rig, name: string): Clip {
       markers.push({ name: n, at })
     }
   }
+  if (e.strike !== undefined && !['handL', 'handR', 'footL', 'footR'].includes(e.strike)) throw new Error(`motion3d: ${name} strikes with ${JSON.stringify(e.strike)}, which is none of handL, handR, footL, footR`)
+  // The speed: a number, or a ramp of points (Speed). The rig file is read from outside the program, so a
+  // ramp's points are checked as it is read.
+  let ramp: Clip['ramp'] = null
+  if (Array.isArray(e.rate)) {
+    if (e.loop) throw new Error(`motion3d: ${name} is a loop and its rate is a ramp; a loop's lap sets its body's speed, so its rate is a number`)
+    if (!e.rate.length) throw new Error(`motion3d: ${name}'s rate is a ramp of no points`)
+    ramp = e.rate.map((p, i) => {
+      if (!Array.isArray(p) || p.length !== 2) throw new Error(`motion3d: ${name}'s rate point ${i} is not [at, rate]`)
+      checkTime(name, `rate point ${i}`, p[0])
+      if (!(typeof p[1] === 'number' && p[1] > 0)) throw new Error(`motion3d: ${name}'s rate point ${i} gives a speed of ${p[1]}, which is no number above 0`)
+      return { at: p[0], rate: p[1] }
+    })
+  } else if (e.rate !== undefined && !(e.rate >= 0)) throw new Error(`motion3d: ${name}'s rate is ${e.rate}, which is no number from 0`)
+  // How long it plays (Speed), a number of milliseconds above 0, read from outside the program.
+  if (e.ms !== undefined) {
+    if (!(typeof e.ms === 'number' && e.ms > 0 && Number.isFinite(e.ms))) throw new Error(`motion3d: ${name}'s ms is ${e.ms}, which is no number of milliseconds above 0`)
+    if (typeof e.rate === 'number') throw new Error(`motion3d: ${name} gives both ms (${e.ms}) and a rate of ${e.rate}; its ms is how long it plays, so the speed is its length over that, and a ramp beside ms is its shape`)
+  }
+  const ms = e.ms ?? null
   const clip: Clip = {
     name,
     source: own.mirror ?? name,
     mirrored: own.mirror !== undefined,
     loop: e.loop ?? false,
     scale: e.scale ?? 1,
-    rate: e.rate ?? 1,
+    rate: ramp ? 1 : ms !== null ? measure.dur / (ms / 1000) : ((e.rate as number | undefined) ?? 1),
+    ramp,
+    ms,
+    strike: e.strike ?? null,
     markers,
     windows,
     dur: measure.dur,
@@ -356,7 +398,9 @@ export function rigOf(from: W | Wire, kind: string): Rig {
   let byMeasured = laid.get(rig)
   if (!byMeasured) laid.set(rig, (byMeasured = new WeakMap()))
   const had = byMeasured.get(measured)
-  if (had) return had
+  // A file written while the game runs is refilled in place (the loader's `written`), its fields new objects
+  // in the same file: the two are laid again whenever any field of either is not the one laid.
+  if (had && Object.keys(had).every(f => f in rig || f in measured) && Object.keys(rig).every(f => f in measured || had[f] === rig[f]) && Object.keys(measured).every(f => had[f] === measured[f])) return had
   const both: Rig = { ...rig, ...measured }
   byMeasured.set(measured, both)
   return both
@@ -457,7 +501,7 @@ export function layStep(me: Row, w: W, dt: number): Marker[] {
   const kept: Layer[] = []
   for (const l of d.adds as Layer[]) {
     const c = clipOf(rigOf(w, kind), l.clip)
-    const went = advance(c, timesOf(w, me, l.clip), l.t, dt * c.rate, crossed)
+    const went = advance(c, timesOf(w, me, l.clip), l.t, paced(w, me, c, l.t, dt), crossed)
     if (went.ended) continue
     const up = l.ending ? l.w - l.most * per(dt) : Math.min(l.most, l.w + l.most * per(dt))
     // A one-shot comes down over the fade before its end.
@@ -503,7 +547,7 @@ export function overStep(me: Row, w: W, dt: number, next = false): { markers: Ma
   let ended = false
   if (d.upper != null) {
     const u = clipOf(rigOf(w, kind), d.upper)
-    const went = advance(u, timesOf(w, me, d.upper), d.upperT, dt * u.rate, crossed)
+    const went = advance(u, timesOf(w, me, d.upper), d.upperT, paced(w, me, u, d.upperT, dt), crossed)
     d.upperT = went.t
     ended = went.ended
     if (went.ended && !next) {
@@ -636,7 +680,8 @@ export function plantsOf(from: W | Wire, me: Row, clip: string): Record<Limb, nu
 
 // ---------------------------------------------------------------- moments
 
-// The second the fastest of a clip's hands and feet moves fastest, off its `ends` on the body: each
+// The second the fastest of a clip's hands and feet moves fastest (the limb its entry's `strike` names, when
+// it names one: a sword's hand, though a kick in the same clip moves a foot faster), off its `ends` on the body: each
 // segment's far end (the wrist's or the ankle's next joint) frame to frame, leaving out the step into its
 // second frame and into its last, where a clip cut from a longer take jumps (the great sword's slide
 // throws a foot into its first frame) — a clip of under four frames reads them all.
@@ -646,7 +691,10 @@ function strikeOf(from: W | Wire, me: Row, c: Clip): { t: number; limb: Limb } {
   const clip = rigOf(from, kind).ends?.[body]?.[c.source]
   if (!clip) throw new Error(`motion3d: ${c.name}'s marker is at its strike, and ${kind}'s rig has no ends of ${c.source} for ${body}; bake it`)
   let most = 0, at = 0, limb: Limb = 'handR'
-  for (const seg of ['handL', 'handR', 'footL', 'footR'] as Limb[]) {
+  // A clip that names the limb it strikes with is read by that limb alone, on its source the other side's
+  // when it is a mirror.
+  const named = c.strike === null ? null : c.mirrored ? swapped(c.strike) : c.strike
+  for (const seg of (named ? [named] : ['handL', 'handR', 'footL', 'footR']) as Limb[]) {
     const rows = clip[seg] as number[][] | undefined
     if (!rows) throw new Error(`motion3d: ${kind}'s rig measures no segment ${seg} of ${c.source}`)
     const edge = rows.length >= 4 ? 1 : 0
@@ -718,6 +766,67 @@ export function timesOf(from: W | Wire, me: Row, name: string): Times {
   for (const win of got.windows) if (!(win.from <= win.to)) throw new Error(`motion3d: ${name}'s window ${win.name} opens at ${win.from} s, after it closes at ${win.to} s`)
   byRig.set(key, got)
   return got
+}
+
+// A clip's ramp on the row's body (Speed): each point's time in seconds, in order, and its speed, scaled so the
+// whole clip takes its `ms` when it gives one; made once per rig, body, clip, ramp and ms, so a clip given a
+// new ramp or a new ms while it runs (a workshop's) is timed by the new one.
+const ramped = new WeakMap<object, Map<string, { ramp: NonNullable<Clip['ramp']>; ms: number | null; got: { t: number; rate: number }[] }>>()
+function rampOf(from: W | Wire, me: Row, c: Clip): { t: number; rate: number }[] {
+  const kind = playKind(me)
+  const rig = rigOf(from, kind)
+  const key = `${numbersOf(from, kind).model}\u0000${c.name}`
+  let byRig = ramped.get(rig)
+  if (!byRig) ramped.set(rig, (byRig = new Map()))
+  const had = byRig.get(key)
+  if (had && had.ramp === c.ramp && had.ms === c.ms) return had.got
+  const shape = c.ramp!.map((p, i) => ({ t: secondsOf(from, me, c, `rate point ${i}`, p.at), rate: p.rate })).sort((a, b) => a.t - b.t)
+  const k = c.ms === null ? 1 : alongRamp(shape, 0, c.dur) / (c.ms / 1000)
+  const got = shape.map(p => ({ t: p.t, rate: p.rate * k }))
+  byRig.set(key, { ramp: c.ramp!, ms: c.ms, got })
+  return got
+}
+
+// The speed along a ramp's points at `t` (Speed).
+function onRamp(pts: { t: number; rate: number }[], t: number): number {
+  if (t <= pts[0].t) return pts[0].rate
+  for (let i = 1; i < pts.length; i++) {
+    const b = pts[i]
+    if (t > b.t) continue
+    const a = pts[i - 1]
+    return b.t > a.t ? a.rate + ((b.rate - a.rate) * (t - a.t)) / (b.t - a.t) : b.rate
+  }
+  return pts[pts.length - 1].rate
+}
+
+// The seconds a ramp's points take from `t0` to `t1` of the clip: its seconds over its speed along the way,
+// summed a hundred-and-twentieth of a second of clip at a time, each at the speed half way through it.
+function alongRamp(pts: { t: number; rate: number }[], t0: number, t1: number): number {
+  const STEP = 1 / 120
+  let s = 0
+  for (let t = t0; t < t1; t += STEP) {
+    const h = Math.min(STEP, t1 - t)
+    s += h / onRamp(pts, t + h / 2)
+  }
+  return s
+}
+
+// A clip's speed at `t` seconds into it on the row's body (Speed).
+export function rateAt(from: W | Wire, me: Row, c: Clip, t: number): number {
+  if (!c.ramp) return c.rate
+  return onRamp(rampOf(from, me, c), t)
+}
+
+// The seconds of the row's time a clip takes to play from `t0` to `t1` (Speed).
+export function realSeconds(from: W | Wire, me: Row, c: Clip, t0: number, t1: number): number {
+  if (!c.ramp) return c.rate > 0 ? (t1 - t0) / c.rate : Infinity
+  return alongRamp(rampOf(from, me, c), t0, t1)
+}
+
+// The seconds of clip a step of `dt` plays from `t` (Speed): at the speed half way through the step.
+export function paced(from: W | Wire, me: Row, c: Clip, t: number, dt: number): number {
+  if (!c.ramp) return dt * c.rate
+  return dt * rateAt(from, me, c, Math.min(c.dur, t + (dt * rateAt(from, me, c, t)) / 2))
 }
 
 // A time in seconds on the row's body, of a time the motion3d file gives against a clip (a cancel point).
@@ -1068,9 +1177,9 @@ function partsAt(from: W | Wire, me: Row, clip: string, t: number, mix: Mix[]): 
 
 // A clip's playhead `back` seconds of the row's time before `t`, as it plays at `rate` on its own: held
 // within a one-shot, round a loop's lap.
-function before(rig: Rig, clip: string, t: number, rate: number, back: number): number {
+function before(from: W | Wire, me: Row, rig: Rig, clip: string, t: number, rate: number, back: number): number {
   const c = clipOf(rig, clip)
-  const at = t - back * rate * c.rate
+  const at = t - back * rate * rateAt(from, me, c, t)
   if (!c.loop) return Math.max(0, Math.min(c.dur, at))
   return at - Math.floor(at / c.dur) * c.dur
 }
@@ -1094,7 +1203,7 @@ export function inertiaOf(from: W | Wire, me: Row): Map<string, { q: Quaternion;
   const out = new Map<string, { q: Quaternion; t: Vector3 }>()
   for (const e of entries) {
     const src = localPose(rig, sk, partsAt(from, me, e.from, e.t, e.mix), a)
-    const srcBefore = localPose(rig, sk, partsAt(from, me, e.from, before(rig, e.from, e.t, e.rate, H), e.mix), a)
+    const srcBefore = localPose(rig, sk, partsAt(from, me, e.from, before(from, me, rig, e.from, e.t, e.rate, H), e.mix), a)
     // The body moved and turned as it changed (`root`): its hips where they were drawn, in the frame of
     // where it stands now, so the place's jump decays with the pose.
     if (e.root) {
@@ -1105,7 +1214,7 @@ export function inertiaOf(from: W | Wire, me: Row): Map<string, { q: Quaternion;
       }
     }
     const dst = localPose(rig, sk, partsAt(from, me, e.to, e.t0, e.mix0), a)
-    const dstBefore = localPose(rig, sk, partsAt(from, me, e.to, before(rig, e.to, e.t0, e.rate0, H), e.mix0), a)
+    const dstBefore = localPose(rig, sk, partsAt(from, me, e.to, before(from, me, rig, e.to, e.t0, e.rate0, H), e.mix0), a)
     const t = e.s * fade
     for (const [name, s] of src) {
       const d = dst.get(name)!, sp = srcBefore.get(name)!, dp = dstBefore.get(name)!
@@ -1207,12 +1316,15 @@ function marksOf(times: Times): { name: string; t: number }[] {
 }
 
 // Moves a playhead from t0 by `by` seconds of clip, each marker it crosses on `crossed` with how far
-// through the step; a one-shot stops at its end.
+// through the step; a one-shot stops at its end. Steps summed in floating point land a hair either side
+// of where they add up to (24 steps of 1.333 s over 400 ms come to a few billionths under 1.333), so a
+// one-shot within a millionth of a second of its end has reached it, and takes no step more.
+const AT_END = 1e-6
 function advance(c: Clip, times: Times, t0: number, by: number, crossed: [number, Marker][]): { t: number; ended: boolean } {
   const reached = t0 + by
   const marks = marksOf(times)
   if (!c.loop) {
-    const t = Math.min(c.dur, reached)
+    const t = reached >= c.dur - AT_END ? c.dur : reached
     for (const m of marks) if (t0 < m.t && m.t <= t) crossed.push([(m.t - t0) / by, { name: m.name, clip: c.name }])
     return { t, ended: t >= c.dur }
   }
@@ -1253,7 +1365,7 @@ export function animate(me: Row, w: W, dt: number): { markers: Marker[]; travel:
   const c = clipOf(rig, d.clip)
   const t0 = d.clipT
   if (d.state === 'act') {
-    const moved = advance(c, timesOf(w, me, d.clip), t0, dt * c.rate * d.rate, crossed)
+    const moved = advance(c, timesOf(w, me, d.clip), t0, paced(w, me, c, t0, dt * d.rate), crossed)
     d.clipT = moved.t
     const how = carries(c, movesOf(w, kind))
     if (how.carries) Object.assign(travel, travelOf(c, t0, moved.t, d[reads.yaw] ?? 0, how.turns))

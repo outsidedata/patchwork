@@ -26,6 +26,12 @@
 //                      the ground (the row's `press`), the plane's own forward speed; in the air it
 //                      spins down over a second and a half. Wheel n (or the steer node holding it) is
 //                      drawn up its leg by how far it is pressed in.
+// A helicopter's model (a row whose type is in `world.flight3d.helicopters`, its look's `model`) has its own nodes,
+// and the wheels are its skids, which do not turn:
+//   disc               the main rotor's head, tilted off the mast by the row's `flapFore` about X (aft up) and
+//                      `flapSide` about Z (right down); it does not turn.
+//   rotor              under `disc`, about Y at the row's `rotor` rad/s, counterclockwise seen from above.
+//   tail_rotor         about X at the row's `rotor` times the tail rotor's `ratio`.
 // The page's clock counts a frame as a tenth of a second at most. Every mesh casts and takes shadows,
 // its material dressed by render3d. A plane goes with its row, and when `world.flight3d` changes, as a
 // dev page's panel does in place while a value of it is dragged, every plane is made again: a copy of it is taken
@@ -34,10 +40,16 @@
 import type { Row } from '#engine/engine.ts'
 import type { Plugins } from '#engine/browser.ts'
 import { modelOf, unrotate, type Flight, type Look, type Plane } from './flight3d.sim.ts'
+import { isHelicopter, type Heli } from './flight3d.heli.ts'
 
 type Turned = { node: any; rest: any; axis: number[]; angle: (p: Plane, look: Look) => number }
 type Wheel = { node: any; rest: any; radius: number; rolled: number; rate: number; holder: any; seat: any }
-type Drawn = { root: any; type: string; turned: Turned[]; prop?: { node: any; rest: any; angle: number }; steers: { node: any; rest: any; steer: number }[]; wheels: (Wheel | undefined)[] }
+type Spun = { node: any; rest: any; angle: number }
+type Rotors = { disc?: { node: any; rest: any }; rotor?: Spun; tail?: Spun; ratio: number }
+type Drawn = {
+  root: any; type: string; turned: Turned[]; prop?: Spun; steers: { node: any; rest: any; steer: number }[]; wheels: (Wheel | undefined)[]
+  rotors?: Rotors
+}
 
 // The surfaces, by the start of their nodes' names.
 const SURFACES: { name: string; axis: number[]; angle: (p: Plane, look: Look) => number }[] = [
@@ -71,6 +83,16 @@ function same(a: unknown, b: unknown): boolean {
   return true
 }
 
+// Every mesh of a model casting and taking shadows, its materials dressed by render3d.
+function dress(render3d: any, root: any) {
+  root.traverse((o: any) => {
+    if (!o.isMesh) return
+    o.castShadow = true
+    o.receiveShadow = true
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) render3d.dress(m)
+  })
+}
+
 export function flight3d() {
   const planes = new Map<number, Drawn>()
   const asked = new Set<string>()
@@ -80,14 +102,19 @@ export function flight3d() {
 
   function make(plugins: Plugins, f: Flight, type: string): Drawn {
     const { render3d, loader } = plugins
+    if (isHelicopter(f, type)) {
+      const h = f.helicopters![type]
+      const root = loader.model(h.look.model).scene
+      dress(render3d, root)
+      const rest = (o: any) => (o ? { node: o, rest: o.quaternion.clone() } : undefined)
+      const spun = (o: any) => (o ? { node: o, rest: o.quaternion.clone(), angle: 0 } : undefined)
+      const rotors: Rotors = { disc: rest(root.getObjectByName('disc')), rotor: spun(root.getObjectByName('rotor')), tail: spun(root.getObjectByName('tail_rotor')), ratio: h.tail.ratio }
+      render3d.scene.add(root)
+      return { root, type, turned: [], steers: [], wheels: [], rotors }
+    }
     const plane = modelOf(f, type)
     const root = loader.model(plane.look.model).scene
-    root.traverse((o: any) => {
-      if (!o.isMesh) return
-      o.castShadow = true
-      o.receiveShadow = true
-      for (const m of Array.isArray(o.material) ? o.material : [o.material]) render3d.dress(m)
-    })
+    dress(render3d, root)
     const turned: Turned[] = []
     const steers: Drawn['steers'] = []
     const wheels: Drawn['wheels'] = plane.gear.wheels.map(() => undefined)
@@ -129,9 +156,10 @@ export function flight3d() {
       for (const row of plugins.wire.rows as Row[]) {
         if (!kinds.includes(row.kind) || !row.data.pos) continue
         const p = row.data as Plane
-        const look = modelOf(f, p.type).look
-        if (!plugins.loader.ready(look.model)) {
-          if (!asked.has(look.model)) { asked.add(look.model); plugins.loader.load(look.model).catch(() => {}) }
+        const heli = isHelicopter(f, p.type)
+        const model = heli ? f.helicopters![p.type].look.model : modelOf(f, p.type).look.model
+        if (!plugins.loader.ready(model)) {
+          if (!asked.has(model)) { asked.add(model); plugins.loader.load(model).catch(() => {}) }
           continue
         }
         seen.add(row.id)
@@ -143,6 +171,17 @@ export function flight3d() {
         d.root.position.fromArray(p.pos)
         d.root.quaternion.fromArray(p.rot)
         const turn = (node: any, rest: any, a: number[], angle: number) => node.quaternion.copy(rest).multiply(q.setFromAxisAngle(axis.fromArray(a), angle))
+        if (d.rotors) {
+          const r = d.rotors, h = p as unknown as Heli
+          if (r.disc) {
+            turn(r.disc.node, r.disc.rest, [1, 0, 0], h.flapFore)
+            r.disc.node.quaternion.multiply(q.setFromAxisAngle(axis.set(0, 0, 1), -h.flapSide))
+          }
+          if (r.rotor) { r.rotor.angle += h.rotor * dt; turn(r.rotor.node, r.rotor.rest, [0, 1, 0], r.rotor.angle) }
+          if (r.tail) { r.tail.angle += h.rotor * r.ratio * dt; turn(r.tail.node, r.tail.rest, [1, 0, 0], r.tail.angle) }
+          continue
+        }
+        const look = modelOf(f, p.type).look
         for (const t of d.turned) turn(t.node, t.rest, t.axis, t.angle(p, look))
         if (d.prop) {
           d.prop.angle -= look.spin * p.throttle * dt

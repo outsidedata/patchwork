@@ -74,8 +74,10 @@ leans a body on the triangles into its turns by atan(speed · turn rate / g), in
 
 **Warp.** Motion warping: a one-shot whose motion gives `warp` is bent from where the body is onto where it
 must be, eased in and out over the clip from its start to its `until` (seconds, `"NN%"` or a moment,
-`"strike"`, `"plant"`), the rest of the clip its own. On the triangles, `{ until, reach, turn, accel }`,
-begun while its row has a `target` (a place in the world, its rule's): its blow at `until` lands there,
+`"strike"`, `"plant"`), the rest of the clip its own. On the triangles, `{ until, reach, turn, accel, short }`,
+begun while its row has a `target` (a place in the world, its rule's): its blow at `until` lands `short`
+metres before it on the line from the body (the length of a blade past the hand and the width of the body
+struck, so the striker stops at the front of what it strikes, and is carried back when it stands nearer),
 the body turning toward it at most `turn` degrees and going as much further as the blow falls short or
 past, at most `reach` metres. Walls stop it as they stop any travel. On a space's point, `{ until }`: the
 clip begins where the body stands and facing as it faces, carried on the way it ran, and by `until` it
@@ -136,6 +138,32 @@ activity the same shape offers (a weapon put away, then the next drawn).
 the ground), `"landing"` or `"plant"` (where its first hand comes down on something), maybe moved by seconds, `"strike-0.08"`. Each step `drive` writes `markers`, every one its clips crossed (a window's
 opening by its name, its closing by its name and `.end`), and `windows`, the names of those open now, on
 the body's row: a blow lands while `strike` is open, a footstep sounds on `step`.
+
+**Time and speed.** A clip of the rig gives `ms`, how long it plays in milliseconds whatever its length
+(`"ms": 300`: a 1.2 s punch plays through in 300 ms), and `rate`, its speed: one number, or a ramp,
+`[[at, speed], …]`, each point a time in the clip as a marker's is. With `ms` the ramp is the shape, every
+speed of it scaled so the whole clip takes `ms`, so it still winds up, snaps through its strike and
+recovers in the same proportions; with no ramp it plays at the one speed that takes `ms`, and a number
+`rate` beside `ms` throws. Every marker, window, moment and warp stays a time of the clip, reached sooner
+or later. The fight3d workshop (`yarn workshop fight3d <game>`) sets them while the game plays.
+
+**Hitstop.** A blow that lands freezes the bodies it joins: a rule sets the row's `stop`, seconds, and
+while it lasts each `drive` runs the whole step, clips, travel and layers, at the kind's `pace` of its
+time (`world.motion3d.kinds.<kind>.pace`, 0 to 1), counting `stop` down by the step's whole time. The
+page draws the row, so every seat sees the same freeze; a row frozen whose kind gives no `pace` throws.
+An anim body's rule freezes it the same way, its clips at a share of the step, so both sides of a blow
+melee3d finds freeze together.
+
+**Blades.** melee3d meets a motion3d body's blade and limbs through `motion3d.melee3d.ts`, the word
+`motion3d` (`world.melee3d.mods: { behaviors: ['motion3d'] }`): the blade is the prop the body carries
+this step, set by its carry's anchor as the page sets it, its ends the prop's `guard` and `tip` empties
+(the word's `blades`, `{ <prop>: { glb } }`, each prop's file as a loader `binary` entry). With nothing
+in its hands, the blade is the body's own striker: the word's `strikers`, `{ <striker>: { limb, from, to
+} }`, each a limb a clip's strike is read by (`handL`, `handR`, `footL`, `footR`) and the two bones it
+runs between, and the one swept is the striker of the clip it swings with, so a jab lands with the lead
+fist and a roundhouse with the shin. The limbs are melee3d's, between bones of the posed skeleton; and
+its swing is the clip with a `blow` window, landing inside it. A motion3d hero's blade or fist meets an
+anim body's limbs, and another motion3d body's.
 
 **Arriving in a shape.** Each step, before it works out the shapes holding the body, motion3d moves
 the body's `lookAround` (last step's answer, the shapes holding it as `holding` hands them) to
@@ -214,7 +242,7 @@ environment, else `~/troupe-collection`; the offsets bake and the clip analyzer 
 5. The row carries `activity`, `motion`, `space`, `upperActivity`, `upperMotion`, `upperSpace`, `root`,
    `along`, `eased`, `offered`, `lookAround`, `previousLookAround`, `queued`, `markers`, `windows`,
    `adds`, `mix`, `fromMix`, `inert`, `gaitW`, `lean`, `warp`, `met`, `leapt`, `tilt`, `stopped`, `facing`;
-   motion3d fills them. The rule sets `want`,
+   motion3d fills them. The rule sets `stop` when a blow freezes it (Hitstop), `want`,
    the stick's way across the ground [x, z], `face`, the way to face or null, `aim` when the body
    aims, `target` when its attacks bend onto something, and `jumpHeld` when its jump may be cut short.
 
@@ -229,6 +257,8 @@ environment, else `~/troupe-collection`; the offsets bake and the clip analyzer 
   `capsule`, so a cape drapes on a body motion3d draws and hair lies on it.
 - **fabric3d**, **hair3d**: `motion3d.fabric3d.ts` (`sources`) and `motion3d.hair3d.ts` (`skins`) hand
   every body motion3d draws, to hold a fabric to and to grow hair on.
+- **melee3d**: `motion3d.melee3d.ts` delivers the word `motion3d`, a body motion3d poses: its carried
+  blade or, with none, the fist or shin it strikes with, its limbs and its swing.
 - **loader**: the rig, the motion3d files, the model and its glb.
 - **render3d**: motion3d draws into its scene.
 - **ik3d**: motion3d imports its solve; a scene lists no ik3d.
@@ -241,4 +271,5 @@ run, jump, fall, target, point, line, spline, plane, triangles, root, spot, side
 easing, crossfade, IK, tilt, aim, carry, prop, clip analyzer, arrive, trigger, jump pad, launch,
 input buffer, cancel, combo, chain, marker, window, strike, takeoff, landing, damage window, additive,
 layer, flinch, lean, warp, motion warping, target, traversal, vault, mantle, solid, face, jump cut,
+hitstop, freeze, pace, melee, blade, guard, tip, sword,
 `lookAround`, `previousLookAround`, `drive`, `press`, `queue`, `world.motion3d`

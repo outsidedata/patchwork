@@ -385,3 +385,62 @@ test('a row standing still is posed again when its rig file or its motion3d file
   samePose(unturned, body(PLAYING, turned, { moves: 0.05, turns: 120 }).posed(), 'new turns')
   expect(b.posed(), 'asked again').toBe(unturned)
 })
+
+// ---------------------------------------------------------------- speed
+
+// A body whose rig gives its clips in `clips` and whose bake measured each in `measured`, a file of its own
+// laid over the rig as a game's `<name>.rig.baked.json` is; `steps(clip)` plays the clip from 0 and counts the
+// steps of 1/60 s until it is done.
+function timed(clips: Record<string, unknown>, at: string) {
+  written(`${at}/rig.json`, JSON.stringify({ clips, roles: {} }))
+  written(`${at}/measured.json`, JSON.stringify({ table: { jab: measure(1.2), swing: measure(1.2), lead: measure(1.333) } }))
+  written(`${at}/motion.json`, JSON.stringify({ moves: 0.05, turns: 30 }))
+  const asset = (url: string) => ({ type: 'json', url, preload: true })
+  const scene: Scene = {
+    world: {
+      motion3d: { kinds: { body: { rig: 'rig', measured: 'measured', motion: 'motion', model: 'model', fade: 0.2, blend: 'cross', reads: READS } } },
+      loader: { assets: { rig: asset(`${at}/rig.json`), measured: asset(`${at}/measured.json`), motion: asset(`${at}/motion.json`) } },
+    },
+    prefabs: { loader: {}, body: { pos: [0, 0, 0], yaw: 0 }, probe: {} },
+    actors: [{ is: 'loader' }, { is: 'body' }, { is: 'probe' }],
+  }
+  let w!: W
+  const t = boot(scene, { loader, body: {}, probe: { before(_me, _dt, got) { w = got } } })
+  t.step(0)
+  const row = t.rows.find(r => r.kind === 'body') as Row
+  return {
+    steps(clip: string) {
+      play(row, clip)
+      let n = 0
+      while (row.data.state === 'act' && n < 1000) { animate(row, w, 1 / 60); n++ }
+      return n
+    },
+  }
+}
+
+test('a clip given ms plays through in that many milliseconds whatever its length, its ramp kept as its shape', () => {
+  // Both clips last 1.2 s as made. The jab is given 300 ms: 18 steps of 1/60 s.
+  const plain = timed({ jab: {}, swing: {} }, 'test/motion3d-play/speed-plain')
+  expect(plain.steps('jab')).toBe(72)
+  const b = timed({ jab: { ms: 300 }, swing: { rate: [[0, 2], ['50%', 0.5], ['100%', 2]], ms: 400 } }, 'test/motion3d-play/speed-ms')
+  expect(b.steps('jab')).toBe(18)
+  // The swing's ramp winds up fast, slows through its middle and recovers, in 400 ms: 24 steps, give or
+  // take the one a step's speed is read half way through it.
+  expect(Math.abs(b.steps('swing') - 24)).toBeLessThanOrEqual(1)
+  // A clip the bake measured at 1.333 s, in 400 ms: its 24 steps sum a hair under 1.333 in floating point, and
+  // that is its end, not a 25th step.
+  expect(timed({ lead: { ms: 400 } }, 'test/motion3d-play/speed-lead').steps('lead')).toBe(24)
+})
+
+test('a clip\'s ms rewritten while the game runs plays it in the new time', () => {
+  const at = 'test/motion3d-play/speed-rewritten'
+  const b = timed({ jab: { ms: 300 } }, at)
+  expect(b.steps('jab')).toBe(18)
+  written(`${at}/rig.json`, JSON.stringify({ clips: { jab: { ms: 500 } }, roles: {} }))
+  expect(b.steps('jab')).toBe(30)
+})
+
+test('a clip that gives both ms and a number rate, or an ms that is no number above 0, throws naming it', () => {
+  expect(() => timed({ jab: { ms: 300, rate: 2 } }, 'test/motion3d-play/speed-both').steps('jab')).toThrow('motion3d: jab gives both ms (300) and a rate of 2')
+  expect(() => timed({ jab: { ms: 0 } }, 'test/motion3d-play/speed-zero').steps('jab')).toThrow('motion3d: jab\'s ms is 0, which is no number of milliseconds above 0')
+})

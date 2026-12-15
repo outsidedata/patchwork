@@ -38,6 +38,9 @@
 //   place: written in place at that value's own layout when it is there, else added last in the
 //   deepest object the path reaches, the keys still missing made around it. It throws for a path that
 //   runs through a value that is not an object, or past the end of an array.
+// `unset(text, path)` takes the key at the end of `path` out of its object, with the comma before it (or
+//   after it, the first of several), the rest of the file byte for byte; the text as it was when the path
+//   reaches no key. As the fight3d workshop takes a clip's `ms` or its ramp out.
 // `rows(text, path, items)` sets the list at `path` to `items`, each item on a line of its own and laid on
 //   that one line, as a hand lays a list of holds or capsules, the list made where the path has none: as
 //   the item3d workshop writes a body's `holds` and `capsules` and a fabric's `pins`.
@@ -283,6 +286,25 @@ export function set(text: string, path: (string | number)[], value: unknown): st
     node = next
   }
   return replace(text, node, value, '  ')
+}
+
+export function unset(text: string, path: (string | number)[]): string {
+  let parent: Spanned | undefined
+  let node: Spanned | undefined = spans(text)
+  for (const key of path) {
+    parent = node
+    if (node?.kind !== 'object') return text
+    node = at(node, String(key))
+    if (!node) return text
+  }
+  if (parent?.kind !== 'object' || !node) return text
+  const entries = parent.entries
+  const i = entries.findIndex(([, v]) => v === node)
+  // the key's opening quote: the one before the quote that closes it, before its colon
+  const keyFrom = (v: Spanned) => text.lastIndexOf('"', text.lastIndexOf('"', text.lastIndexOf(':', v.from)) - 1)
+  if (entries.length === 1) return text.slice(0, parent.from) + '{}' + text.slice(parent.to)
+  if (i > 0) return text.slice(0, entries[i - 1][1].to) + text.slice(node.to)
+  return text.slice(0, keyFrom(node)) + text.slice(keyFrom(entries[1][1]))
 }
 
 export function rows(text: string, path: (string | number)[], items: unknown[]): string {

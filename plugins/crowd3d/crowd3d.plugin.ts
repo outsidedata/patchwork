@@ -108,7 +108,10 @@
 // matrices, and render3d's between-steps does not move it. The shadow casts through a depth material
 // dressed with the same surface. It is never culled whole, since its people stand anywhere, and it is
 // marked moving (`userData.moving`), so lights3d draws its shadow each frame into its moving atlas, in
-// every face of every shadowed light, since it stands wherever its people do.
+// every face of every shadowed light its people are in reach of: each `afterTick` its `userData.bounds`
+// is the sphere round where each of its people stands at the clock (`standing`), grown by the reach of
+// the body (its geometry's farthest point, times `unit`), or of the item on the person, empty while it
+// draws nobody.
 //
 // Items. A place is a name for one bone of the Mixamo skeleton (PLACES): `hips`, `chest` and `back`
 // (Spine2), `neck`, `head`, `leftArm`, `leftForearm`, `leftHand`, `leftThigh`, `leftShin`,
@@ -412,7 +415,8 @@ void main() {
 // Where each clip's frames start in the bake.
 type Clip = { row: number; frames: number; dur: number }
 // One mesh group of a body.
-type Group = { mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Material> }
+// a mesh group: its mesh, and the metres its farthest point stands from where its person stands
+type Group = { mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Material>; reach: number }
 type Body = { index: number; groups: Group[]; start: { value: number }; count: number; scale: number; unit: number }
 // A body as `worn` hands it out.
 export type Worn = { name: string; first: number; count: number; unit: number; bones: string[]; inverses: THREE.Matrix4[]; pose: THREE.Texture; groups: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Material>[] }
@@ -829,7 +833,7 @@ export function crowd3d() {
 
     // A mesh group: one mesh of `geometry`, its material a clone of `material`, it and its shadow's
     // dressed with `surface`, drawn as many times as its geometry's instance count.
-    const group = (name: string, geometry: THREE.InstancedBufferGeometry, material: THREE.Material, surface: () => unknown, worn?: THREE.Material): Group => {
+    const group = (name: string, geometry: THREE.InstancedBufferGeometry, material: THREE.Material, surface: () => unknown, reach: number, worn?: THREE.Material): Group => {
       const mesh = new T.Mesh(geometry, worn ?? render3d.dress(material.clone(), { surface: surface() }))
       mesh.name = name
       mesh.customDepthMaterial = render3d.dress(new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking }), { surface: surface() })
@@ -840,8 +844,14 @@ export function crowd3d() {
       // its people walk and are posed on the GPU: lights3d draws its shadow into the moving atlas,
       // every frame
       mesh.userData.moving = true
+      mesh.userData.bounds = new T.Sphere().makeEmpty()
       scene!.add(mesh)
-      return { mesh }
+      return { mesh, reach }
+    }
+    // the metres the farthest point of `geometry` stands from its own zero, one of its units `unit` metres
+    const far = (geometry: THREE.BufferGeometry, unit: number) => {
+      geometry.computeBoundingSphere()
+      return (geometry.boundingSphere!.center.length() + geometry.boundingSphere!.radius) * unit
     }
     const keyOf = (m: THREE.Mesh) => `${(m.material as THREE.Material).uuid}|${Object.keys(m.geometry.attributes).sort().join(',')}`
     const sorted = <M extends THREE.Mesh>(meshes: M[]) => {
@@ -854,7 +864,8 @@ export function crowd3d() {
     rigs.forEach((r, bi) => {
       const body: Body = { index: bi, groups: [], start: { value: 0 }, count: 0, scale: rests[bi].scale, unit: rests[bi].unit }
       for (const meshes of sorted(r.skinned)) {
-        body.groups.push(group(`crowd3d ${r.name} ${meshes[0].name}`, merged(T, meshes), meshes[0].material as THREE.Material, () => skinning(pose, body.start)))
+        const geometry = merged(T, meshes)
+        body.groups.push(group(`crowd3d ${r.name} ${meshes[0].name}`, geometry, meshes[0].material as THREE.Material, () => skinning(pose, body.start), far(geometry, body.unit)))
       }
       bodies.set(r.name, body)
     })
@@ -865,13 +876,20 @@ export function crowd3d() {
       const room = size * Object.keys(item).filter(k => !WHAT.has(k)).length
       const held = { value: data(T, new Float32Array(Math.ceil((room * HELD) / WIDE) * WIDE * 4), WIDE, Math.ceil((room * HELD) / WIDE)) }
       const ware: Ware = { groups: [], held, count: 0, room }
+      // an item stands within its holder's reach, each place's `at` from the bone, its own farthest point times its scale
+      const holder = Math.max(...[...bodies.values()].flatMap(b => b.groups.map(g => g.reach)))
+      const sits = Object.entries(item).filter(([k]) => !WHAT.has(k)).map(([, sit]) => sit as Sit)
+      const holds = (geometry: THREE.BufferGeometry) => holder + Math.max(...sits.map(sit => {
+        const scale = sit.scale ?? 1
+        return Math.hypot(...(sit.at ?? [0, 0, 0])) + far(geometry, typeof scale === 'number' ? scale : Math.max(...scale))
+      }))
       if ('item' in item) {
         // the mod's: each geometry as it is handed, instanced, in a material of its own posed by the hold
         for (const part of handing!.parts(item.item as string)) {
           const geometry = new T.InstancedBufferGeometry().copy(part.geometry as THREE.InstancedBufferGeometry)
           geometry.instanceCount = 0
           const worn = handing!.material(part.call, holding(pose, held))
-          ware.groups.push(group(`crowd3d item ${name} ${part.call}`, geometry, worn, () => holding(pose, held), worn))
+          ware.groups.push(group(`crowd3d item ${name} ${part.call}`, geometry, worn, () => holding(pose, held), holds(geometry), worn))
         }
       } else {
         const root = stocked.get(name)!.scene
@@ -880,7 +898,8 @@ export function crowd3d() {
         root.traverse(o => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh) })
         if (!meshes.length) throw new Error(`crowd3d item ${name}: its model has no mesh`)
         for (const set of sorted(meshes)) {
-          ware.groups.push(group(`crowd3d item ${name} ${set[0].name}`, solid(T, root, set), set[0].material as THREE.Material, () => holding(pose, held)))
+          const geometry = solid(T, root, set)
+          ware.groups.push(group(`crowd3d item ${name} ${set[0].name}`, geometry, set[0].material as THREE.Material, () => holding(pose, held), holds(geometry)))
         }
       }
       wares.set(name, ware)
@@ -971,6 +990,30 @@ export function crowd3d() {
     afterTick(plugins: Plugins) {
       if (!bodies.size || !wire) return
       time.value = clock(wire)
+      // Each group's bounds: where every person it draws stands at the clock, grown by its reach.
+      {
+        const T3 = three!, now = time.value, at = new T3.Vector3()
+        const stand = new Map<string, THREE.Box3>()
+        const box = (key: string) => stand.get(key) ?? (stand.set(key, new T3.Box3()), stand.get(key)!)
+        for (const r of wire.rows as Row[]) {
+          const s = slots.get(r.id)
+          if (!s) continue
+          at.fromArray(standing(r, now).at)
+          box(`body ${s.body}`).expandByPoint(at)
+          for (const [, item] of s.held) box(`item ${item}`).expandByPoint(at)
+        }
+        const write = (key: string, groups: Group[]) => {
+          const b = stand.get(key)
+          for (const g of groups) {
+            const sphere = g.mesh.userData.bounds as THREE.Sphere
+            if (!b) { sphere.makeEmpty(); continue }
+            b.getBoundingSphere(sphere)
+            sphere.radius += g.reach
+          }
+        }
+        for (const [name, b] of bodies) write(`body ${name}`, b.groups)
+        for (const [name, w] of wares) write(`item ${name}`, w.groups)
+      }
       // The copies the `items` mod asks the place of, each where the pass poses it this frame: its person's place,
       // its bone's matrix of its clip at the clock, mixed from the clip it fades from, and its offset.
       if (handing?.carried) {

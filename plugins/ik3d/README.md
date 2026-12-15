@@ -19,9 +19,10 @@ extra limbs come through mods, `world.ik3d.mods`:
 
 - `body(plugins, row)` (required): the body the page draws for the row, `{ kind, root, props, limp }`
   (anim's, `anim.ik3d.ts`).
-- `limbs(plugins, row)` (optional): limbs another plugin hands for the row this frame,
-  `[{ bones, pole, target }]`, `target` a three.js object (interact's, `interact.ik3d.ts`). A row
-  whose kind `world.ik3d.kinds` does not list is solved for these alone.
+- `limbs(plugins, row)` (optional): limbs other plugins hand for the row this frame,
+  `[{ bones, pole, target }]`, `target` a three.js object (interact's, `interact.ik3d.ts`; guns3d's,
+  `guns3d.ik3d.ts`). The entry names one plugin or a list, `["interact", "guns3d"]`, each asked in
+  turn. A row whose kind `world.ik3d.kinds` does not list is solved for these alone.
 
 Each frame, in its `tick` (so an actor's tick reads the reached pose, the muzzle where the hands
 hold it) and again in its `afterTick` (after the body's plugin hangs its props again):
@@ -76,6 +77,9 @@ can run the same solve on its own.
 - **interact**: the mod `interact.ik3d.ts` (`world.ik3d.mods: { limbs: 'interact' }`) hands the hands
   and feet of a body in an interaction, reaching its machine's points (a car's grips through
   box3dvehicle's points).
+- **guns3d**: the mod `guns3d.ik3d.ts` (`world.ik3d.mods: { limbs: 'guns3d' }`) hands a holder's two
+  arms, reaching where guns3d's moves put the hands this frame: on the gun's points or the body's.
+  A gun's holder needs no `world.ik3d.kinds` entry; guns3d sets the gun at the shoulder itself.
 - **motion3d**: bends the limbs of the bodies it draws itself, with `anchor` and `reach` from
   `ik3d.solve.ts`; it needs no `world.ik3d` and no mod.
 - **render3d**: draws the bent limbs; ik3d is listed before it.

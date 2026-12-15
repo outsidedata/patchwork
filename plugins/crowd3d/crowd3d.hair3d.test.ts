@@ -36,6 +36,8 @@ test('each crowd3d body is one wearer of its name, and the word posed is the ski
   g.setAttribute('crowdWeights', new THREE.Float32BufferAttribute([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], 4))
   const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial())
   mesh.name = 'crowd3d horse horse_1'
+  // where crowd3d's people of the group stand, which it writes each afterTick
+  mesh.userData.bounds = new THREE.Sphere(new THREE.Vector3(3, 1, -2), 4)
   const pose = new THREE.Texture()
   const body: Worn = { name: 'horse', first: 2, count: 3, unit: 0.01, bones: ['root', 'tip'], inverses: [new THREE.Matrix4(), new THREE.Matrix4().makeTranslation(-50, 0, 0)], pose, groups: [mesh] }
   const plugins = { render3d: { THREE }, crowd3d: { worn: () => [body] } } as unknown as Plugins
@@ -48,9 +50,12 @@ test('each crowd3d body is one wearer of its name, and the word posed is the ski
   expect(skin.frames()[1]).toMatchObject({ name: 'tip' })
   expect(skin.frames()[1].bind[12]).toBeCloseTo(0.5, 6)
   expect(skin.pose()).toMatchObject({ bones: pose, first: 2, copies: 3 })
+  expect(skin.pose().bounds).toEqual(new THREE.Sphere(new THREE.Vector3(3, 1, -2), 4))
 
   // The body's people moved on in the pose: the same skin, where they are now.
   const later = { ...body, first: 0, count: 5 }
   expect(behaviors().posed(plugins, { body: later, mesh })).toBe(skin)
   expect(skin.pose()).toMatchObject({ first: 0, copies: 5 })
+  mesh.userData.bounds.set(new THREE.Vector3(8, 1, 0), 6)
+  expect(skin.pose().bounds).toEqual(new THREE.Sphere(new THREE.Vector3(8, 1, 0), 6))
 })

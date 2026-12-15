@@ -29,7 +29,7 @@ throws. If the scene names no render3d, it throws.
 
 | field      | what it is |
 | ---------- | ---------- |
-| `bodies`   | `{ <body>: <model> }`. Each body is a loader `model` entry: a glb of a Mixamo character with its clips baked on. anim's export (`plugins/anim/anim.export.py`) names each animation after the rig's clip. |
+| `bodies`   | `{ <body>: <model> }`. Each body is a loader `model` entry: a glb of a Mixamo character with its clips baked on. anim's export (`plugins/anim/anim.export.py`, run by `bakeRig` of `plugins/anim/anim.bake.ts` with `merge: false`, since crowd3d reads no table) names each animation after the rig's clip. |
 | `clips`    | `[<clip>]`, the clips to bake. Each is an animation of that name in the first body's glb. |
 | `rate`     | Frames per second that each clip is baked at. |
 | `hold`     | `[<clip>]`, the clips played once and held on their last frame, never looped. A death clip held this way leaves its person lying. Before its start, a held clip holds its first frame. Left out, every clip loops. |

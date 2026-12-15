@@ -4,7 +4,7 @@
 // without a copy.
 //
 // What the page sends, in order:
-//   { type: 'land', field, unsaved }                 the land from now on: `land(field)` keeping the
+//   { type: 'land', field, unsaved, heights }        the land from now on: `land(field)` keeping the
 //                                                    unsaved stroke `unsaved[k]` on layer k
 //   { type: 'ring', id, rings, k, C, hole, seabed }  ring k of `world.terrain3d.rings`, middle C and
 //                                                    the finer ring's middle `hole`, on the land as the
@@ -20,7 +20,7 @@
 // A ring or a task asked for waits in a queue and is run on a turn of its own, one a turn, so a `drop`
 // that arrives while it waits is read before it is built, and a dropped ring is never built. Each is
 // run on the land of the last `land` before it, since the page sends them in that order.
-import { land as landFrom, type Field, type Land, type Rule, type Stroke } from './terrain3d.sim.ts'
+import { land as landFrom, type Field, type Heights, type Land, type Rule, type Stroke } from './terrain3d.sim.ts'
 import { arrays, build, finish, layoutOf, slotsOf, type Layout, type Slots } from './terrain3d.rings.ts'
 
 type On = { land: Land; slots: Slots }
@@ -90,7 +90,7 @@ globalThis.addEventListener('message', (e: Event) => {
   const data = (e as MessageEvent).data
   if (data.type === 'land') {
     const field = data.field as Field, unsaved = data.unsaved as (Stroke | undefined)[]
-    held = { land: landFrom(field, { unsaved: k => unsaved[k] }), slots: slotsOf(field) }
+    held = { land: landFrom(field, { unsaved: k => unsaved[k] }, data.heights as Heights), slots: slotsOf(field) }
   } else if (data.type === 'ring') {
     queue.push({ type: 'ring', id: data.id, rings: data.rings, k: data.k, C: data.C, hole: data.hole, seabed: data.seabed, on: held! })
     wake()

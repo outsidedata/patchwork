@@ -308,7 +308,7 @@ Building it is `building-a-plugin`.
 ## The seed and the die
 
 `w.die()` is a number from 0 up to 1 from the truth's own generator, seeded with the scene's
-`world.seed`; a scene whose `world` has no `seed` throws `scene has no seed` on the first roll. A
+`world.seed`, 0 when the scene's `world` has none. A
 child scene's `world` is the manager's with its own over it, so a `seed` in the manager's `world`
 seeds every scene, each with a generator and a counter of its own. Only `w.die()` moves it, so a
 step booted again and replayed with the same inputs rolls the same numbers, which is how the

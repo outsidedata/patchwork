@@ -294,6 +294,16 @@ still loading is waited for. Every Mixamo skeleton copy gets the solved turns.
   and saved (`tools/workshop/README.md`, The grass workshop). Its ground and treader are the workshop's
   own plugin `tools/workshop/plugins/grounds/`; its routes are `GET|POST /api/grass3d/<game>`
   (`using-grass3d`).
+- `/guns3d`, the guns3d workshop (`yarn workshop guns3d <game>`): how each gun of a game's guns sheet is held, set
+  by looking: the holder holding the gun in its right hand by its grip, in the gun's stance, standing, walking and
+  running, from four sides, with each hand's and the stock's distance; buttons move and turn the grip, the support
+  and the carry's `gun`, each press saved in place and checked by guns3d's own checks (`tools/workshop/README.md`,
+  The guns3d workshop; the headers of `plugins/guns3d/guns3d.sheet.ts` and `guns3d.moves.ts`).
+- `/fight3d`, the fight3d workshop (`yarn workshop fight3d <game>`): a game's own scene run in the page, the
+  fighter's strikes pressed into it against what it fights, each strike's time, ramp, blow, clip, warp and fight3d
+  numbers (`world.fight3d.kinds.<striker>.strikes.<clip>`), and each struck kind's `stop`, `pace`, `drag`, `large`
+  and `home`, tuned live and saved in place (`tools/workshop/README.md`, The fight3d workshop; its routes are
+  `GET|POST /api/fight3d/<game>`).
 - `/puppet3d`, the puppet3d workshop (`yarn workshop puppet3d <game>`): a kind of the game moved over
   flat ground by puppet3d's own code, its motions picked, weighed and laid on from the library's cue
   sheets, a part turned by hand, and all of it saved (`tools/workshop/README.md`, The puppet3d

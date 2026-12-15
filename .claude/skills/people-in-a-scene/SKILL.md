@@ -274,5 +274,5 @@ One model serves both: the player's body a walker, and people on the same model 
   `world.grass3d.mods.behaviors`.
 - **hair3d throws naming a wearer `crowd3d <body>` and the word `posed`**: `world.hair3d.mods` names
   crowd3d under `skins` and not under `behaviors`, which delivers that word.
-- **npc3d throws about routes**: `world.nav3d.graphs` and its `graphs` mods name no graph between them,
-  or more than one.
+- **npc3d throws about routes**: `world.nav3d.graphs` and its `graphs` mods name no graph between them, or
+  more than one and the NPC's definition names none in `graph`, or its `graph` is one they do not name.

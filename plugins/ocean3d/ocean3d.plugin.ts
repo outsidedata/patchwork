@@ -21,6 +21,14 @@
 //           made in the land's, so its plugin is listed before this one too (`ahead`). With no land
 //           mod, or until it hands a ground, the sea is open ocean everywhere.
 //   wind    the server half's (its header), asked here with a `w` over the rows this page draws.
+//   things  a list of plugins, each `things(plugins)`: the things standing in the water, each
+//           `{ <word>: <numbers> }` where the page's rows have it, shapes3d's (`shapes3d.ocean3d.ts`). They
+//           are asked once, on the frame the sea is built, and never again: a thing that moves afterwards
+//           is not followed. With none named the sea meets nothing and its shader has nothing of this in
+//           it.
+//   behaviors  a list of plugins, each `behaviors()`, `{ <word>: Behavior }`, a later one's word in the
+//           place of an earlier one's: what the sea does for a thing of that word (Things in the water,
+//           below). The sea has no word of its own, and a thing of a word nothing delivered throws.
 //
 // The browser half's numbers in `world.ocean3d`, beside the sea's (`ocean3d.sim.ts`):
 //   light           the fixed light, read when no light mod is named, every frame:
@@ -37,7 +45,13 @@
 //   rings segs far  the disc: rings out to `far` metres, each of segs vertices
 //   depthHalf depthMax depthRes depthRows  the seabed tile: ±depthHalf metres, depthRes texels across,
 //                   depth up to depthMax metres, re-baked depthRows rows a frame
-// The disc's and the tile's numbers are read on the first frame; every other number every frame.
+//   wash            `{ width, count, rise }`, read when a `things` mod is named, which throws without it:
+//                   `width` the metres of water round a thing over which its foam goes from all to none,
+//                   `count` the most things the sea draws foam round at once, the nearest to the camera,
+//                   and `rise` the metres above and below still water within which a thing is at the
+//                   surface.
+// The disc's and the tile's numbers, and the wash's `count` and `rise`, are read on the first frame; every
+// other number every frame.
 //
 // The FFT. Per cascade per frame, fragment shaders on half-float RES² targets, their quads drawn
 // through an orthographic camera, which a renderer drawing reversed depth can project again:
@@ -82,6 +96,33 @@
 // with no ground, the depth reads as open ocean, 1e4 m, a shoaling of 1. The shoaling is the server
 // half's `shoal`.
 //
+// Surf. With `world.ocean3d.surf` `{ at, half, res, reach, length, period, height, run, keep, foam, warm,
+// shallow, clear }` (checked, and whether it is there read, on the first frame; a key missing or out of
+// range throws naming it) a train of breakers runs toward the land in place of the sea's own waves.
+// They are read off one shore map of the square `at` ± `half` m at `res` texels a side, baked whole from
+// the `land` mod's `depth` with the first ground and again when its edits move (the server half's
+// `bakeShore`): per texel the signed metres to the shoreline, + over water and − over land, and the depth.
+// The server bakes the same map from its own land and `waveAt` adds the same breaker (`breakerAt`), so a
+// float rides the crest drawn. Inside the square the map's depth is the one read, for the shoaling too.
+// The way to land is the distance's falling gradient over a texel. Crests are lines of equal d, the
+// period put on a whole fraction of `repeat`. The envelope is smoothstep(reach, 0.3·reach, d)·
+// smoothstep(−run, run/2, d), times how far the shore faces the swell; the sea's own waves and their foam
+// fall to `keep` of themselves where it is whole. A breaker is `height` times the envelope tall, a trough
+// at most 0.8 of the depth. Its profile: a back a period long less its front, and a front a half of the
+// wavelength wide that narrows to 0.12 as the wave breaks (once it is 0.78 of the depth tall), the crest
+// thrown forward over it, 0.6 times its height at most. Its slope joins the normal. Its foam is a bright
+// crest where it breaks that it leaves behind it, and the swash within `run` + 2 m of the waterline. Over
+// the shallows the water is tinted `shallow` and `clear` clear. `warm` is the held time's (Probe).
+//
+// Probe, for the machine and never the game: `probe.hold(t)` draws the sea at t whatever the row's `t`,
+// its foam cleared and replayed over the `warm` seconds (4 without surf) before t at 60 steps a second
+// whenever t, the sea or the renderer changes, so a frame at a held t is the same every time;
+// `hold()` lets go. `probe.view(name)`: `sea`, or `shore` (blue over water, orange over land, banded
+// every 10 m, black at the waterline, tinted by the way to land), `depth` (white at 20 m) or `surf`
+// (envelope, phase, breaking as RGB), unlit and opaque. `probe.shore(x, z)` is the surf's shore map's
+// `{ depth, distance, way }` at a point, undefined with no surf; `probe.tile()` its centre, half, res and
+// whether it is baked or baking; `probe.time()` the t last drawn.
+//
 // A depth pre-pass: the same geometry and displacement, DoubleSide, renderOrder 1, no colour, pushed
 // back 0.2 % of its distance from the camera, because polygon offset punches holes near the camera.
 // Its depth is the sea render3d's `ao` reads, waves and all.
@@ -114,14 +155,38 @@
 //   FogExp2, the sky's.
 // The sun and the sky are taken from the light every frame.
 //
+// Things in the water. The sea draws its own foam round each thing that stands at its surface: full at the
+// thing, none `wash.width` metres of water from it, measured from the drawn surface, waves and all, so the
+// foam's edge rises and falls on the thing as each wave passes it.
+//   A Behavior, what a word's owner hands over:
+//     size          how many numbers `pack` hands back, 12 at most
+//     pack(data)    the thing's numbers for the shader
+//     span(data)    `{ at: [x, z], radius, low, high }`: a circle on the ground that holds all of the
+//                   thing, and its lowest and highest y
+//     glsl          GLSL defining `float <word>Gap( int s, vec3 p )`, the metres from the point `p` to the
+//                   nearest point of thing `s`'s surface, below 0 inside a thing that has an inside. It
+//                   reads the thing's numbers with `oceanThing( s, k )`, number `k` of those `pack` handed
+//                   back, and every name it defines begins with its word.
+//   Kept. On the frame the sea is built every thing is asked for and its word's behavior found; those whose
+//   span has `low ≤ rise` and `high ≥ −rise` are kept, the rest dropped.
+//   Packed. The `count` kept things nearest the disc's centre, by `at`, are written to a float texture,
+//   `THINGS` texels across and `count` rows, a thing a row: its first texel (its word's place in the
+//   table, at.x, at.z, radius), its numbers in the three after. It is written when the disc recentres and
+//   at no other time.
+//   Drawn. In the colour pass a pixel goes through the things packed, `oceanThingCount` of them. It skips
+//   each whose circle, grown by `width`, it is outside: the thing is all inside its circle, so it is more
+//   than `width` from that pixel and adds no foam there. Over the rest, gap is the least `<word>Gap` at the
+//   drawn surface point, and cover = max(cover, 1 − smoothstep(0, width, gap)), before the bubble noise,
+//   so a thing's foam is lit, coloured and broken up as every whitecap is.
+//
 // `sea()` is a probe for tests: the meshes, the uniforms, the spectrum and its textures, the targets,
-// the tile and the last FFT's clock. `close` takes the meshes off the scene and disposes every
+// the tile, the last FFT's clock and the wash. `close` takes the meshes off the scene and disposes every
 // geometry, material, texture and target.
 import type * as THREE from 'three'
 import type { Row, W } from '#engine/engine.ts'
 import type { Plugins, Wire } from '#engine/browser.ts'
-import { ahead, mod } from '#addons/scenemanager/scenemanager.addon.ts'
-import { ampAt, inputs, RES, spectrum, type Sea, type Spectrum } from './ocean3d.sim.ts'
+import { ahead, mod, modsOf } from '#addons/scenemanager/scenemanager.addon.ts'
+import { ampAt, bakeShore, checkSurf, inputs, RES, shoreAt, spectrum, wayAt, type Sea, type Shore, type Spectrum, type Surf } from './ocean3d.sim.ts'
 
 // The fixed light, authored: the way toward the sun and sRGB colours.
 export type Fixed = { sun: [number, number, number]; sunColor: string; zenith: string; horizon: string }
@@ -130,7 +195,11 @@ export type Numbers = Sea & {
   deep: string; scatter: string; glow: number; glowPower: number; glint: number; glintPower: number
   foamColour: string; foamJ: [number, number]; bubbles: number; bubbleEdge: number; alpha: number; clearDepth: number
   rings: number; segs: number; far: number; depthHalf: number; depthMax: number; depthRes: number; depthRows: number
+  wash?: { width: number; count: number; rise: number }
+  surf?: Surf
 }
+// The debug views `probe.view` draws in place of the sea's colour.
+export const VIEWS = ['sea', 'shore', 'depth', 'surf'] as const
 type Three = typeof import('three')
 type Uniforms = Record<string, THREE.IUniform>
 type Target = THREE.WebGLRenderTarget
@@ -141,13 +210,29 @@ export type Ground = { depth(x: number, z: number): number; edits?(): Edits }
 // The mods ocean3d asks for on the page.
 export type Light = (plugins: Plugins) => Sky | undefined
 export type Land = (plugins: Plugins) => Ground | undefined
+// A thing in the water, `{ <word>: <numbers> }`, and the mods that hand them and deliver their words.
+export type Thing = Record<string, any>
+export type Things = (plugins: Plugins) => Thing[]
+export type Span = { at: [number, number]; radius: number; low: number; high: number }
+export type Behavior = { size: number; pack(data: any): number[]; span(data: any): Span; glsl: string }
+export type Behaviors = () => Record<string, Behavior>
+// The texels a thing is in the things' texture: one of its word and circle, three of its numbers.
+export const THINGS = 4
+// The things kept at the surface, each with its word's place in `words`, and the texture the nearest are in.
+type Wash = {
+  words: string[]; glsl: string[]; kept: { word: number; span: Span; numbers: number[] }[]
+  texture: THREE.DataTexture; data: Float32Array; count: number; centre?: [number, number]
+}
 // The tile's shown buffer, its centre and the edits it was baked from, and the bake in hand into the
 // other buffer.
 type Bake = { centre: [number, number]; row: number; from?: Edits }
 type Tile = {
   res: number; half: number; max: number; rows: number; texture: THREE.DataTexture; data: Uint8Array; back: Uint8Array
   centre: [number, number]; baked: boolean; from?: Edits; next?: Bake
+  // The depths in metres the shown and the next buffer were baked from.
+  depths: Float32Array; depthsBack: Float32Array
 }
+
 
 // The radii of the disc's rings, 0 first and `far` last.
 export const radii = (rings: number, far: number) => {
@@ -311,11 +396,38 @@ uniform vec4 oceanTile;
 uniform float oceanDepthMax;
 uniform float oceanShoalDepth;
 uniform float oceanShoalFloor;
+uniform sampler2D oceanShore;
+uniform vec4 oceanShoreBox;
+uniform vec4 oceanSurfA;
+uniform vec4 oceanSurfB;
+uniform float oceanTime;
+uniform vec2 oceanSwell;
 varying vec2 vOceanAt;
 varying vec3 vOceanWorld;
 varying float vOceanShoal;
 varying float vOceanDepth;
+varying vec4 vOceanShore;
+varying vec4 vOceanSurf;
+varying vec2 vOceanSurfSlope;
 #include <fog_pars_vertex>
+// The surf's shore map over xz (oceanShoreBox: its middle, half side, 1 once baked): [signed metres to
+// the shoreline, depth], open ocean (1e4, 1e4) off its square, as shoreAt reads it on the server.
+vec2 oceanShoreMap( vec2 xz ) {
+  vec2 t = ( xz - oceanShoreBox.xy ) / ( 2.0 * oceanShoreBox.z ) + 0.5;
+  if ( oceanShoreBox.w < 0.5 || any( lessThan( t, vec2( 0.0 ) ) ) || any( greaterThan( t, vec2( 1.0 ) ) ) ) return vec2( 1.0e4 );
+  return textureLod( oceanShore, t, 0.0 ).rg;
+}
+// (distance, way toward land, depth): the way the distance's falling gradient over one texel, as
+// breakerAt works it out; (1e4, 0, 0, 0) off the square or with no surf.
+vec4 oceanShoreAt( vec2 xz ) {
+  vec2 m = oceanShoreMap( xz );
+  if ( m.x >= 1.0e4 ) return vec4( 1.0e4, 0.0, 0.0, 0.0 );
+  float e = 2.0 * oceanShoreBox.z / float( textureSize( oceanShore, 0 ).x );
+  vec2 g = vec2( oceanShoreMap( xz - vec2( e, 0.0 ) ).x - oceanShoreMap( xz + vec2( e, 0.0 ) ).x,
+                 oceanShoreMap( xz - vec2( 0.0, e ) ).x - oceanShoreMap( xz + vec2( 0.0, e ) ).x );
+  float l = length( g );
+  return vec4( m.x, l > 1.0e-6 ? g / l : vec2( 0.0 ), m.y );
+}
 // The water's depth over xz off the tile: open ocean, 1e4 m, outside it or with none (oceanTile.w 0).
 float oceanDepthAt( vec2 xz ) {
   vec2 t = ( xz - oceanTile.xy ) / ( 2.0 * oceanTile.z ) + 0.5;
@@ -327,8 +439,56 @@ void main() {
   vec3 d = vec3( 0.0 );
 ${each(c => `  d += textureLod( oceanDisp${c}, ${uv(c, 'at.xz')}, max( 0.0, log2( spacing * ${RES.toFixed(1)} / oceanPatch${c} ) ) ).xyz;`)}
   float depth = oceanDepthAt( at.xz );
+  vec4 shore = oceanShoreAt( at.xz );
+  #ifdef SURF
+  // Inside the surf's square its shore map's depth is the one read, as the server reads it.
+  if ( shore.x < 1.0e4 ) depth = shore.w;
+  #endif
   float s = oceanShoalFloor + ( 1.0 - oceanShoalFloor ) * smoothstep( 0.0, oceanShoalDepth, depth );
-  vec3 world = vec3( at.x + s * d.x, s * d.y, at.z + s * d.z );
+  vOceanShore = shore;
+  vOceanSurf = vec4( 0.0 );
+  vOceanSurfSlope = vec2( 0.0 );
+  #ifdef SURF
+  // oceanSurfA (reach, length, period, height), oceanSurfB (run, keep, foam, 0).
+  float dist = shore.x;
+  // A shore facing the swell takes it; one facing away is in its lee.
+  float exposed = smoothstep( -0.2, 0.6, dot( oceanSwell, shore.yz ) );
+  float env = ( 1.0 - smoothstep( 0.3 * oceanSurfA.x, oceanSurfA.x, dist ) ) * smoothstep( -oceanSurfB.x, 0.5 * oceanSurfB.x, dist ) * exposed;
+  // Near shore the breakers take over from the open sea: the sea's own waves fade as the surf
+  // comes in, to oceanSurfB.y of themselves where the surf is whole.
+  s *= mix( 1.0, oceanSurfB.y, env );
+  #endif
+  // A trough draws down no further than most of the water there: the bed is never bared offshore.
+  vec3 world = vec3( at.x + s * d.x, max( s * d.y, -0.8 * depth ), at.z + s * d.z );
+  #ifdef SURF
+  {
+    float L = oceanSurfA.y, a = oceanSurfA.w * env;
+    // A wave breaks once it is about 0.78 of the water's depth tall.
+    float breaking = smoothstep( 0.5, 0.78, a / max( depth, 0.05 ) );
+    // The breaker's profile, by age: the share of a period since its crest passed, 0 at the crest.
+    // Its front (shoreward of the crest, age near 1) is front of a wavelength, narrowing from a
+    // half (a symmetric swell) to 0.12 as it breaks; its back takes the rest.
+    float age = fract( 0.25 + dist / L + oceanTime / oceanSurfA.z );
+    float front = mix( 0.5, 0.12, breaking );
+    float h, dh;
+    if ( age > 1.0 - front ) {
+      float t = ( age - 1.0 + front ) / front;
+      h = -1.0 + 2.0 * t * t * ( 3.0 - 2.0 * t );
+      dh = 12.0 * t * ( 1.0 - t ) / front;
+    } else {
+      float t = age / ( 1.0 - front );
+      h = 1.0 - 2.0 * t * t * ( 3.0 - 2.0 * t );
+      dh = -12.0 * t * ( 1.0 - t ) / ( 1.0 - front );
+    }
+    // The lip: the crest thrown forward over its front as it breaks.
+    float nearCrest = max( 0.0, 1.0 - min( age, 1.0 - age ) / 0.18 );
+    world.xz += shore.yz * a * 0.6 * breaking * nearCrest * nearCrest;
+    world.y = max( world.y + a * h, -0.8 * depth );
+    vOceanSurf = vec4( env, h, breaking, a );
+    // The slope: dh/d(age) over a wavelength, the age growing seaward, away from the way to land.
+    vOceanSurfSlope = -shore.yz * a * dh / L;
+  }
+  #endif
   vOceanAt = at.xz;
   vOceanWorld = world;
   vOceanShoal = s;
@@ -347,7 +507,7 @@ const PREPASS_FRAGMENT = /* glsl */ `
 void main() { gl_FragColor = vec4( 0.0 ); }
 `
 
-function surfaceFragment(count: number) {
+function surfaceFragment(count: number, wash?: Pick<Wash, 'words' | 'glsl'>) {
   const each = (f: (c: number) => string) => Array.from({ length: count }, (_, c) => f(c)).join('\n')
   const foamed = Math.min(count, 2)
   return /* glsl */ `
@@ -368,10 +528,20 @@ uniform float oceanClearDepth;
 uniform vec2 oceanFoamJ;
 uniform float oceanBubbles;
 uniform float oceanBubbleEdge;
+uniform vec4 oceanSurfA;
+uniform float oceanTime;
+uniform vec2 oceanSwell;
+uniform vec4 oceanSurfB;
+uniform int oceanView;
+uniform vec3 oceanShallow;
+uniform float oceanClear;
 varying vec2 vOceanAt;
 varying vec3 vOceanWorld;
 varying float vOceanShoal;
 varying float vOceanDepth;
+varying vec4 vOceanShore;
+varying vec4 vOceanSurf;
+varying vec2 vOceanSurfSlope;
 #include <fog_pars_fragment>
 uint oceanMix( uint x ) {
   x ^= x >> 16u; x *= 0x7feb352du; x ^= x >> 15u; x *= 0x846ca68bu; x ^= x >> 16u;
@@ -392,11 +562,12 @@ float oceanNoise( vec2 p ) {
   float g = dot( oceanGradient( c + ivec2( 1, 1 ) ), f - vec2( 1.0, 1.0 ) );
   return mix( mix( a, b, u.x ), mix( e, g, u.x ), u.y );
 }
+${wash ? washGlsl(wash) : ''}
 void main() {
   float s = vOceanShoal;
   vec4 der = vec4( 0.0 );
 ${each(c => `  der += texture2D( oceanDeriv${c}, ${uv(c, 'vOceanAt')} );`)}
-  vec2 slope = s * der.xy / max( 1.0 + s * der.zw, vec2( 0.18 ) );
+  vec2 slope = s * der.xy / max( 1.0 + s * der.zw, vec2( 0.18 ) ) + vOceanSurfSlope;
   vec3 N = normalize( vec3( -slope.x, 1.0, -slope.y ) );
   vec3 V = normalize( cameraPosition - vOceanWorld );
   float fresnel = mix( 0.02, 0.62, pow( 1.0 - clamp( dot( N, V ), 0.0, 1.0 ), 5.0 ) );
@@ -410,14 +581,83 @@ ${each(c => `  der += texture2D( oceanDeriv${c}, ${uv(c, 'vOceanAt')} );`)}
   vec3 colour = mix( body, sky, fresnel ) + glint;
   float cover = 0.0;
 ${Array.from({ length: foamed }, (_, c) => `  cover = max( cover, 1.0 - smoothstep( oceanFoamJ.x, oceanFoamJ.y, texture2D( oceanDisp${c}, ${uv(c, 'vOceanAt')} ).w ) );`).join('\n')}
+${wash ? '  cover = max( cover, oceanWash( vOceanWorld ) );' : ''}
   float n = clamp( 0.5 + oceanNoise( vOceanAt * oceanBubbles ), 0.0, 1.0 );
   float foam = cover * smoothstep( 1.0 - cover, 1.0 - cover + oceanBubbleEdge, n ) * s;
+  float shown = s;
+  #ifdef SURF
+  {
+    // A breaking crest whitens where it breaks and leaves its foam behind it, fading over half a
+    // period: age is the share of a period since the crest passed (0 at the crest, toward 1 just
+    // ahead of the next), read off the wave's phase. The swash whitens along the waterline.
+    float env = vOceanSurf.x;
+    // The phase worked out here from the shore distance, never blended between vertices: the sea's
+    // mesh fans out from the eye, and a phase blended across its spokes draws streaks along them.
+    float age = fract( 0.25 + vOceanShore.x / oceanSurfA.y + oceanTime / oceanSurfA.z );
+    float crest = ( exp( -3.0 * age ) + 0.5 * smoothstep( 0.9, 1.0, age ) ) * vOceanSurf.z;
+    float swash = 1.0 - smoothstep( 0.0, oceanSurfB.x + 2.0, abs( vOceanShore.x ) );
+    float surf = clamp( oceanSurfB.z * env * max( crest, swash * ( 0.5 + 0.5 * vOceanSurf.y ) ), 0.0, 1.0 );
+    // Foam streaks along the crest: its noise stretched along it and squeezed across it. Across is
+    // the shore distance, which is smooth; along is across the swell. The way to land is not used:
+    // it turns a little from texel to texel, and times a world position that is a jump of many cells.
+    vec2 q = vec2( dot( vOceanAt, vec2( -oceanSwell.y, oceanSwell.x ) ) * 0.35, vOceanShore.x * 1.2 );
+    float sn = clamp( 0.5 + oceanNoise( q * oceanBubbles + 13.0 ), 0.0, 1.0 );
+    foam = max( foam, surf * smoothstep( 1.0 - surf, 1.0 - surf + oceanBubbleEdge, sn ) );
+    shown = max( shown, env );
+  }
+  #endif
+  float deepness = smoothstep( 0.0, oceanClearDepth, vOceanDepth );
   colour = mix( colour, oceanFoamColour * lit, foam );
-  float alpha = mix( mix( oceanAlpha, 1.0, fresnel ), 1.0, smoothstep( 0.0, oceanClearDepth, vOceanDepth ) );
-  gl_FragColor = vec4( colour, alpha * smoothstep( 0.0, 0.28, s ) );
+  float alpha = mix( mix( oceanAlpha, 1.0, fresnel ), 1.0, deepness );
+  #ifdef SURF
+    // Over the shallows the water is tinted shallow and as clear as clear, the sky's reflection
+    // still on it, deepening to the sea's body; it thins to nothing at the waterline, under its foam.
+    vec3 tint = mix( oceanShallow * lit, colour, deepness );
+    colour = mix( mix( tint, sky, fresnel ), colour, deepness );
+    colour = mix( colour, oceanFoamColour * lit, foam );
+    alpha = mix( oceanClear + ( 1.0 - oceanClear ) * fresnel * 0.6, 1.0, deepness );
+    alpha = max( alpha * smoothstep( 0.0, 0.25, vOceanDepth ), foam );
+  #endif
+  gl_FragColor = vec4( colour, alpha * smoothstep( 0.0, 0.28, shown ) );
+  // The machine's views (probe.view): the shore map, the depth, the surf, unlit and opaque.
+  if ( oceanView == 1 ) {
+    float d = vOceanShore.x;
+    vec3 c = d > 0.0 ? vec3( 0.1, 0.3, 0.9 ) : vec3( 0.9, 0.5, 0.1 );
+    float band = 0.5 + 0.5 * step( 0.5, fract( abs( d ) / 10.0 ) );
+    gl_FragColor = vec4( mix( c * band, vec3( 0.5 + 0.5 * vOceanShore.y, 0.5, 0.5 + 0.5 * vOceanShore.z ), 0.35 ) * ( abs( d ) < 1.0 ? 0.0 : 1.0 ), 1.0 );
+    return;
+  }
+  if ( oceanView == 2 ) { gl_FragColor = vec4( vec3( clamp( vOceanDepth / 20.0, 0.0, 1.0 ) ), 1.0 ); return; }
+  if ( oceanView == 3 ) { gl_FragColor = vec4( vOceanSurf.x, 0.5 + 0.5 * vOceanSurf.y, vOceanSurf.z, 1.0 ); return; }
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   #include <fog_fragment>
+}
+`
+}
+
+// The foam round the things packed: each word's GLSL, and the cover the nearest one gives the point `p`.
+function washGlsl(wash: Pick<Wash, 'words' | 'glsl'>) {
+  return /* glsl */ `
+uniform sampler2D oceanThings;
+uniform int oceanThingCount;
+uniform float oceanWashWidth;
+float oceanThing( int s, int k ) { return texelFetch( oceanThings, ivec2( 1 + ( k >> 2 ), s ), 0 )[ k & 3 ]; }
+${wash.glsl.join('\n')}
+float oceanGapOf( int s, int word, vec3 p ) {
+${wash.words.map((w, i) => `  if ( word == ${i} ) return ${w}Gap( s, p );`).join('\n')}
+  return 1.0e30;
+}
+float oceanWash( vec3 p ) {
+  float gap = 1.0e30;
+  for ( int s = 0; s < oceanThingCount; s++ ) {
+    vec4 head = texelFetch( oceanThings, ivec2( 0, s ), 0 );
+    vec2 d = p.xz - head.yz;
+    float r = head.w + oceanWashWidth;
+    if ( dot( d, d ) > r * r ) continue;
+    gap = min( gap, oceanGapOf( s, int( head.x ), p ) );
+  }
+  return 1.0 - smoothstep( 0.0, oceanWashWidth, gap );
 }
 `
 }
@@ -465,14 +705,26 @@ type Built = {
   disp: Target[][]
   deriv: Target[]
   seaKey?: string
+  wash?: Wash
   renderer?: THREE.WebGLRenderer
   t?: number
   clear: boolean
   step: number
+  // Whether the shader has the surf, fixed on the first frame; the view drawn; the time held and the
+  // foam warmed for it.
+  surf: boolean
+  // The surf's shore map as baked, and the land's edits it was baked from.
+  shore?: Shore
+  shoreFrom?: Edits
+  view: number
+  hold?: number
+  warmed?: string
 }
 
 export function ocean3d() {
   let b: Built | undefined
+  // A hold or a view asked for before the sea is built, taken on when it is.
+  let held: number | undefined, viewed = 0
 
   function build(plugins: Plugins, numbers: Numbers) {
     const three = plugins.render3d.THREE as Three
@@ -486,7 +738,15 @@ export function ocean3d() {
     tileTexture.magFilter = three.LinearFilter
     tileTexture.unpackAlignment = 1
     tileTexture.needsUpdate = true
+    // The surf's shore map (Surf), its square fixed: [distance, depth] a texel, half float.
+    const sr = numbers.surf?.res ?? 1
+    const shoreTexture = new three.DataTexture(new Uint16Array(sr * sr * 2), sr, sr, three.RGFormat, three.HalfFloatType)
+    shoreTexture.minFilter = three.LinearFilter
+    shoreTexture.magFilter = three.LinearFilter
     const u: Uniforms = {
+      oceanShore: { value: shoreTexture }, oceanShoreBox: { value: new three.Vector4(0, 0, 1, 0) }, oceanTime: { value: 0 }, oceanView: { value: 0 },
+      oceanSurfA: { value: new three.Vector4() }, oceanSurfB: { value: new three.Vector4() },
+      oceanSwell: { value: new three.Vector2() }, oceanShallow: { value: new three.Color() }, oceanClear: { value: 0 },
       ...three.UniformsUtils.clone(three.UniformsLib.fog),
       oceanDepth: { value: tileTexture }, oceanTile: { value: new three.Vector4(0, 0, numbers.depthHalf, 0) }, oceanDepthMax: { value: numbers.depthMax },
       oceanShoalDepth: n(), oceanShoalFloor: n(),
@@ -528,14 +788,62 @@ export function ocean3d() {
     const tile: Tile = {
       res, half: numbers.depthHalf, max: numbers.depthMax, rows: numbers.depthRows, texture: tileTexture,
       data: tileTexture.image.data as Uint8Array, back: new Uint8Array(res * res), centre: [0, 0], baked: false,
+      depths: new Float32Array(res * res), depthsBack: new Float32Array(res * res),
     }
     // The innermost ring's spacing, which the disc is snapped to.
     const snap = (geometry.getAttribute('spacing') as THREE.BufferAttribute).getX(0)
-    b = {
-      three, scene, u, geometry, colour, prepass, snap, tile,
-      fft: { scene: fftScene, camera: new three.OrthographicCamera(-1, 1, 1, -1, 0, 2), quad, passes, scratch },
-      count: 0, textures: [], disp: [], deriv: [], clear: true, step: 0,
+    const wash = things(plugins, numbers, three)
+    if (wash) {
+      u.oceanThings = { value: wash.texture }
+      u.oceanThingCount = { value: 0 }
+      u.oceanWashWidth = n()
     }
+    b = {
+      hold: held, three, scene, u, geometry, colour, prepass, snap, tile, wash,
+      fft: { scene: fftScene, camera: new three.OrthographicCamera(-1, 1, 1, -1, 0, 2), quad, passes, scratch },
+      count: 0, textures: [], disp: [], deriv: [], clear: true, step: 0, surf: !!numbers.surf, view: viewed,
+    }
+  }
+
+  // The things the scene's `things` mods hand, those at the surface kept, and the texture the nearest go in;
+  // undefined with no `things` named.
+  function things(plugins: Plugins, numbers: Numbers, three: Three): Wash | undefined {
+    const world = plugins.wire.scene.world!
+    const handing = modsOf<Things>(world, 'ocean3d', 'things')
+    if (!handing.length) return
+    if (!numbers.wash) throw new Error('ocean3d is handed things, and world.ocean3d gives no wash { width, count, rise } to draw their foam by')
+    const { count, rise } = numbers.wash
+    const table: Record<string, Behavior> = Object.assign({}, ...modsOf<Behaviors>(world, 'ocean3d', 'behaviors').map(f => f()))
+    const words = Object.keys(table)
+    const kept: Wash['kept'] = []
+    for (const thing of handing.flatMap(f => f(plugins))) {
+      for (const [word, data] of Object.entries(thing)) {
+        const behavior = table[word]
+        if (!behavior) throw new Error(`ocean3d has no behavior for a thing of the word ${word}: no plugin world.ocean3d.mods.behaviors names delivers it`)
+        const span = behavior.span(data)
+        if (span.low <= rise && span.high >= -rise) kept.push({ word: words.indexOf(word), span, numbers: behavior.pack(data) })
+      }
+    }
+    const data = new Float32Array(THINGS * 4 * count)
+    const texture = new three.DataTexture(data, THINGS, count, three.RGBAFormat, three.FloatType)
+    texture.minFilter = three.NearestFilter
+    texture.magFilter = three.NearestFilter
+    return { words, glsl: words.map(w => table[w].glsl), kept, texture, data, count }
+  }
+
+  // The `count` kept things nearest the disc's centre, packed; written when the centre has moved.
+  function pack(x: number, z: number) {
+    const B = b!, wash = B.wash!
+    if (wash.centre?.[0] === x && wash.centre[1] === z) return
+    wash.centre = [x, z]
+    const far = (k: Wash['kept'][number]) => Math.hypot(k.span.at[0] - x, k.span.at[1] - z)
+    const near = [...wash.kept].sort((p, q) => far(p) - far(q)).slice(0, wash.count)
+    wash.data.fill(0)
+    near.forEach((k, s) => {
+      wash.data.set([k.word, k.span.at[0], k.span.at[1], k.span.radius, ...k.numbers], s * THINGS * 4)
+    })
+    wash.texture.needsUpdate = true
+    B.u.oceanThingCount.value = near.length
   }
 
   function target(three: Three, mipmapped: boolean): Target {
@@ -572,16 +880,16 @@ export function ocean3d() {
       const vertexShader = surfaceVertex(count)
       B.colour.material.dispose()
       B.colour.material = new three.ShaderMaterial({
-        name: 'ocean3d', uniforms: B.u, vertexShader, fragmentShader: surfaceFragment(count),
+        name: 'ocean3d', uniforms: B.u, vertexShader, fragmentShader: surfaceFragment(count, B.wash), defines: B.surf ? { SURF: '' } : {},
         transparent: true, depthWrite: false, depthFunc: three.LessEqualDepth, side: three.FrontSide, shadowSide: three.DoubleSide, fog: true,
       })
       B.colour.customDepthMaterial?.dispose()
       B.colour.customDepthMaterial = new three.ShaderMaterial({
-        name: 'ocean3d shadow', uniforms: B.u, vertexShader, fragmentShader: PREPASS_FRAGMENT,
+        name: 'ocean3d shadow', uniforms: B.u, vertexShader, fragmentShader: PREPASS_FRAGMENT, defines: B.surf ? { SURF: '' } : {},
       })
       B.prepass.material.dispose()
       B.prepass.material = new three.ShaderMaterial({
-        name: 'ocean3d depth', uniforms: B.u, vertexShader, fragmentShader: PREPASS_FRAGMENT, defines: { PREPASS: '' },
+        name: 'ocean3d depth', uniforms: B.u, vertexShader, fragmentShader: PREPASS_FRAGMENT, defines: B.surf ? { PREPASS: '', SURF: '' } : { PREPASS: '' },
         colorWrite: false, side: three.DoubleSide,
       })
       B.count = count
@@ -594,6 +902,21 @@ export function ocean3d() {
     }
   }
 
+  // The surf's shore map: baked whole from the land's depth over its fixed square with the first ground,
+  // as the server bakes it (shoreOf), and again when the land's edits move.
+  function shoreBake(surf: Surf, ground: Ground | undefined) {
+    const B = b!
+    if (!ground) return
+    const now = ground.edits?.()
+    if (B.shore && (!now || (now.land === B.shoreFrom?.land && now.layers.every((l, k) => l.version === B.shoreFrom!.layers[k]?.version)))) return
+    B.shore = bakeShore(surf, ground.depth)
+    B.shoreFrom = now
+    const texture = B.u.oceanShore.value as THREE.DataTexture, half = texture.image.data as Uint16Array, toHalf = B.three.DataUtils.toHalfFloat
+    for (let i = 0; i < half.length; i++) half[i] = toHalf(B.shore.map[i])
+    texture.needsUpdate = true
+    ;(B.u.oceanShoreBox.value as THREE.Vector4).set(surf.at[0], surf.at[1], surf.half, 1)
+  }
+
   // The seabed tile: whole with the first ground, then a sliced bake whenever the camera has gone far.
   function seabed(ground: Ground | undefined, eye: THREE.Vector3) {
     const B = b!, tile = B.tile
@@ -601,11 +924,12 @@ export function ocean3d() {
     if (!ground) { tu.w = 0; return }
     const texel = (2 * tile.half) / tile.res
     const centre = (): [number, number] => [Math.round(eye.x / texel) * texel, Math.round(eye.z / texel) * texel]
-    const bakeRow = (into: Uint8Array, [cx, cz]: [number, number], j: number) => {
+    const bakeRow = (into: Uint8Array, metres: Float32Array, [cx, cz]: [number, number], j: number) => {
       const z = cz - tile.half + (j + 0.5) * texel
       for (let i = 0; i < tile.res; i++) {
         const depth = ground.depth(cx - tile.half + (i + 0.5) * texel, z)
         into[j * tile.res + i] = Math.round(Math.min(1, Math.max(0, depth / tile.max)) * 255)
+        metres[j * tile.res + i] = depth
       }
     }
     const show = () => {
@@ -615,7 +939,7 @@ export function ocean3d() {
     const now = ground.edits?.()
     if (!tile.baked) {
       tile.centre = centre()
-      for (let j = 0; j < tile.res; j++) bakeRow(tile.data, tile.centre, j)
+      for (let j = 0; j < tile.res; j++) bakeRow(tile.data, tile.depths, tile.centre, j)
       tile.baked = true
       tile.from = now
       show()
@@ -635,9 +959,10 @@ export function ocean3d() {
     }
     const next = tile.next
     if (!next) return
-    for (let k = 0; k < tile.rows && next.row < tile.res; k++) bakeRow(tile.back, next.centre, next.row++)
+    for (let k = 0; k < tile.rows && next.row < tile.res; k++) bakeRow(tile.back, tile.depthsBack, next.centre, next.row++)
     if (next.row < tile.res) return
     ;[tile.data, tile.back] = [tile.back, tile.data]
+    ;[tile.depths, tile.depthsBack] = [tile.depthsBack, tile.depths]
     tile.texture.image.data = tile.data
     tile.centre = next.centre
     tile.from = next.from
@@ -691,7 +1016,7 @@ export function ocean3d() {
       const { scene } = plugins.wire
       const world = scene.world!
       const numbers = world.ocean3d as Numbers
-      const t = found.data.t as number
+      const t = b?.hold ?? (found.data.t as number)
       if (!plugins.render3d) throw new Error('ocean3d draws through render3d, which this scene does not list')
       const sky = mod<Light>(world, 'ocean3d', 'light')
       if (!sky && !numbers.light) throw new Error('ocean3d draws in a light, and this scene gives none: name the plugin whose light it is in world.ocean3d.mods.light, or give a fixed one in world.ocean3d.light')
@@ -700,13 +1025,22 @@ export function ocean3d() {
       const camera = plugins.render3d.camera as THREE.PerspectiveCamera | undefined
       const lit = sky?.(plugins)
       if (!camera || (sky && !lit)) return
-      if (!b) build(plugins, numbers)
+      if (!b) {
+        if (numbers.surf) checkSurf(numbers.surf)
+        build(plugins, numbers)
+      }
       const B = b!
       sea(numbers)
-      seabed(mod<Land>(world, 'ocean3d', 'land')?.(plugins), camera.position)
+      const ground = mod<Land>(world, 'ocean3d', 'land')?.(plugins)
+      seabed(ground, camera.position)
+      if (B.surf) shoreBake(numbers.surf!, ground)
 
       B.colour.position.set(Math.round(camera.position.x / B.snap) * B.snap, 0, Math.round(camera.position.z / B.snap) * B.snap)
       B.prepass.position.copy(B.colour.position)
+      if (B.wash) {
+        pack(B.colour.position.x, B.colour.position.z)
+        B.u.oceanWashWidth.value = numbers.wash!.width
+      }
       const u = B.u
       const sun = u.oceanSun.value as THREE.Vector3, sunColour = u.oceanSunColour.value as THREE.Color
       const zenith = u.oceanZenith.value as THREE.Color, horizon = u.oceanHorizon.value as THREE.Color
@@ -730,6 +1064,20 @@ export function ocean3d() {
       set('oceanGlow', numbers.glow); set('oceanGlowPower', numbers.glowPower); set('oceanGlint', numbers.glint); set('oceanGlintPower', numbers.glintPower)
       set('oceanAlpha', numbers.alpha); set('oceanClearDepth', numbers.clearDepth); set('oceanBubbles', numbers.bubbles); set('oceanBubbleEdge', numbers.bubbleEdge)
       set('oceanShoalDepth', numbers.shoalDepth); set('oceanShoalFloor', numbers.shoalFloor)
+      set('oceanView', B.view)
+      if (B.surf) {
+        const sf = numbers.surf!
+        // The period put on a whole fraction of `repeat`, so the breakers repeat with the sea.
+        const period = numbers.repeat / Math.max(1, Math.round(numbers.repeat / sf.period))
+        ;(u.oceanSurfA.value as THREE.Vector4).set(sf.reach, sf.length, period, sf.height)
+        ;(u.oceanSurfB.value as THREE.Vector4).set(sf.run, sf.keep, sf.foam, 0)
+        // The way the swell travels: swellDeg clockwise from north, 0 toward −z.
+        const swell = numbers.swellDeg * (Math.PI / 180)
+        ;(u.oceanSwell.value as THREE.Vector2).set(Math.sin(swell), -Math.cos(swell))
+        ;(u.oceanShallow.value as THREE.Color).set(sf.shallow)
+        set('oceanClear', sf.clear)
+      }
+      set('oceanTime', t)
 
       const renderer = plugins.render3d.renderer as THREE.WebGLRenderer | undefined
       if (!renderer) return
@@ -737,16 +1085,51 @@ export function ocean3d() {
         B.renderer = renderer
         B.clear = true
       }
+      const amp = ampAt(reading(plugins.wire))
+      // A held time: the foam made again from clear over the `warm` seconds before it, 60 steps a second,
+      // whenever the time, the sea or the renderer changes, so a frame at a held t is always the same.
+      if (B.hold !== undefined) {
+        const key = `${B.hold}|${B.seaKey}|${amp}`
+        if (B.clear || B.warmed !== key) {
+          const warm = numbers.surf?.warm ?? 4, steps = Math.round(warm * 60)
+          B.clear = true
+          for (let k = steps; k >= 0; k--) fft(renderer, numbers, ((((t - k / 60) % numbers.repeat) + numbers.repeat) % numbers.repeat), k === steps ? 0 : 1 / 60, amp)
+          B.warmed = key
+        }
+        B.t = t
+        B.colour.visible = true
+        B.prepass.visible = true
+        return
+      }
+      B.warmed = undefined
       const dt = B.t === undefined ? 0 : ((((t - B.t) % numbers.repeat) + numbers.repeat) % numbers.repeat)
       B.t = t
-      fft(renderer, numbers, t, dt, ampAt(reading(plugins.wire)))
+      fft(renderer, numbers, t, dt, amp)
       B.colour.visible = true
       B.prepass.visible = true
     },
     sea: () => b && {
       colour: b.colour, prepass: b.prepass, geometry: b.geometry, snap: b.snap, uniforms: b.u, spectrum: b.spectrum, textures: b.textures,
       disp: b.disp, deriv: b.deriv, tile: b.tile, passes: b.fft.passes, camera: b.fft.camera, scratch: b.fft.scratch, quad: b.fft.quad,
-      t: b.t, step: b.step,
+      t: b.t, step: b.step, wash: b.wash,
+    },
+    // For the machine, not the game: what a testbed or a probe drives to look at the sea at a known
+    // moment and read what it was drawn from (Probe, in the header).
+    probe: {
+      hold(t?: number) { if (b) b.hold = t; else held = t },
+      view(name: (typeof VIEWS)[number]) {
+        const i = VIEWS.indexOf(name)
+        if (i < 0) throw new Error(`ocean3d has no view ${name}: it has ${VIEWS.join(', ')}`)
+        if (b) b.view = i; else viewed = i
+      },
+      shore(x: number, z: number) {
+        const shore = b?.shore
+        if (!shore) return
+        const [distance, depth] = shoreAt(shore, x, z)
+        return { depth, distance, way: wayAt(shore, x, z) }
+      },
+      tile: () => b && { centre: b.tile.centre, half: b.tile.half, res: b.tile.res, baked: b.tile.baked, baking: !!b.tile.next },
+      time: () => b?.t,
     },
     close() {
       if (!b) return
@@ -761,6 +1144,7 @@ export function ocean3d() {
       for (const t of [...B.fft.scratch, ...B.disp.flat(), ...B.deriv]) t.dispose()
       for (const t of B.textures) t.dispose()
       B.tile.texture.dispose()
+      B.wash?.texture.dispose()
       b = undefined
     },
   }

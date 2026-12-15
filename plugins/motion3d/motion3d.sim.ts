@@ -59,9 +59,9 @@
 //             it (Facing, below)
 //     warp    a clip bent from where the body is onto where it must be by `until`, a time in its clip
 //             (seconds, "NN%" or a moment, `motion3d.play.ts`'s Moments): on the triangles `{ until,
-//             reach, turn, accel }`, metres, degrees and m/s², its blow at `until` laid on the row's
-//             `target`; on a space's point `{ until }`, begun where the body stands and bent onto the
-//             point (Warp, below)
+//             reach, turn, accel, short }`, metres, degrees, m/s² and metres, its blow at `until` laid
+//             `short` metres before the row's `target`; on a space's point `{ until }`, begun where the
+//             body stands and bent onto the point (Warp, below)
 //
 // Carries. The motion3d file's `carries`, `{ <name>: { prop, anchor, limbs } }`, each how the body holds a
 // prop of its kind's `props` (`prop`, its loader model) while a move that names it plays:
@@ -246,7 +246,10 @@
 // On the triangles, a one-shot that begins while the row has a `target` (a place [x, y, z] in the world;
 // its rule's: the enemy it fights) is bent so its blow lands on it: where the clip at `until` puts the
 // limb that strikes (its strike's, `motion3d.play.ts`, Moments), from where the body stands as the clip
-// begins, is laid onto the target across the ground. The body turns toward it, no more than `turn`
+// begins, is laid across the ground onto the place `short` metres before the target, on the line from
+// the body to it: the length of what strikes past the limb (a blade past the hand) and the width of the
+// body struck, so the blow meets its front and the striker stops there instead of running on into its
+// middle. A body nearer than that is carried back. The body turns toward it, no more than `turn`
 // degrees, and goes as much further as the blow falls short or past, no more than `reach` metres nor
 // than `accel` lets it go eased in and out before `until` (accel · until² / 6); walls stop it as they
 // stop any travel. The row carries it as `warp`, `{ on: 'target', from, to, by, until }` (the facing it
@@ -309,7 +312,9 @@
 // `buffer.hold` seconds of steps it was free to play in: a step before its cancel point, or while the
 // upper half plays a one-shot (a draw, a shot), does not count, nor does a step a key waits behind
 // another. So a light pressed three times during the first swing plays the whole chain, each swing as the
-// one before strikes.
+// one before strikes. The stick cuts a one-shot too, as a key does, where the table names `stick` against
+// the key that played it (`buffer.cancel[<key>].stick`, else `["*"].stick`): pushed from that point on, the
+// one-shot is over and the body walks; where the table names no `stick`, the one-shot plays out.
 //
 // Markers. Each step `drive` writes what the body's clips marked (`motion3d.play.ts`, the rig's clips'
 // `markers`): `markers`, every marker its clip and its upper half's crossed this step, in order, each
@@ -317,6 +322,13 @@
 // `windows`, the names of the windows open now on the clip it plays and the one its upper half plays.
 // A rule reads them off the row after `drive`: a blow lands while `strike` is open, a footstep sounds
 // on `step`.
+//
+// Hitstop. A blow that lands freezes the bodies it joins: a rule sets the row's `stop`, seconds, and while
+// it lasts each `drive` runs the whole step, the clips, the body's travel and its layers, at the kind's
+// `pace` of the step's time (`world.motion3d.kinds.<kind>.pace`, a share from 0 to 1), counting `stop` down
+// by the step's whole time. The page draws the row's fields, so every seat sees the same freeze. A row
+// frozen whose kind gives no `pace` throws. A body anim plays is frozen by its own rule from the same `stop`
+// (its clips animated at a share of the step), so a blow melee3d finds between the two freezes both.
 //
 // What the rule calls, each on its own row:
 //   drive(me, w, dt, stick)   once a step: writes `offered`, the activity words of the spaces that hold
@@ -344,7 +356,7 @@
 // yet. Its rule sets `want`, the stick's way across the ground [x, z], and `face`, the way to face, or
 // null.
 //
-// The numbers, `world.motion3d`: `kinds` (above, each with its `lean`, Lean), `anywhere`, `ease` (The
+// The numbers, `world.motion3d`: `kinds` (above, each with its `lean`, Lean, and its `pace`, Hitstop), `anywhere`, `ease` (The
 // limbs), seconds, and `mods`: `spaces`, `faces` (Solids), and the browser half's `object`
 // (`motion3d.plugin.ts`).
 // The anywhere shape, `world.motion3d.anywhere`, `{ shape: { box: { size } }, activities, priority, data
@@ -353,7 +365,7 @@
 import type { Row, W } from '#engine/engine.ts'
 import { mod } from '#addons/scenemanager/scenemanager.addon.ts'
 import { Matrix4, Quaternion, Vector3 } from 'three'
-import { animate as animated, blowOf, carries, playKind as animKind, clipOf, ends, fill as fillPlay, inStep, lay, layStep, lift, movesOf, numbersOf, open as openIn, over, overStep, plantsOf, play as playClip, posed, readsOf, rigOf, secondsIn, settle, under, type Body, type Layer, type Limb, type Marker, type Mix, type Time } from './motion3d.play.ts'
+import { animate as animated, blowOf, carries, realSeconds, playKind as animKind, clipOf, ends, fill as fillPlay, inStep, lay, layStep, lift, movesOf, numbersOf, open as openIn, over, overStep, plantsOf, play as playClip, posed, readsOf, rigOf, secondsIn, settle, under, type Body, type Layer, type Limb, type Marker, type Mix, type Time } from './motion3d.play.ts'
 import { json } from '#plugins/loader/loader.sim.ts'
 import { at as atOn, is, joined, nearest as nearestOn, parts, spans, step as moveOn, ways as waysOf, type Place, type Target } from '#plugins/kinematics3d/kinematics3d.sim.ts'
 import { cutShort, fill as fillBody, toward as steered } from './motion3d.kinematics3d.ts'
@@ -366,7 +378,7 @@ export type { Offsets }
 export type Stick = 'forward' | 'back' | 'across' | 'none'
 export type Motion = { target?: 'point' | 'line' | 'spline' | 'plane' | 'triangles'; behavior?: 'move' | 'jump'; clips: string[]; press?: string; stick?: Stick; from?: string[]; when?: string[]; then?: string; over?: string; carry?: string; add?: boolean; weight?: number; warp?: Warp; mix?: 'way'; gait?: string; steer?: boolean; begin?: Time; end?: Time; yields?: boolean }
 // A motion's warp (Warp, the header): on the triangles toward the row's `target`, on a space's point onto it.
-export type Warp = { until: Time; reach: number; turn: number; accel: number } | { until: Time }
+export type Warp = { until: Time; reach: number; turn: number; accel: number; short: number } | { until: Time }
 // How the body carries a prop (Carries, the header): the prop set by one of its points against a bone,
 // and the limbs that reach points of it.
 export type Carry = {
@@ -403,7 +415,7 @@ export type Constraint =
   | { triangles: { yaw?: number; normal?: number[] } }
 export type Space = { id: number; activities: string[]; priority?: number; data?: { motion3d?: { autoChange?: boolean; cut?: boolean }; [plugin: string]: unknown }; points?: Record<string, Constraint>; holds: boolean; far: number }
 export type Spaces = (w: W, at: number[]) => Space[]
-export type Kind = Body & { motion: string; baked: string; lean?: { most: number; ease: number } }
+export type Kind = Body & { motion: string; baked: string; lean?: { most: number; ease: number }; pace?: number }
 export type Numbers = { kinds: Record<string, Kind>; anywhere: Anywhere; ease?: number; still: number }
 
 // The priority of a space that gives none.
@@ -1186,12 +1198,13 @@ function warpOf(me: Row, w: W, m: Motion, clip: string, root: string | Constrain
   if (!m.warp) return null
   const until = secondsIn(w, me, clip, 'warp', m.warp.until)
   if (!('reach' in m.warp)) {
-    if (typeof root !== 'string') throw new Error(`motion3d's motion ${d.motion} warps ${clip} onto a space's point, and it plays on ${m.target ?? 'no target'}; on the triangles its warp gives reach, turn and accel`)
+    if (typeof root !== 'string') throw new Error(`motion3d's motion ${d.motion} warps ${clip} onto a space's point, and it plays on ${m.target ?? 'no target'}; on the triangles its warp gives reach, turn, accel and short`)
     if (!(until > 0)) return null
     return { on: 'point', from: stood.slice(0, 4), start: placed(d).slice(0, 4), until }
   }
   if (clipOf(rigOf(w, animKind(me)), clip).loop) throw new Error(`motion3d's motion ${d.motion} warps ${clip}, a loop, toward the row's target; only a one-shot's blow is bent`)
   if (!rooted(w, me)) throw new Error(`motion3d's motion ${d.motion} warps ${clip} toward the row's target, and it plays on ${m.target ?? 'no target'}; on a space's point its warp gives only until`)
+  for (const field of ['reach', 'turn', 'accel', 'short'] as const) if (typeof m.warp[field] !== 'number') throw new Error(`motion3d's motion ${d.motion} warps ${clip} toward the row's target, and its warp gives no ${field}; on the triangles it gives reach, turn, accel and short`)
   if (!Array.isArray(d.target) || !(until > 0)) return null
   const { limb } = blowOf(w, me, clip)
   const { rig, body, anim } = measured(w, me)
@@ -1200,14 +1213,22 @@ function warpOf(me: Row, w: W, m: Motion, clip: string, root: string | Constrain
   const beginTurn = offsetsOf(w, me, clip).beginTurn * DEG
   const from = d.yaw - beginTurn
   const [px, , pz] = d.pos
-  const [tx, , tz] = d.target as number[]
-  const turnBy = Math.max(-m.warp.turn * DEG, Math.min(m.warp.turn * DEG, wrap(math.atan2(tx - px, tz - pz) - math.atan2(blow[0], blow[2]) - d.yaw)))
+  const [cx, , cz] = d.target as number[]
+  // Turned toward the target itself; the place the blow is laid on `short` metres before it, back along
+  // the line to the body (behind the body when it stands nearer than that, which carries it back).
+  const turnBy = Math.max(-m.warp.turn * DEG, Math.min(m.warp.turn * DEG, wrap(math.atan2(cx - px, cz - pz) - math.atan2(blow[0], blow[2]) - d.yaw)))
+  const gap = math.hypot(cx - px, cz - pz)
+  const back = gap > 0 ? m.warp.short / gap : 0
+  const tx = cx - (cx - px) * back
+  const tz = cz - (cz - pz) * back
   const yaw = d.yaw + turnBy
   const lands = fromBody(yaw, blow)
   const short = [tx - (px + lands[0]), tz - (pz + lands[2])]
   const far = math.hypot(short[0], short[1])
-  // No further than its reach, nor than eased in and out over the time to the strike at its `accel`.
-  const most = Math.min(m.warp.reach, (m.warp.accel * until * until) / 6)
+  // No further than its reach, nor than eased in and out over the time to the strike at its `accel`: the
+  // row's seconds to it, the clip's speed along the way (`motion3d.play.ts`, Speed).
+  const real = realSeconds(w, me, clipOf(rigOf(w, animKind(me)), clip), 0, until)
+  const most = Math.min(m.warp.reach, (m.warp.accel * real * real) / 6)
   const by = far > most ? short.map(v => (v * most) / far) : short
   return { on: 'target', from, to: from + turnBy, by, until }
 }
@@ -1391,8 +1412,8 @@ function select(me: Row, w: W, h: { ended: boolean; clip: string }, stick: numbe
   // A station is held to as long as it stands (`step` hands the body back once it is gone): its point may
   // stand outside its shape, a seat beside its desk.
   const station = d.space !== null && spaceOf(me, w)?.data?.motion3d?.autoChange !== true
-  // A one-shot is over at its clip's end, or at its motion's `end`.
-  const done = h.ended || (!!cur && cur.end !== undefined && d.clipT >= secondsIn(w, me, h.clip, 'end', cur.end))
+  // A one-shot is over at its clip's end, or at its motion's `end`, or once the stick cuts it (The buffer).
+  const done = h.ended || (!!cur && cur.end !== undefined && d.clipT >= secondsIn(w, me, h.clip, 'end', cur.end)) || (!loop && stickCuts(me, w, stick))
   if (station) {
     if (!loop) {
       if (!done) return
@@ -1431,6 +1452,13 @@ function select(me: Row, w: W, h: { ended: boolean; clip: string }, stick: numbe
 
 export function drive(me: Row, w: W, dt: number, stick: number[]) {
   const d = me.data
+  // A blow's freeze (Hitstop, the header): the step runs at the kind's `pace` of its time while it lasts.
+  if (typeof d.stop === 'number' && d.stop > 0) {
+    const pace = kindNumbers(w, me).pace
+    if (typeof pace !== 'number' || !(pace >= 0 && pace <= 1)) throw new Error(`motion3d: ${kindOf(me)}'s row is frozen by a blow (its stop), and world.motion3d.kinds.${kindOf(me)}.pace gives no share of a step from 0 to 1 to run it at`)
+    d.stop = Math.max(0, d.stop - dt)
+    dt *= pace
+  }
   step(me, w)
   if (d.motion === null || d.clip == null) leave(me, w, stick)
   buffered(me, w, dt, stick)
@@ -1602,6 +1630,19 @@ function cancelAt(me: Row, w: W, key: string): number | undefined {
   if (!c) return undefined
   const at: Time | undefined = c[m.press]?.[key] ?? c[m.press]?.['*'] ?? c['*']?.[key] ?? c['*']?.['*']
   return at === undefined ? undefined : secondsIn(w, me, d.clip, `cancel ${m.press} by ${key}`, at)
+}
+
+// Whether the stick, pushed, cuts the one-shot the body plays now (The buffer, the header): its file names
+// `stick` against the key that played it (`buffer.cancel[<key>].stick`, else `["*"].stick`), and the
+// playhead is past that point. A file that names no `stick` lets a one-shot play out whatever the stick does.
+function stickCuts(me: Row, w: W, stick: number[]): boolean {
+  const d = me.data
+  if (!(math.hypot(stick[0], stick[1]) > 0) || d.state !== 'act' || d.clip == null || typeof d.activity !== 'string') return false
+  const m = motionOf(activityOf(w, me, d.activity), d.motion)
+  if (!m?.press || clipOf(rigOf(w, animKind(me)), d.clip).loop) return false
+  const c = fileOf(w, me).buffer?.cancel
+  const at: Time | undefined = c?.[m.press]?.stick ?? c?.['*']?.stick
+  return at !== undefined && d.clipT >= secondsIn(w, me, d.clip, `cancel ${m.press} by the stick`, at)
 }
 
 // Whether `key` may not yet cut the one-shot the body plays.

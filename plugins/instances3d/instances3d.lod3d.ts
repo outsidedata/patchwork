@@ -5,7 +5,8 @@
 //
 // `behaviors()` is `{ mesh }`, lod3d's Drawer for that word: its numbers are an instances3d look
 // (`instances3d.sim.ts`), it draws `lods.length` shells, and its Drawing is an Instances of the layer's rows
-// out to lod3d's rings (`plugins.instances3d.instances`), each tile's things added in its shell. instances3d
+// out to lod3d's rings (`plugins.instances3d.instances`), each tile's things added in its shell. A look that
+// gives `shape` throws: a lod3d layer draws a model or a word, never a boulder made up here. instances3d
 // is listed in the scene, before render3d.
 import type { Drawer } from '#plugins/lod3d/lod3d.sim.ts'
 import { check, type Look } from './instances3d.sim.ts'
@@ -14,7 +15,10 @@ import type { Instances } from './instances3d.plugin.ts'
 export function behaviors(): Record<string, Drawer> {
   return {
     mesh: {
-      check: (look: Look, rings, what, world) => check(look, rings.length, what, world),
+      check(look: Look, rings, what, world) {
+        if (look?.shape !== undefined) throw new Error(`${what} gives a shape, and a lod3d layer draws a model or a word`)
+        check(look, rings.length, what, world)
+      },
       shells: (look: Look) => look.lods.length,
       draw(look: Look, made) {
         const { plugins, layer } = made

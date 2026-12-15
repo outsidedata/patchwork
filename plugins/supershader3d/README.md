@@ -53,6 +53,10 @@ On the first tick the file has landed, it makes:
   shadow inside their own relief. Each chunk's text is checked against three's as the materials are made, so a three
   that changed one throws then, naming it. A feature of three's (clear coat, sheen, iridescence, dispersion,
   transmission) is turned on for a call only when one of its looks writes it.
+  A call whose `features.cutOut` is true (it holds a look with `cutOut: true`, a card cut out of a picture such as
+  pro-ng's sprigs) gets three's `alphaTest` at 0.5: every pixel whose alpha is under a half is thrown away and the rest
+  write depth with the solid looks, so crossed cards hide one another in the right order. The see-through call draws
+  without depth, in no order.
 - **`lookPictures`**, one `DataArrayTexture` of every picture, once each has landed or failed (a failed one is a
   black layer), with repeat wrap, trilinear mips and the GPU's anisotropy, and `lookMeans`, each colour picture's
   mean linear lightness, which a look reads to take a picture grey before tinting it.
@@ -92,6 +96,64 @@ the scene from it through `supershader3d.lights3d.ts`, so a thing in a glowing m
 drawn. A skinned or morphed mesh is drawn posed. Glow off the screen or behind something is not in it.
 `supershader3d.glowmap.ts` says the texture's layout. It needs the file's `all` call.
 
+### The debug look
+
+`uniforms.lookDebug` set to 1 takes the looks out of every material supershader3d made, to see what the lights and
+shadows cost without them. Each call's material and every `surfaced` one is compiled again as three's plain physical
+material: no look, no picture, no setting, no look vertex code, no bump, no relief shadow, no glow, no ao, no clear
+coat, sheen, iridescence, dispersion or transmission, and no cut-out test (a cut-out is drawn solid). Every surface is
+drawn in `world.supershader3d.debug: { colour: [r, g, b], alpha }`, `colour` linear, rough and not metal, and the
+see-through call at `alpha`. render3d still dresses it, so lights3d's lamps and every shadow fall on it as on the
+looks. Set back to 0, the looks come back. The switch is read each tick and changes the same material objects, so
+every mesh holding one follows it; each way is compiled once and three keeps both. Turned on with no
+`world.supershader3d.debug`, it throws naming it. A program another plugin builds from `glsl()` (terrain3d's ground)
+keeps its looks, which paint each material's flat colour over themselves while `lookDebug` is 1.
+
+A game's `dev.html` turns it on with supershader3d's own panel, `supershader3d.panel.ts`: handed the page's lil-gui
+panel once, then the page's plugins every frame, it builds a `supershader3d` folder holding one checkbox,
+`lookDebug`, and writes it to `uniforms.lookDebug` every frame, so a scene entered later is drawn the same:
+
+```js
+import { panel as supershaderPanel } from '#plugins/supershader3d/supershader3d.panel.ts'
+const supershader = supershaderPanel(gui)
+// each frame, before page.frame
+supershader(page.client?.plugins)
+```
+
+### The cost view
+
+`uniforms.lookCost` paints the frame as heat by what it costs the GPU: 0 off, 1 material cost, 2 overdraw, 3
+triangles. `supershader3d.cost.ts` says it whole.
+
+- **Material cost.** The first time it goes above 0, and on `measure()`, each material is timed on the page's own GPU
+  with WebGL2's timer queries. A quad wearing its call's own material, lit as the scene is, is drawn `measure.draws`
+  times into a `measure.size`-square target, `measure.rounds` times, and the middle round is kept. The result is
+  milliseconds per million pixels. A plain unlit quad is timed the same way as the baseline. Each pixel is painted
+  by the cost of the material nearest the eye.
+- **Overdraw.** Each pixel is the sum of every shade that passed the depth test, in the scene's own order. A tile GPU
+  (Apple's) skips some of the opaque shades hidden behind others, so on one this is an upper bound.
+- **Triangles.** Each pixel is coloured by how many pixels long the triangle edges there are on screen: hot at
+  `triangles[0]` or less, cold at `triangles[1]`. It covers every mesh. Each geometry is given a `costEdge`
+  attribute the first time it is drawn in this setting.
+
+It is drawn as render3d's last finish pass, so no AO, bloom or tone mapping bends the colours. Other plugins' meshes,
+terrain3d's ground among them, are `other` in material cost and overdraw. A mesh posed by a `surfaced` material's own
+vertex code is drawn unposed. The numbers live in `world.supershader3d.cost`:
+
+```json
+"cost": {
+  "scale": [1, 10], "overdraw": [0, 30], "triangles": [1, 24],
+  "colours": [[0.05, 0.05, 0.35], [0, 0.6, 0.9], [0.1, 0.85, 0.2], [1, 0.9, 0], [1, 0.35, 0], [0.9, 0, 0.1]],
+  "other": [0.35, 0.35, 0.35], "unmeasured": [1, 0, 1], "empty": [0, 0, 0],
+  "measure": { "size": 512, "draws": 32, "rounds": 3, "distance": 4, "perFrame": 1 }
+}
+```
+
+`scale` and `overdraw` are `[cold, hot]` in ms per million pixels, `colours` 2 to 8 sRGB stops from cold to hot.
+`measure.perFrame` is how many materials are timed a frame. On ANGLE Metal one a frame repeats within about 5%;
+twelve a frame drifts upward through the batch. Turned on with no `cost`, it throws naming it. demo_world3d's dev
+page has it in its `cost` folder (lightlab gives the numbers above).
+
 ## Using it
 
 ### 1. Getting a looks file
@@ -108,8 +170,35 @@ A game ships the looks file and its pictures, and never loads the library. Each 
   `packLooks` (`scripts/pack-looks.ts`) on it before the game ships it. To add materials the glb does not draw (a
   glowing look a person wears), compose it again with the `looks` tool, the glb's materials first in the order the
   file lists them, then the new ones after. `games/demo_lights3d/assets/demo_lights3d.bake.ts` does both.
-- **A place for world3d**: the same build, every part of it copied in, its looks packed, and the scene's catalogue
-  and `world.world3d.place` written by the bake. `games/demo_world3d/assets/demo_world3d.bake.ts` does it.
+- **A place for world3d**: the same build, every part of it copied in, its looks made the game's by `bakeLooks` (below),
+  and the scene's catalogue and `world.world3d.place` written by the bake.
+  `games/demo_world3d/assets/demo_world3d.bake.ts` does it.
+
+#### From a game's bake file: `supershader3d.bake.ts`
+
+For a looks file pro-ng's build wrote, supershader3d does the rest. `plugins/supershader3d/supershader3d.bake.ts` is
+node's, imported by the bake file and never loaded by a page or named in a scene:
+
+```ts
+import type { Tools } from '#scripts/bake.ts'
+import { bakeLooks, listStack } from '#plugins/supershader3d/supershader3d.bake.ts'
+
+export default async (tools: Tools) => {
+  const looks = await bakeLooks(tools, { from: out, name, into })
+  listStack(scene.world.loader.assets, `${folder}looks/`, looks)
+}
+```
+
+- `bakeLooks(tools, { from, name, into })`: `<from>/<name>.looks.json`, the file pro-ng's build wrote, made supershader3d's
+  (`packLooks`) and written as `<into>/<name>.looks.json`. Every picture it lists is copied from `<from>/looks/` into
+  `<into>/looks/`, the folder made again first, and made one KTX2 array, `<name>.pictures.ktx2`, beside them; the file
+  is written with its `stack`. It logs each file it wrote and hands the file back.
+- `listStack(assets, url, looks)`: the scene's catalogue with every entry under `url` (the folder of the pictures, as the
+  catalogue names it, ending in `/`) taken out and the one `<name>_pictures` stack entry put in, which is what
+  supershader3d binds. The scene's catalogue is the bake's to write; this is its one entry of the looks.
+
+`games/demo_world3d` is the first bake to call them; the others still write the pack, the copies and the stack
+themselves, and move over one at a time.
 
 Each picture of the file is listed in the scene's catalogue as a `texture` entry named by its `asset`, colour
 pictures in sRGB and every other `"space": "linear"`, `"wrap": "repeat"`, `preload`ed. A bake can write the entries
@@ -159,10 +248,11 @@ world3d's place, the `looks` mod names it in place of `looks`, and world3d deliv
 | `idOf(name)`, `callOf(name)` | a material's number and call by its name, undefined for a name the file does not hold |
 | `looks()` | the file |
 | `glsl()` | the `all` call's preamble with its vertex side's varyings made plain globals, for another plugin's program that sets them itself |
-| `uniforms` | the one set every material and such a program binds: `lookView` (0 shaded, 1 each piece its own colour, 2 the relief, 3 the normal), `lookDebug` (1 draws every material in its flat colour), `lookTime`, `lookPictures`, `lookMeans`, `lookSettings` and the shared textures |
+| `uniforms` | the one set every material and such a program binds: `lookView` (0 shaded, 1 each piece its own colour, 2 the relief, 3 the normal), `lookDebug` (1 draws every surface in the debug look, below), `lookCost` (the cost view, below), `lookTime`, `lookPictures`, `lookMeans`, `lookSettings` and the shared textures |
 | `setting(material, name)`, `set(material, name, value)` | a setting's value, a number or `[r, g, b]`, and a new one written into the table for the next frame; each throws on a material or setting the file does not hold, `set` on a value of the wrong type |
 | `ready()` | the file has landed and every picture has landed or failed |
 | `glowmap()` | `{ texture, cells }` as the last frame drew it, undefined without one |
+| `costs()`, `measure()` | what the cost view has measured, `{ state, why, baseline, materials: [{ name, look, call, ms }] }`, undefined before `lookCost` first goes above 0; and every material timed again |
 
 `close` disposes every material and texture it made and gives the scene its hooks back.
 

@@ -42,7 +42,7 @@ const lod3d: Lod3d & { widest: number; remember: number } = {
     rocks: {
       on: ['land'], rows: { rock: { weight: 1, solid: 0.8, tall: 0.75 } },
       cell: 14, spacing: 14, seed: 7, density: 0.4, size: [1, 0.6], vary: 0.1,
-      mesh: { shape: { detail: 1, lumpy: [0.7, 0.3], squash: 0.7 }, colour: '#6a655e', lods: [0], shadow: 50, leaf: 0.5 },
+      mesh: { asset: 'rocks', lods: [0], shadow: 50, leaf: 0.5 },
     },
   },
 }

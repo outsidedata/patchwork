@@ -186,6 +186,22 @@ the game's grasses file grown on a test ground (flat, hills, a ridge, bare patch
 body or a car going round it, every number changed as it draws and saved into the file
 (`tools/workshop/README.md`).
 
+A grass is tuned in the game on its `dev.html` with grass3d's own panel, `grass3d.panel.ts`: handed the
+page's lil-gui panel once, then the page's plugins every frame, it builds a `grass` folder for each new
+client whose scene has grass. The folder has every number and colour of the grasses file, set on the
+loader's copy, which grass3d grows again as each one moves, and a button that copies the file as JSON.
+The folder comes back on the frame it is built, so the page can place it (mech puts it first and closes
+the rest):
+
+```js
+import { panel as grassPanel } from '#plugins/grass3d/grass3d.panel.ts'
+const grass = grassPanel(gui)
+// each frame
+grass(page.client?.plugins)
+```
+
+mech and wateringhole use it.
+
 demo_grass3d is a hatch driven through a meadow of it under skydome3d's sky and weather3d's wind; its
 `dev.html` tunes every number of its grasses file live and holds the camera at the feet, across the meadow, over a hill, into
 the wind and over the tracks.

@@ -92,6 +92,23 @@ written by it. Then decide, each one a choice in the scene and none in code:
   as `start` is for seats. Two of them never take one place: the place a row has taken is a field
   of that row, and a row chooses only among places no other row holds.
 
+Bake from the game's bake file: `bakeRig` of `plugins/anim/anim.bake.ts` does the export and the merge,
+and a game's `<game>.bake.ts` calls it and writes neither line itself:
+
+```ts
+import { bakeRig, drawable, playable } from '#plugins/anim/anim.bake.ts'
+const rig = path.join(import.meta.dirname, 'player.rig.json')
+// in the bake's default export, handed `tools`:
+await bakeRig(tools, { rig, into: import.meta.dirname, merge: true })
+```
+
+`into` is the folder the loader `model` entries read the glbs from. `merge: true` is for a rig anim plays
+by (it writes the table back into the rig); `false` for a rig only crowd3d plays clips from, whose table
+is dropped. `playable(rig, who, clips)` and `drawable(rig, who, body)` stop the bake, naming `who`, for a
+clip or a body a solver's file names that the rig does not have. A game that still has the two lines of
+its own is moved to `bakeRig` when its bake is next touched; the whole of it is `plugins/anim/README.md`,
+Baking from a game's bake file.
+
 Bake by hand:
 
 ```
@@ -108,7 +125,7 @@ whose `asset.generator` is not `gltfpack` was not made by this bake. The packing
 gltfpack 1.3 or later (`GLTFPACK`, else `gltfpack` on the PATH; the npm build in `node_modules` is
 never used), which `yarn health` checks. A game that bakes its rigs from a script of its own
 (`games/farm/assets/xbot.mjs`, `games/fighters/assets/fighter.mjs`) runs this export and
-`merge-table.mjs`, and packs nothing itself. `merge-table.mjs` writes the table into the rig in the rig's own layout (one-space
+`merge-table.mjs`, and packs nothing itself; a game's `<game>.bake.ts` calls `bakeRig` instead. `merge-table.mjs` writes the table into the rig in the rig's own layout (one-space
 indent, every array of plain values on one line); a plain `JSON.stringify` rewrites the whole file.
 Beside the table it writes what the export left next to `table.json`: the bodies' measured bones
 (`table.ends.json`) into `ends`, their blades' grips (`table.grips.json`) into `grips`, what each
@@ -193,6 +210,7 @@ to get a view are the wrong tools.
 | Mistake | What happens |
 |---|---|
 | Kind and catalogue names changed with the body | Every scene, rule and test that names them breaks; swap the FBX under the existing key. |
+| Blender line and merge written again in a game's bake file | Two copies of the bake to keep alike; call `bakeRig` (`plugins/anim/anim.bake.ts`). |
 | Table not written back after a hand bake | The rig's travel and hip heights stay the old body's. |
 | `JSON.stringify` on the rig | Thousands of lines of diff for a few numbers. |
 | Materials not checked after a bake | The character draws as chrome. |

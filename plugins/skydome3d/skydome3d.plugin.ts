@@ -135,8 +135,10 @@
 // way toward the body the key light shines from, sun or moon, and `keyColor`, its colour times its
 // intensity, a flash and all; `sky` and `ground`, the hemisphere light's two colours times its
 // intensity; `night`, the palette's. The same objects every frame, moved in place. `sky()` is a
-// probe for tests: the palette's numbers, the lights, the fog, the dome and the dome's uniforms. Both
-// are undefined until the sky has drawn its first frame. `close` takes all of it off the scene and
+// probe for tests: the palette's numbers, the lights, the fog, the dome and the dome's uniforms. `key()`
+// is the key light itself, the three.js DirectionalLight shining from the sun, the moon or `aim`, its
+// shadow box and all, for shadow3d (`skydome3d.shadow3d.ts`). All three are undefined until the sky
+// has drawn its first frame. `close` takes all of it off the scene and
 // disposes it, the environment and its generator too, empties the scene's `environment` and fog and
 // puts its environment intensity back to 1.
 import type * as THREE from 'three'
@@ -589,6 +591,7 @@ export function skydome3d() {
       shade()
     },
     light: () => (shown ? b!.light : undefined),
+    key: () => (shown ? b!.key : undefined),
     sky: () => (shown ? probe : undefined),
     aim(way?: number[]) {
       if (way === undefined) { aimed = undefined; return }

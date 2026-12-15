@@ -261,6 +261,9 @@
 //   at       [x, y, z] metres off the point, times the effect's `scale`; moved by an `{ effect, at }`.
 //   tint     its colour, an sRGB number as a layer's `tint` is, else the spawn's, else white.
 //   shadow   it casts shadows, which lights3d draws from its atlas.
+//   near     metres times the effect's `scale`, above 0 and below `distance`: its shadow's near, nothing nearer the
+//            lamp than this casting on it, so the glass, shade or candle round a lamp does not shadow its own light.
+//            Unwritten, three's own (0.5).
 //   flicker  from 0 to 1: its strength wavers between whole and `1 - flicker` of it, a flame's.
 //   spot     { angle, penumbra }: a spot light of three's own cone, pointed along the effect's `dir`,
 //            or straight down for one spawned with none, in place of a point light.
@@ -418,7 +421,7 @@ export type Emitter = {
 }
 export type Lamp = {
   at?: number[]; tint?: number; intensity: number; distance: number; decay: number
-  shadow?: boolean; flicker?: number; spot?: { angle: number; penumbra: number }
+  shadow?: boolean; near?: number; flicker?: number; spot?: { angle: number; penumbra: number }
 }
 export type Lit = { lamp: Lamp }
 // As the file writes it: every number a number or a driver's expression (the header, Drivers).
@@ -439,7 +442,7 @@ export const FIELDS = [
   'g', 'drag', 'pull', 'swirl', 'axis', 'pace', 'bounce', 'follow', 'flips', 'tint', 'tint1', 'tints', 'gain', 'a0', 'a1', 'fade', 'alphas', 'spin', 'origin', 'add', 'stretch', 'face', 'beam', 'carry', 'inherit', 'forces',
 ] as const satisfies readonly (keyof Emitter)[]
 export const REF = ['effect', 'at'] as const
-export const LAMP = ['at', 'tint', 'intensity', 'distance', 'decay', 'shadow', 'flicker', 'spot'] as const satisfies readonly (keyof Lamp)[]
+export const LAMP = ['at', 'tint', 'intensity', 'distance', 'decay', 'shadow', 'near', 'flicker', 'spot'] as const satisfies readonly (keyof Lamp)[]
 export const FORCE = [
   'g', 'drag', 'pull', 'swirl', 'axis', 'at', 'direction', 'anchor', 'falloff', 'range', 'noiseFrequency', 'noiseAmplitude',
   'turbulence', 'noiseScroll', 'wind', 'dragBySpeed', 'shell', 'toAxis', 'overLife', 'overAge',
@@ -502,9 +505,14 @@ const wordsOf = (l: Emitter): Word[] => {
 }
 const COUNTS: Record<string, number> = { dir: 3, axis: 3, jitter: 3, box: 6, at: 3, direction: 3, wind: 3, noiseScroll: 3 }
 
-// What `emit` hands back. `at`, `dir`, `to`, `floor` and `life` may be written, and its `drivers`
-// written into; `age` is read.
-export type Effect = { readonly name: string; at: number[]; dir?: number[]; to?: number[]; floor?: number; life: number; readonly drivers: Record<string, number>; readonly age: number }
+// What `emit` hands back. `at`, `dir`, `to`, `floor`, `life` and `lit` may be written, and its `drivers`
+// written into; `age` is read. `lit`, true from `emit`, is whether its lamps shine: false hides every lamp of it
+// (`visible`), which lights3d then lights nothing by and gives no shadow tile, and no shader is built again; its
+// particles fly on either way. `cast`, true from `emit`, is whether its lamps that say `shadow` cast one: false
+// keeps them shining with no shadow, so lights3d gives them no shadow tile. `lightmap`, -1 from `emit`, is the number of
+// the light map its lamps' light is baked into, put on each lamp as its `userData.lightmap`: lights3d leaves a lamp's
+// light off the surfaces drawn by its own light map (`lights3d.plugin.ts`), and -1 is none.
+export type Effect = { readonly name: string; at: number[]; dir?: number[]; to?: number[]; floor?: number; life: number; lit: boolean; cast: boolean; lightmap: number; readonly drivers: Record<string, number>; readonly age: number }
 
 type Live = Effect & {
   age: number; tint?: number; scale: number; die: Die
@@ -790,6 +798,8 @@ function lamped(name: string, i: number, l: Driven<Lit>, numbers: (v: unknown, w
   if (lamp.at !== undefined && !(Array.isArray(lamp.at) && lamp.at.length === 3)) throw new Error(`${at} has a lamp at ${JSON.stringify(lamp.at)}, and particle3d reads 3 numbers`)
   if (lamp.flicker !== undefined && !said(lamp.flicker) && !(lamp.flicker >= 0 && lamp.flicker <= 1)) throw new Error(`${at} has a lamp whose flicker is ${lamp.flicker}, and it is from 0 to 1`)
   if (said(lamp.shadow)) throw new Error(`${at} has a lamp whose shadow is ${JSON.stringify(lamp.shadow)}, and shadow is on or off, which no driver drives`)
+  if (lamp.near !== undefined && !said(lamp.near) && !said(lamp.distance) && !(lamp.near > 0 && lamp.near < lamp.distance))
+    throw new Error(`${at} has a lamp whose near is ${lamp.near}, and it is above 0 and below its distance ${lamp.distance}`)
   const s = lamp.spot
   if (s !== undefined && !(s && typeof s === 'object' && (said(s.angle) || (s.angle > 0 && s.angle <= Math.PI / 2)) && (said(s.penumbra) || (s.penumbra >= 0 && s.penumbra <= 1)) && Object.keys(s).length === 2))
     throw new Error(`${at} has a lamp whose spot is ${JSON.stringify(s)}, and particle3d reads { angle, penumbra }, an angle above 0 and no more than π/2 and a penumbra from 0 to 1`)
@@ -1037,7 +1047,7 @@ export function particle3d() {
     const fx: Live = {
       name, at: [...at], dir: s.dir ? [...s.dir] : undefined, to: s.to ? [...s.to] : undefined, life: s.life ?? 0, drivers: drivers ?? { ...s.drivers }, age: 0,
       tint: s.tint, scale: s.scale ?? 1, floor: s.floor, die: seeded(seed), bursts: [], last: [], held: [], uses: new Set(), parts: 0, server,
-      from: s.from, fly: s.fly, land: s.land && structuredClone(s.land), landed: false, vel: [0, 0, 0],
+      from: s.from, fly: s.fly, land: s.land && structuredClone(s.land), landed: false, lit: true, cast: true, lightmap: -1, vel: [0, 0, 0],
     }
     if (fx.from !== undefined) fx.life = Infinity
     if (fx.fly !== undefined) fx.life = flight(name, fx.at, fx.to, fx.fly)
@@ -1571,7 +1581,10 @@ export function particle3d() {
         light.intensity = l.intensity * (1 - (l.flicker ?? 0) * w)
         light.distance = l.distance * fx.scale
         light.decay = l.decay
-        light.castShadow = !!l.shadow
+        light.castShadow = !!l.shadow && fx.cast
+        if (l.near !== undefined) light.shadow.camera.near = l.near * fx.scale
+        light.visible = fx.lit
+        light.userData.lightmap = fx.lightmap
         if (l.spot) {
           const d = unit(fx.dir ?? [0, -1, 0])
           light.angle = l.spot.angle
@@ -1919,8 +1932,16 @@ export function particle3d() {
       if (s.age !== undefined) fx.age = s.age
       return fx
     },
+    // Whether the effects file has been read, every file it lists with it.
+    ready(): boolean { return !!file },
     // Whether the effects file has an effect of this name; false until it has been read.
     has(effect: string): boolean { return !!file && effect in file.effects },
+    // The lamps of an effect of the file as the file writes them, each number a number or a driver's expression;
+    // one the file has none of throws.
+    lamps(effect: string): readonly Driven<Lamp>[] {
+      if (!file || !(effect in file.effects)) throw new Error(`particle3d: the effects file has no effect ${effect}`)
+      return split(file.effects, effect).lamps
+    },
     // A driver of the effects file held at `value` from the next frame, in place of what the file and the
     // ledger row say; with no value, let go back to them. One the file has none of throws that frame.
     drive(name: string, value?: number) {

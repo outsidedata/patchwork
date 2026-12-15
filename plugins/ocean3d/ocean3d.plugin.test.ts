@@ -6,7 +6,8 @@
 //
 // The mods are imported as a game's are, by scenemanager's `load` of a scene naming them: `sky()`
 // loads `sea`, a manager's one child this test writes, with a real sky over the sea, whose
-// `world.ocean3d.mods` name skydome3d's light and wind and terrain3d's land. It is loaded before all.
+// `world.ocean3d.mods` name skydome3d's light and wind, terrain3d's land and shapes3d's things and behaviors.
+// It is loaded before all.
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -20,7 +21,7 @@ import { written } from '#plugins/loader/loader.sim.ts'
 import { render3d } from '#plugins/render3d/render3d.plugin.ts'
 import type { Weather } from '#plugins/skydome3d/skydome3d.sim.ts'
 import { RES, spectrum } from './ocean3d.sim.ts'
-import { disc, ocean3d, radii, type Fixed, type Numbers } from './ocean3d.plugin.ts'
+import { disc, ocean3d, radii, THINGS, type Fixed, type Numbers } from './ocean3d.plugin.ts'
 
 type Draw = { name: string; values: Record<string, unknown>; target: THREE.WebGLRenderTarget | null; camera: THREE.Camera }
 const gpu = vi.hoisted(() => ({ renderers: [] as any[], draws: [] as Draw[] }))
@@ -79,7 +80,7 @@ const top: Scene = {
 }
 const seaScene = {
   world: {
-    ocean3d: { ...SEA, mods: MODS },
+    ocean3d: { ...SEA, mods: { ...MODS, things: ['shapes3d'], behaviors: ['shapes3d'] } },
     skydome3d: { day: 1200, weathers: 'weathers', soak: 6, dry: 45, lay: 55, melt: 90, gusts: [3, 7, 11], bolt: { lasts: [0.1, 0.2], out: [300, 900] } },
     loader: { assets: { weathers: { type: 'json', url: WEATHERS, preload: true } } },
   },
@@ -700,4 +701,79 @@ test('a brush held over the tile never starts its bake again: each bake runs to 
   expect(tile.data.every(v => v === Math.round((28 / 64) * 255))).toBe(true)
   frame()
   expect(tile.next).toBeUndefined()
+})
+
+// ---------------------------------------------------------------- things in the water
+
+// A page whose scene has shapes3d's shapes in its sea: `rows` of the kinds below, and `world.ocean3d` naming
+// `mods` over the sea's own and giving `wash`.
+function harbour(rows: { kind: string; pos: number[]; yaw?: number }[], mods: Record<string, string[]>, wash?: Numbers['wash']) {
+  const p = page()
+  const world = p.plugins.wire.scene.world
+  world.shapes3d = { kinds: { pile: { shape: { cylinder: { radius: 0.5, height: 6 } } }, crate: { shape: { box: { size: [2, 1, 4] } } } } }
+  world.ocean3d = { ...world.ocean3d, mods: { ...MODS, ...mods }, ...(wash ? { wash } : {}) }
+  rows.forEach((r, i) => p.plugins.wire.rows.push({ id: 10 + i, kind: r.kind, data: { pos: r.pos, yaw: r.yaw ?? 0 } }))
+  return p
+}
+const BOTH = { things: ['shapes3d'], behaviors: ['shapes3d'] }
+// Thing `s` of the things' texture: its first texel, and its numbers after.
+const packed = (data: Float32Array, s: number, size: number) => ({ head: [...data.slice(s * THINGS * 4, s * THINGS * 4 + 4)], numbers: [...data.slice(s * THINGS * 4 + 4, s * THINGS * 4 + 4 + size)] })
+
+test('the things at the surface are kept, the nearest `count` to the disc packed with their word and circle, and the colour pass raises its foam cover round them; the texture is written again only when the disc recentres', () => {
+  const { me, frame, eye } = harbour([
+    { kind: 'pile', pos: [400, -3, 0] },        // at the surface, far
+    { kind: 'crate', pos: [6, -0.5, -8], yaw: 0.5 }, // at the surface, near
+    { kind: 'pile', pos: [2, -3, -12] },        // at the surface, nearest but one
+    { kind: 'crate', pos: [3, 9, -8] },         // 9 m over the water: not at the surface
+    { kind: 'pile', pos: [3, -20, -8] },        // its top 14 m under: not at the surface
+  ], BOTH, { width: 1.5, count: 2, rise: 2 })
+  frame()
+  const { wash, uniforms, colour } = me.sea()!
+  expect(wash!.kept).toHaveLength(3)
+  const words = wash!.words
+  expect(uniforms.oceanThingCount.value).toBe(2)
+  expect(uniforms.oceanWashWidth.value).toBe(1.5)
+  expect(uniforms.oceanThings.value).toBe(wash!.texture)
+  const crate = packed(wash!.data, 0, 7), pile = packed(wash!.data, 1, 5)
+  expect(crate.head).toEqual([words.indexOf('box'), 6, -8, Math.fround(Math.hypot(2, 4) / 2)])
+  expect(crate.numbers).toEqual([6, -0.5, -8, 2, 1, 4, 0.5])
+  expect(pile.head).toEqual([words.indexOf('cylinder'), 2, -12, 0.5])
+  expect(pile.numbers).toEqual([2, -3, -12, 0.5, 6])
+  const f = colour.material.fragmentShader
+  for (const w of words) expect(f).toContain(`float ${w}Gap( int s, vec3 p )`)
+  expect(f).toContain('if ( dot( d, d ) > r * r ) continue;')
+  expect(f).toContain('for ( int s = 0; s < oceanThingCount; s++ )')
+  expect(f.indexOf('cover = max( cover, oceanWash( vOceanWorld ) );')).toBeGreaterThan(f.indexOf('oceanFoamJ.y'))
+  expect(f.indexOf('cover = max( cover, oceanWash( vOceanWorld ) );')).toBeLessThan(f.indexOf('float foam = cover'))
+  // a frame on with the disc where it was: nothing written
+  const version = wash!.texture.version
+  frame()
+  expect(wash!.texture.version).toBe(version)
+  // the camera out by the far pile: the disc recentres, and the pile there is the nearest
+  eye().x = 400
+  frame()
+  expect(wash!.texture.version).toBeGreaterThan(version)
+  expect(packed(wash!.data, 0, 5).numbers).toEqual([400, -3, 0, 0.5, 6])
+  const all = [wash!.texture]
+  const disposed: unknown[] = []
+  for (const x of all) x.addEventListener('dispose', () => disposed.push(x))
+  me.close()
+  expect(disposed).toEqual(all)
+})
+
+test('with no things named the sea meets nothing: its shader and its uniforms have nothing of the wash', () => {
+  const { me, frame } = harbour([{ kind: 'pile', pos: [2, -3, -12] }], {})
+  frame()
+  const { wash, uniforms, colour } = me.sea()!
+  expect(wash).toBeUndefined()
+  expect(uniforms.oceanThings).toBeUndefined()
+  expect(colour.material.fragmentShader).not.toContain('oceanThing')
+  expect(colour.material.fragmentShader).not.toContain('oceanWash')
+})
+
+test('things named with no wash throw naming it, and a thing of a word nothing delivers throws naming the word', () => {
+  const rows = [{ kind: 'pile', pos: [2, -3, -12] }]
+  expect(() => harbour(rows, BOTH).frame()).toThrow('ocean3d is handed things, and world.ocean3d gives no wash { width, count, rise } to draw their foam by')
+  expect(() => harbour(rows, { things: ['shapes3d'] }, { width: 1.5, count: 2, rise: 2 }).frame())
+    .toThrow('ocean3d has no behavior for a thing of the word cylinder: no plugin world.ocean3d.mods.behaviors names delivers it')
 })

@@ -19,6 +19,11 @@
 // It draws through anim's models (`plugins.anim.model`), render3d's scene, box3d's `follow` and
 // particle3d's `emit`, and reads a body's model as anim posed it this frame: it is listed after anim,
 // box3d and particle3d, and before render3d.
+//
+// A labelled mesh is never culled (a crawl carries the body out of the sphere three measures round its rest
+// pose), so it says where it is in `userData.bounds`, written each `afterTick` while its model is in a scene:
+// the sphere round its bones as they stand, grown by the farthest any vertex stood from a bone that holds it,
+// in that bone's own frame as bound, times the largest scale a bone carries.
 import type * as THREE from 'three'
 import type { Plugins } from '#engine/browser.ts'
 import type { Row } from '#engine/engine.ts'
@@ -34,7 +39,8 @@ const LIMBS: [string, string][] = [
 ]
 
 // One skinned mesh of a body: its full list of corners, three to a triangle, and each triangle's limb.
-type Labelled = { mesh: THREE.SkinnedMesh; full: Uint32Array; limb: string[] }
+// `reach`: the farthest any vertex stood from a bone that holds it (`reachOf`)
+type Labelled = { mesh: THREE.SkinnedMesh; full: Uint32Array; limb: string[]; reach: number }
 type Land = (plugins: Plugins) => { height(x: number, z: number): number } | undefined
 
 // The limb of a bone: the first of LIMBS whose bone it is or is under, else the torso.
@@ -48,7 +54,32 @@ function limbOf(bone: THREE.Object3D): string {
 
 // Every skinned mesh under `root` given geometry of its own (a model's clones share it) and every
 // triangle its limb.
-function label(root: THREE.Object3D): Labelled[] {
+// The farthest any vertex of a skin stood from a bone that holds it, in that bone's own frame as bound.
+function reachOf(T: typeof THREE, mesh: THREE.SkinnedMesh) {
+  const g = mesh.geometry, pos = g.getAttribute('position'), si = g.getAttribute('skinIndex'), sw = g.getAttribute('skinWeight')
+  const inverses = mesh.skeleton.boneInverses, v = new T.Vector3(), local = new T.Vector3()
+  let far = 0
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i).applyMatrix4(mesh.bindMatrix)
+    for (let k = 0; k < 4; k++) if (sw.getComponent(i, k) > 0) far = Math.max(far, local.copy(v).applyMatrix4(inverses[si.getComponent(i, k)]).length())
+  }
+  return far
+}
+// Where a skin is as its bones stand, their world matrices up to date: the sphere round its bones, grown by its
+// reach times the largest scale a bone carries, and for a skin bound detached carried on to where it stands.
+function boundOf(T: typeof THREE, mesh: THREE.SkinnedMesh, reach: number, into: THREE.Sphere) {
+  const box = new T.Box3(), at = new T.Vector3()
+  let scale = 0
+  for (const b of mesh.skeleton.bones) {
+    box.expandByPoint(at.setFromMatrixPosition(b.matrixWorld))
+    scale = Math.max(scale, b.matrixWorld.getMaxScaleOnAxis())
+  }
+  box.getBoundingSphere(into).radius += reach * scale
+  if (mesh.bindMode === T.DetachedBindMode) into.applyMatrix4(new T.Matrix4().multiplyMatrices(mesh.matrixWorld, mesh.bindMatrixInverse))
+  return into
+}
+
+function label(T: typeof THREE, root: THREE.Object3D): Labelled[] {
   const out: Labelled[] = []
   root.traverse(o => {
     const m = o as THREE.SkinnedMesh
@@ -57,6 +88,7 @@ function label(root: THREE.Object3D): Labelled[] {
     // three culls a mesh by a sphere measured round its rest pose; a crawl carries the body out of it,
     // and the mesh would blink out on every lap of the clip.
     m.frustumCulled = false
+    m.userData.bounds = new T.Sphere()
     const g = m.geometry
     const si = g.getAttribute('skinIndex'), sw = g.getAttribute('skinWeight')
     const boneLimb = m.skeleton.bones.map(limbOf)
@@ -74,7 +106,7 @@ function label(root: THREE.Object3D): Labelled[] {
       const a = vertLimb(full[t]), b = vertLimb(full[t + 1]), c = vertLimb(full[t + 2])
       limb.push(b === c ? b : a)
     }
-    out.push({ mesh: m, full, limb })
+    out.push({ mesh: m, full, limb, reach: reachOf(T, m) })
   })
   return out
 }
@@ -129,10 +161,10 @@ function bake(T: typeof THREE, body: Labelled[], limbs: string[]): THREE.Group {
 export function dismember3d() {
   // Each model's labelled meshes, labelled once per model: anim builds a body's model once, and again
   // only when its rig changes, which is a new model.
-  const labels = new WeakMap<THREE.Object3D, Labelled[]>()
-  const labelled = (root: THREE.Object3D) => {
+  const labels = new Map<THREE.Object3D, Labelled[]>()
+  const labelled = (T: typeof THREE, root: THREE.Object3D) => {
     let parts = labels.get(root)
-    if (!parts) labels.set(root, parts = label(root))
+    if (!parts) labels.set(root, parts = label(T, root))
     return parts
   }
   // What each body last drew without, so its triangle lists are rebuilt only when that changes.
@@ -154,7 +186,7 @@ export function dismember3d() {
     if (!root) return undefined
     const T: typeof THREE = plugins.render3d.THREE
     root.updateMatrixWorld(true)
-    const world = bake(T, labelled(root), row.data.limbs)
+    const world = bake(T, labelled(T, root), row.data.limbs)
     const back = new T.Matrix4().compose(new T.Vector3().fromArray(row.data.pos), new T.Quaternion().fromArray(row.data.rot).normalize(), new T.Vector3(1, 1, 1)).invert()
     for (const m of world.children) (m as THREE.Mesh).geometry.applyMatrix4(back)
     plugins.render3d.scene.add(world)
@@ -186,7 +218,7 @@ export function dismember3d() {
         const was = drawn.get(row.id)
         if (was && was.root === root && was.off === off) continue
         drawn.set(row.id, { root, off })
-        show(labelled(root), row.data.off ?? [])
+        show(labelled(plugins.render3d.THREE, root), row.data.off ?? [])
       }
       const live = new Set<number>()
       for (const row of plugins.wire.rows) {
@@ -204,7 +236,19 @@ export function dismember3d() {
       }
       for (const id of drawn.keys()) if (!plugins.wire.rows.some(r => r.id === id)) drawn.delete(id)
     },
+    // Where each labelled mesh is this frame; a model taken out of its scene forgotten.
+    afterTick(plugins: Plugins) {
+      const T: typeof THREE = plugins.render3d.THREE
+      for (const [root, parts] of labels) {
+        let top = root
+        while (top.parent) top = top.parent
+        if (!(top as THREE.Scene).isScene) { labels.delete(root); continue }
+        root.updateWorldMatrix(true, true)
+        for (const p of parts) boundOf(T, p.mesh, p.reach, p.mesh.userData.bounds as THREE.Sphere)
+      }
+    },
     close(plugins: Plugins) {
+      labels.clear()
       for (const [id, world] of made) {
         plugins.box3d.drop(id)
         plugins.render3d.scene.remove(world)

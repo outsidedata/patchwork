@@ -66,8 +66,10 @@ then the bake. Nothing in motion3d's code changes for a new motion.
      "hit"` over a run, breathing on `"when": ["!pushed"]`.
    - `warp`: a one-shot bent from where the body is onto where it must be by `until`, a time of its
      clip (seconds, `"NN%"`, or a moment: `"strike"`, `"plant"`). On the triangles, `{ until, reach,
-     turn, accel }` (metres, degrees, m/s²): an attack whose blow at `until` lands on the row's
-     `target` (the rule sets it). On a space's point, `{ until }` alone: a vault or a station begun
+     turn, accel, short }` (metres, degrees, m/s², metres): an attack whose blow at `until` lands `short`
+     metres before the row's `target` (the rule sets it), on the line from the body: what strikes past the
+     limb (a blade past the hand) and the width of the body struck. A jab pulls a little (`reach` under a
+     metre); a gap-closer, a running or jumping attack, pulls far; a cast or a block gives no warp. On a space's point, `{ until }` alone: a vault or a station begun
      where the body stands, facing as it faces, and on its point by `until` with no snap. The one given
      the other's fields throws.
    - `begin`, `end`: times of a one-shot's clip it begins at and is over at (a start handed to the walk
@@ -109,12 +111,24 @@ A motion that needs a number of the kind finds it in the scene, not the motion3d
   by another goes on from the pose drawn.
 - `world.motion3d.kinds.<kind>.lean`: `{ most, ease }`, radians and seconds, a body on the triangles
   leaned into its turns.
+- `world.motion3d.kinds.<kind>.pace`: 0 to 1, the share of a step the body runs at while its row's
+  `stop` lasts (a blow's freeze, hitstop). A row frozen whose kind gives none throws.
 - `world.motion3d.kinds.<kind>.capsules`: `[{ from, to, radius }]` between bones, or `{ bone, at,
   radius }`, a ball a bone carries: the body as gpgpu3d holds it, so a cape drapes on it and hair lies
   on it.
 - `world.kinematics3d.kinds.<kind>.move`: `{ accel, turnRate, turnMax?, still, reverse? }`.
 - `world.kinematics3d.kinds.<kind>.jump`: `{ jumpH, jumpVelocityBoostMagnitude, cut? }`. The second is
   what a jump's speed across is multiplied by: 1 keeps it, 0 jumps straight up.
+
+## A blade melee3d sweeps
+
+`world.melee3d.kinds.<row kind>: { motion3d: { blades: { <prop>: { glb } } } }` and `world.melee3d.mods:
+{ behaviors: ['motion3d', ...] }` (`plugins/motion3d/motion3d.melee3d.ts`): the carried prop named there
+is a blade, its `guard` and `tip` empties its ends, `glb` a loader `binary` entry of the prop's file. A
+clip with a `blow` window lands while it is open; with nothing carried, the kind's `strikers` are its fists
+and shins. The rule calls fight3d's `strike(w, me, dt)` after `drive` (`world.fight3d.mods.swing: 'melee3d'`),
+which lands each blow on the struck body's `hit` and freezes the striker; `games/demo_fight3d` does
+(`plugins/fight3d/README.md`).
 
 ## Hair, fabric and what the GPU meets
 

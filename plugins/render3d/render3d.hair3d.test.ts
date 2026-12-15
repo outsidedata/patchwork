@@ -58,4 +58,20 @@ test('the word skinned is the skin of a three SkinnedMesh: in metres, on its ske
   expect(pose.bones).toBe(mesh.skeleton.boneTexture)
   expect(pose).toMatchObject({ first: -1, copies: 1 })
   expect(behaviors().skinned(plugins, mesh)).toBe(skin)
+
+  // Where it is: every vertex, as three skins it, inside the pose's sphere, with the tip bone turned and grown
+  // half again and the armature carried off.
+  mesh.normalizeSkinWeights()
+  tip.rotation.z = 1.2
+  tip.scale.setScalar(1.5)
+  armature.position.set(3, 1, -2)
+  armature.updateMatrixWorld(true)
+  mesh.updateMatrixWorld(true)
+  const bounds = skin.pose().bounds, at = new THREE.Vector3(), position = g.getAttribute('position')
+  for (let i = 0; i < position.count; i++) {
+    mesh.applyBoneTransform(i, at.fromBufferAttribute(position, i)).applyMatrix4(mesh.matrixWorld)
+    expect(bounds.containsPoint(at)).toBe(true)
+  }
+  // the bones half a metre apart, grown by the farthest corner, 70.7 units from its bone, at the tip's scale of 0.015
+  expect(bounds.radius).toBeCloseTo(0.25 + Math.hypot(50, 50) * 0.015, 4)
 })

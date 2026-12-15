@@ -45,7 +45,8 @@ through particle3d's `emit`. `fire(pattern, at, dir)` on the page draws a previe
    one `volley3d` row (`{ "next": 0, "live": [] }`), catalogue the patterns file, and give
    `world.volley3d: { patterns, hold, mods: { shoot: 'hitscan3d', bodies: 'hitscan3d' } }`.
 2. In the shooter's rule: `fire(w, 'rocket', muzzle, aim, { from: me.id, n: me.data.shots++, skip:
-   [me.id], hurt: { damage: 50, by: me.id } })`.
+   [me.id], hurt: { damage: 50, by: me.id } })`; with `wait: seconds` the round sits where it was fired,
+   unflown and undrawn, until it leaves.
 3. Give every kind a round can hurt a `hit` act that reads the `Struck`.
 
 ## Plugins it works with
@@ -53,6 +54,10 @@ through particle3d's `emit`. `fire(pattern, at, dir)` on the page draws a previe
 - **hitscan3d**: its mod `hitscan3d.volley3d.ts` (`world.volley3d.mods: { shoot: 'hitscan3d', bodies:
   'hitscan3d' }`) has rounds meet and hurt what a shot meets (ground, solids, bodies) in the present,
   and hands the bodies a splash reaches and a guided round turns toward.
+- **guns3d**: its mod `volley3d.guns3d.ts` (named in `world.guns3d.mods.behaviors`) delivers the flight
+  word `volley`, `{ pattern, range, release }`: a gun that launches its round (an RPG-7) puts it on the
+  ledger with `fire`'s `wait`, so it leaves at its shot clip's `release` and from where that clip hands it
+  on, placed down the gun's sights, and flies to what the reticle covers.
 - **particle3d**: draws every round's body, trail and burst.
 - **loader**: the patterns file.
 - **volley2d** is the 2D counterpart.

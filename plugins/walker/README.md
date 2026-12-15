@@ -118,6 +118,9 @@ In horde, the farmers' rules went from 0.182 ms a step for 12 to 0.048 ms, and 1
 
 ## Plugins it works with
 
+- **fight3d**: the mod `walker.fight3d.ts` (`world.fight3d.mods: { behaviors: ['walker'] }`) delivers the word
+  `walker`, a struck body walker moves: a blow's shove carried across the ground (`carry`), stopped by what
+  stops a walk, and the walk back home (`seek`).
 - **gpgpu3d**: the mod `walker.gpgpu3d.ts` (`world.gpgpu3d.mods: { things: ['walker'], behaviors:
   ['shapes3d'] }`) hands gpgpu3d every walking body as an upright `cylinder` (shapes3d's word) of its
   kind's `radius` and `height` on its `pos`, so what is moved on the GPU meets it.
@@ -132,6 +135,9 @@ In horde, the farmers' rules went from 0.182 ms a step for 12 to 0.048 ms, and 1
   `world.lod3d.remember` how many tiles it keeps. As `fixed`, an agent's map asks for them once a tile.
 - **shapes3d**: the mod `shapes3d.walker.ts` (`mods: { fixed: 'shapes3d', behaviors: 'shapes3d' }`)
   makes its cylinders and boxes solid, delivering `box`.
+- **swimmer3d**: the mod `walker.swimmer3d.ts` (`world.swimmer3d.mods: { wade: 'walker', walk: 'walker'
+  }`) hands swimmer3d's `move` a row's walker `wade` and walker's `walk`, so a body walks on land and
+  swims once the water is deeper than its wade.
 - **hitscan3d**: walker's mod `walker.hitscan3d.ts` (`world.hitscan3d.mods: { bodies: 'walker' }`)
   hands each body as an upright cylinder of its `radius` and `height`.
 - **ragdoll3d**: walker's mod `walker.ragdoll3d.ts` (`world.ragdoll3d.mods: { gravity: 'walker' }`)

@@ -1662,6 +1662,11 @@ ws@^8.18.0:
   resolved "https://registry.yarnpkg.com/ws/-/ws-8.21.3.tgz#660b4faddb6a3e575c86e078126919961f4de4fc"
   integrity sha512-201TZ/kPWxoPr/OKWjquZR1SWKXcvxdH+e1xrx89b3YbmzLMFCLfnaG1HFIgWzJOEWZ7MvpK++odZufgYR50Rw==
 
+xatlas-wasm@0.2.0:
+  version "0.2.0"
+  resolved "https://registry.yarnpkg.com/xatlas-wasm/-/xatlas-wasm-0.2.0.tgz#8a81f865c9a6838a62cd0fcce5c9c479bce617b1"
+  integrity sha512-0hiBM8Onf+LrLX6JvOMfJfYw03HKx3D0ZRsfUeITZIvnLgpNN9iGbPQdM53nzmfev/H+T81R0ur/A1IxeNvO6Q==
+
 xml-name-validator@^5.0.0:
   version "5.0.0"
   resolved "https://registry.yarnpkg.com/xml-name-validator/-/xml-name-validator-5.0.0.tgz#82be9b957f7afdacf961e5980f1bf227c0bf7673"

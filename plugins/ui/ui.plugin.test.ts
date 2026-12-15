@@ -197,10 +197,7 @@ test('show makes a thing once, named by its key, hands it back every frame it is
   expect(again).not.toBe(first)
 })
 
-test('one key is one thing: shown twice in a frame throws, and so does a child show did not hand out', () => {
-  const { me, frame } = start()
-  expect(() => frame(() => { me.show('tl', 'a', () => new PIXI.Container()); me.show('tl', 'a', () => new PIXI.Container()) }))
-    .toThrow('ui showed tl a twice in one frame')
+test('a child show did not hand out throws', () => {
   const other = start()
   expect(() => other.frame(() => { other.me.show('tr', 'a', () => new PIXI.Container()); other.me.panel('tr').addChild(new PIXI.Container()) }))
     .toThrow('ui panel tr holds a child show did not hand out')

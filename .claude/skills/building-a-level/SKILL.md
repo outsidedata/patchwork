@@ -98,10 +98,12 @@ Each one's header says what it reads and from where; read it before using the pl
 - `grass3d`, a meadow of grass blades on terrain3d's land wherever each grass's rules and the paint's
   `cover` let it grow (a painted road's 0 keeps it off the road); nothing walks round it or is stopped by
   it. No row. The whole of it is `using-grass3d`.
-- `lod3d`, trees, clumps and boulders, each where a hash of its cell puts it, from the layers of
+- `lod3d`, trees, clumps, boulders and items, each where a hash of its cell puts it, from the layers of
   `world.lod3d`, on the surfaces its mods name (terrain3d's `land`, shapes3d's shapes) or round
-  another layer's instances, drawn by instances3d (each layer's `mesh`); the instances of a row that
-  gives `solid` are walked round (`lod3d.walker.ts`). No row.
+  another layer's instances, drawn by the word each layer gives (instances3d's `mesh`, item3d's `item`,
+  particle3d's `emitter`); the instances of a row that gives `solid` are walked round, shot and driven
+  into through lod3d's mods on walker, hitscan3d, box3d and cover3d. No row. The whole of it is
+  `using-lod3d`.
 - `solids`, still models: every row of a kind `world.solids.kinds` names is drawn from its model, a
   `json` entry, at the row's `pos` and `yaw`. A prop is an actor of such a kind, standing on the
   land `world.solids.mods: { land: 'terrain3d' }` names.

@@ -22,6 +22,10 @@
 # The last pose is keyed again on the frame after it, so a clip of one pose lasts a frame, as every clip
 # lasts more than none; the frames are 30 a second, as anim's export samples every clip. The FBX holds the
 # armature alone, its one take named `__POSES`.
+#
+# The FBX's bones stand at rest when it is written (the body keyed at rest on frame -1, outside the take),
+# since every reader takes the bones as written for their rest: written on the last pose, every pose read
+# back had the last pose's turns taken off it.
 import bpy
 import json
 import math
@@ -127,6 +131,16 @@ for f, pose in enumerate(frames):
         if pb is hips:
             pb.keyframe_insert('location', frame=f)
 scene.frame_start, scene.frame_end = 0, len(frames) - 1
+# The FBX's bones are written as the body stands when it is written, and every reader (Blender's importer, so
+# anim's export; three's FBXLoader, so the lab) takes that as their rest and reads each frame against it. So
+# the body is keyed at rest on the frame before the clip, which the export leaves out, and stands there.
+for pb in bones:
+    pb.rotation_quaternion = (1, 0, 0, 0)
+    pb.location = (0, 0, 0)
+    pb.keyframe_insert('rotation_quaternion', frame=-1)
+    if pb is hips:
+        pb.keyframe_insert('location', frame=-1)
+scene.frame_set(-1)
 
 bpy.ops.object.select_all(action='DESELECT')
 arm.select_set(True)

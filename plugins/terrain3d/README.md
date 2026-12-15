@@ -38,12 +38,20 @@ The field file:
 - `surfaces`: what a `surface` stroke paints: `colour`, `cover` (the share of lod3d's tries kept, 0 on a road),
   `grip`, `drag`, `drivers` (numbers it hands what is on it, each a particle3d driver of the effects
   thrown there: a mud's `tint`), `mark`, `edge`.
+- `heightmaps`: grey PNGs added to the program's ground before `layers`, each `{ map, at, anchor,
+  size, scale }`: `map` a loader `pixels` entry, `anchor` [u, v] the point of the picture on `at` ([0, 0] its
+  top-left, [1, 1] its bottom-right), `size` the metres across its width (its own resolution), `scale` the
+  metres a pixel moves the ground: 128 nothing, 0 down by `scale`, 255 up by it. Overlaps add, and the brush
+  strokes lie over them. demo_terrain3d's `heights` scene shows three.
 - `layers`: squares of painted ground, each `{ at, size, px, strokes }`, baked from their strokes
   deterministically. A stroke is `{ verb, radius, hardness, strength, level, surface, path }`, `verb`
   one of `raise`, `lower`, `flatten`, `smooth`, `bench` (flat across the path, following the hill
   along it: a road), `surface` and `erase`. Erased ground is gone: `heightAt` and `rawAt` answer
   `ERASED` (−1e9) there, so a shape standing in it (a basement's floor) is always the higher. The
   finest ring leaves out the cells over it; every other ring draws the ground whole.
+  A stroke given `box: [x, z, width, depth]` in place of `path` and `radius` acts on every point
+  inside that rectangle in full and on nothing outside it, so a square pad is one stroke:
+  `{ "verb": "flatten", "box": [1000, -1000, 236, 236], "level": 162.93, … }`.
 
 The queries take `w`: `heightAt`, `rawAt` (under water too), `depthAt`, `normalAt`, `restsAt` (the
 mean of a span square's corners, so a body stands still over rough ground), `paintAt` (`{ weight,
@@ -72,7 +80,8 @@ per pixel and dressed by render3d, so the sky's weather and lights reach them.
   the first place before anything is shown.
 - `task(url, input)` lends the workers to other plugins.
 
-It hands out `land`, `rings`, `building()`, `shown()`, `prepare`, `prepared`, `unprepare`, `task`,
+It hands out `land`, `rings`, `building()`, `shown()`, `made()` (how many times its rings have been made, a
+ring swapped in or the rings first put on the scene), `prepare`, `prepared`, `unprepare`, `task`,
 `bake`, `baked`, `focus`, `carry`, and `ground`: `{ height, raw, depth, at, cover, drivers, mark, ramp,
 rules, edits, ray, mix, layers, shown, prepare, prepared, unprepare, task }` over this client's land.
 
@@ -97,6 +106,10 @@ terrain3d hands its ground to almost every 3D plugin through a mod of its own:
 - **box3dvehicle** (`terrain3d.box3dvehicle.ts`: `land`, `grip`, `drag`): tracks, the ground under each wheel's effects and its drivers, and tyre grip.
 - **hitscan3d** (`terrain3d.hitscan3d.ts`: `ground`): shots stop at the land.
 - **flight3d** (`terrain3d.flight3d.ts`: `ground`): planes land and crash.
+- **flyer3d** (`terrain3d.flyer3d.ts`: `height`): birds hold their clearance over the land and the
+  water's surface, and perch on them.
+- **swimmer3d** (`terrain3d.swimmer3d.ts`: `bed`, `depth`): swimmers keep their clearance over the bed
+  under the flood, and a body that also walks swims once the water is deeper than its wade.
 - **nav3d** (`terrain3d.nav3d.ts`: `height`, `link`, `behaviors`): the bake lays its graph on the land,
   checking the line in pieces no longer than its `sample` metres and refusing one steeper than its
   `slope` or through water deeper than its `wade`; it delivers the behavior `ground`, a way costing its
@@ -116,11 +129,17 @@ terrain3d hands its ground to almost every 3D plugin through a mod of its own:
   camera starts is on the scene, `shown()`; with `preload` and `mods.ready: ['lod3d']` that is the land
   and its trees whole, so the game never starts in an empty world. The scene names it in
   `world.loader.mods.ready: ['terrain3d']`.
+- **shadow3d** (`terrain3d.shadow3d.ts`: `still`): `made()`, so shadow3d draws its far part, what never moves,
+  again when a ring is made (`world.shadow3d.mods.still` holding `terrain3d`).
 - **gpgpu3d** (`terrain3d.gpgpu3d.ts`: `things`, `behaviors`): the land round the camera as a thing on
   the GPU, of the word `land`: a window of heights on the finest ring's lattice, filled in terrain3d's
   workers when the camera has moved a quarter of it or the land has changed, so what is moved on the GPU
   (gpuparticle3d's particles) meets the land.
 - **ocean3d** (`terrain3d.ocean3d.ts`: `land`): the seabed the sea shoals over.
+- **chasecamera3d** (`terrain3d.chasecamera3d.ts`: `reach`): the third-person camera's eye kept a
+  `world.chasecamera3d.radius` over the ground itself (`raw`, so the sea's surface does not stop it),
+  found by walking the line `step` metres at a time and halving; nothing stops it where the ground is
+  erased or before the field has loaded.
 - **skydome3d** (`terrain3d.skydome3d.ts`: `land`): rain splashes and biome weather.
 - **ragdoll3d** (`terrain3d.ragdoll3d.ts`: `land`), **dismember3d** (`terrain3d.dismember3d.ts`:
   `land`), **solids** (`terrain3d.solids.ts`: `land`), **cutscene** (`terrain3d.cutscene.ts`: `land`,

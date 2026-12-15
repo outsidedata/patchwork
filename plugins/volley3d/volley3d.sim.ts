@@ -13,10 +13,11 @@
 //   hold      the seconds an entry stays on the row once its round has ended, so every page, which
 //             reads only the last packet it took, sees how it ended;
 //   mods      what volley3d asks other plugins for (`addons/scenemanager`'s mods), each optional:
-//     shoot   `(w, from, dir, far, { skip, grow, hurt }) → { t, point, what, id?, part? }`, the
-//             first thing a line from `from` along `dir`, any length, meets within `far` metres, or
+//     shoot   `(w, from, dir, far, { skip, grow, hurt }) → { t, point, what, id?, part?, normal? }`,
+//             the first thing a line from `from` along `dir`, any length, meets within `far` metres, or
 //             undefined: `t` metres along it, the point there, `what` it is, `ground`, `solid` or
-//             `body`, and a body's `id` and the `part` of it met; a body met is hurt by `hurt`, its
+//             `body`, a body's `id` and the `part` of it met, and the unit `normal` of the face met
+//             where the provider knows it; a body met is hurt by `hurt`, its
 //             `hit` act called. `skip` is ids of bodies the line passes through; `grow` is metres
 //             every body is taken wider by, and longer by at both ends (`hitscan3d.volley3d.ts`).
 //             With none, a round meets nothing.
@@ -40,9 +41,11 @@
 //            something is splashed; left out or 0, none is; its rounds' `hurt.damage` is a number;
 //   seek     radians a second its aim turns toward the target it was fired at; a pattern with none
 //            flies straight whatever it was fired at;
-//   look     `{ body, trail, burst }`, the particle3d effects a page draws it with: `body` carried
-//            with it while it flies, `trail` thrown from it as it goes, and `burst` where it met
-//            something; one left out draws nothing.
+//   look     `{ body, trail, burst, mark }`, what a page draws it with: the particle3d effects `body`,
+//            carried with it while it flies, `trail`, thrown from it as it goes, and `burst`, where it
+//            met something; and `mark`, a look of the scene's marks pressed where it met something, into
+//            the face it met, through the page's `mark` mod (`volley3d.plugin.ts`); one left out draws
+//            nothing.
 // A pattern with no `speed`, `life` or `look`, or with a field that is none of these, throws naming
 // it, the first step after the file is read or written.
 //
@@ -51,9 +54,12 @@
 // `dir`, and its fall, g·t²/2, down y. `velocity(pattern, dir, t)` is how fast it goes then, and
 // `speedOf(pattern, t)` its speed along its aim. The two halves fly a round by them alike.
 //
-// `fire(w, pattern, at, dir, { from, n, skip, target, ride, hurt })` puts an entry on the ledger and
+// `fire(w, pattern, at, dir, { from, n, skip, target, ride, hurt, wait })` puts an entry on the ledger and
 // hands it back: `{ id, pattern, at, dir, age, from, n, skip, hurt, target?, ride?, pos, vel, hit? }`.
-// `id` is the ledger's `next`; `at` and `dir` are as fired and `age` 0; `from` is the row that fired
+// `id` is the ledger's `next`; `at` and `dir` are as fired and `age` 0, or −`wait` for a round that
+// leaves `wait` seconds after it is fired (a launcher's grenade still being driven up its tube): it sits
+// at `at` unflown, meeting nothing and drawn by no page, until its age reaches 0, and flies from there;
+// a wait below 0 throws; `from` is the row that fired
 // it, and `n` the count that row gives its rounds, so `[from, n]` names the round, as a page's
 // `volleys()` keys it; `skip` is ids of the bodies it passes through, its shooter's; `hurt` what it
 // does to a body it meets or splashes, hitscan3d's `{ damage, by, … }`;
@@ -75,8 +81,9 @@
 //     straight.
 // The line it flew in the step, from where it was to where it is, is asked of `shoot`, passing
 // through `skip`, every body grown by `radius`, hurting the body it meets by its `hurt`. At the first
-// thing met, its `pos` is the point met and it writes `hit` `{ point, what, id, age }`: `id` the
-// body's, null for the ground or a solid, and `age` its age as it met it, found along the step. Then,
+// thing met, its `pos` is the point met and it writes `hit` `{ point, what, id, age, normal? }`: `id`
+// the body's, null for the ground or a solid, `age` its age as it met it, found along the step, and
+// `normal` the face's where `shoot` hands one (hitscan3d's does). Then,
 // with a `splash`, every body but the one met whose `far`, the metres from the point to the nearest
 // point of its shapes, 0 inside one, is under `splash` is hurt: its `hit` act is called, as a rule's
 // (seat −1), with hitscan3d's `Struck`, `{ ...hurt, damage: hurt.damage × (1 − far / splash), part:
@@ -95,13 +102,13 @@ import { mod } from '#addons/scenemanager/scenemanager.addon.ts'
 import { json } from '#plugins/loader/loader.sim.ts'
 import * as math from '#plugins/math/math.sim.ts'
 
-export type Look = { body?: string; trail?: string; burst?: string }
+export type Look = { body?: string; trail?: string; burst?: string; mark?: string }
 export type Pattern = {
   speed: number; accel?: number; max?: number; g?: number; life: number; radius?: number; splash?: number; seek?: number; look: Look
 }
 export type Patterns = { patterns: Record<string, Pattern> }
 export type Numbers = { patterns: string; hold: number; mods?: Record<string, string> }
-export type Hit = { point: number[]; what: string; id: number | null; age: number }
+export type Hit = { point: number[]; what: string; id: number | null; age: number; normal?: number[] }
 // What a round does to a body: `damage`, a number, or by the part met, and `by`, the row that fired it,
 // with whatever else the weapon carries; handed to `shoot`, and to `hit` in a `Struck`.
 export type Hurt = { damage: number | Record<string, number>; by: number; [more: string]: unknown }
@@ -111,7 +118,7 @@ export type Entry = {
 }
 export type Ride = { id: number; field: string }
 // What `shoot` answers: the first thing a line meets.
-export type Shot = { t: number; point: number[]; what: string; id?: number; part?: string }
+export type Shot = { t: number; point: number[]; what: string; id?: number; part?: string; normal?: number[] }
 export type Shoot = (w: W, from: number[], dir: number[], far: number, opts: { skip?: number[]; grow?: number; hurt?: Hurt }) => Shot | undefined
 export type Shape = { part: string } & (
   | { cylinder: { pos: number[]; radius: number; height: number } }
@@ -123,7 +130,7 @@ export type Bodies = (w: W) => Body[]
 const ROW = ['next', 'live']
 export const WORLD = ['patterns', 'hold', 'mods'] as const satisfies readonly (keyof Numbers)[]
 export const FIELDS = ['speed', 'accel', 'max', 'g', 'life', 'radius', 'splash', 'seek', 'look'] as const satisfies readonly (keyof Pattern)[]
-export const LOOK = ['body', 'trail', 'burst'] as const satisfies readonly (keyof Look)[]
+export const LOOK = ['body', 'trail', 'burst', 'mark'] as const satisfies readonly (keyof Look)[]
 const NEEDED = ['speed', 'life', 'look'] as const
 
 // Throws for the first field of `world.volley3d`, of a pattern or of a pattern's look that volley3d
@@ -169,6 +176,17 @@ function along(p: Pattern, t: number): number {
   const held = (u: number) => (u > 0 ? m * u : 0)
   const at = Math.min(t, Math.max(0, (m - v) / a))
   return a > 0 ? lin(0, at) + held(t - at) : held(at) + lin(at, t)
+}
+
+// The speed a round of this pattern settles to, and the seconds it is behind a round flying that speed from the
+// start: once it is at that speed, it has gone `speed · (t − late)` metres along its aim. A pattern whose round
+// never holds one speed (one speeding up with no `max`, or one slowing down) throws.
+export function cruise(p: Pattern): { speed: number; late: number } {
+  const v = p.speed, a = p.accel ?? 0, m = p.max ?? Infinity
+  if (a === 0) return { speed: Math.min(m, v), late: 0 }
+  if (a < 0 || m === Infinity) throw new Error(`volley3d: a round of speed ${v}, accel ${a} and max ${m} never holds one speed`)
+  const at = Math.max(0, (m - v) / a)
+  return { speed: m, late: at - along(p, at) / m }
 }
 
 export function flight(p: Pattern, at: number[], dir: number[], t: number): number[] {
@@ -318,7 +336,7 @@ function fly(w: W, e: Entry, p: Pattern, dt: number) {
   const id = met.what === 'body' ? (met.id ?? null) : null
   e.pos = met.point.slice()
   e.vel = guided(p, e) ? vel : velocity(p, e.dir, age)
-  e.hit = { point: met.point.slice(), what: met.what, id, age }
+  e.hit = { point: met.point.slice(), what: met.what, id, age, ...(met.normal ? { normal: met.normal.slice() } : {}) }
   if (!p.splash) return
   const { damage } = e.hurt
   if (typeof damage !== 'number') throw new Error(`volley3d pattern ${e.pattern} splashes, and its round's hurt gives damage by part`)
@@ -354,7 +372,13 @@ export const volley3d: Kind = {
     for (const e of was.slice(0, count)) {
       const p = patternOf(file, e.pattern)
       if (ended(e, p)) e.age += dt
-      else fly(w, e, p, dt)
+      else if (e.age + dt <= 0) e.age += dt
+      else if (e.age < 0) {
+        // it leaves within this step: it waits out the rest of its wait, then flies what is left of the step
+        const left = dt + e.age
+        e.age = 0
+        fly(w, e, p, left)
+      } else fly(w, e, p, dt)
       if (!ended(e, p) || e.age < endOf(e, p) + hold - 1e-9) kept.push(e)
     }
     d.live = [...kept, ...was.slice(count)]
@@ -368,11 +392,13 @@ export function intercept(w: W, id: number): boolean {
   return true
 }
 
-export function fire(w: W, pattern: string, at: number[], dir: number[], by: { from: number; n: number; skip: number[]; target?: number; ride?: Ride; hurt: Hurt }): Entry {
+export function fire(w: W, pattern: string, at: number[], dir: number[], by: { from: number; n: number; skip: number[]; target?: number; ride?: Ride; hurt: Hurt; wait?: number }): Entry {
   const ledger = ledgerOf(w)
   const p = patternOf(fileOf(w), pattern)
+  const wait = by.wait ?? 0
+  if (!(wait >= 0)) throw new Error(`volley3d is asked a round that waits ${wait} s, and a wait is seconds of 0 or more`)
   const entry: Entry = {
-    id: ledger.next++, pattern, at: [...at], dir: [...dir], age: 0, from: by.from, n: by.n, skip: [...by.skip], hurt: structuredClone(by.hurt),
+    id: ledger.next++, pattern, at: [...at], dir: [...dir], age: 0 - wait, from: by.from, n: by.n, skip: [...by.skip], hurt: structuredClone(by.hurt),
     pos: [...at], vel: velocity(p, dir, 0),
   }
   if (by.target !== undefined) entry.target = by.target

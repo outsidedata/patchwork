@@ -18,7 +18,7 @@
 #   name      the flipbook's name: the sheet `<name>.json` written beside the file, which a layer
 #             names as its `sheet`, and the key its particles find it by
 #   clip      the name of its one clip, every frame in order
-#   frames    how many frames it plays
+#   frames    how many frames it plays; 1 is a still picture, its keyed inputs at their first key's t 0
 #   loop      0 for a flipbook played once; else so many more frames are drawn past the last, each
 #             laid over the frame as many from the first, more of it the nearer the first it is, so
 #             the last frame runs back into the first
@@ -174,7 +174,7 @@ def render(book, field, frame, cache, setup):
     if key in cache:
         return cache[key]
     scene, tree, made, keyed, pack, fields = setup
-    t = frame / (book['frames'] - 1)
+    t = frame / (book['frames'] - 1) if book['frames'] > 1 else 0
     for s, v in keyed:
         s.default_value = at(v, t)
     w, h = book['cell']

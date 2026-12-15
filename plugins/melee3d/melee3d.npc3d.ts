@@ -6,8 +6,8 @@
 // Who it fights. Its foes are the rows of the kinds the list its setting `at` names holds (a list of
 // its definition's, npc3d's `listOf`) that it has noticed (npc3d's `noticing`, `aware` 1, kept while it
 // remembers them), that stand (not `limp`) with `health` left, and whose team is not its own: a row's
-// `team`, else its definition's, else ''. A foe is swinging at it when melee3d's `liveOf` of the foe's
-// definition's `strikes` names a clip, whose `hit` marker (anim's) the foe's playhead has not reached.
+// `team`, else its definition's, else ''. A foe is swinging at it while melee3d's `swinging` of the foe,
+// asked of whichever plugin poses it (anim's, motion3d's), names a swing whose strike is still to come.
 // Its rivals are the rows of its own kind on its team that stand with `health` left, hold a blade
 // (melee3d's `blades`) and fight the same foe.
 //
@@ -65,7 +65,7 @@ import { listOf, roll } from '#plugins/npc3d/npc3d.sim.ts'
 import { def } from '#plugins/loader/loader.sim.ts'
 import { clipOf, committed, play, rigOf, stop } from '#plugins/anim/anim.sim.ts'
 import * as math from '#plugins/math/math.sim.ts'
-import { blades, liveOf } from './melee3d.sim.ts'
+import { blades, swinging } from './melee3d.sim.ts'
 
 const DEG = Math.PI / 180
 const wrap = (a: number) => a - 2 * Math.PI * Math.ceil((a - Math.PI) / (2 * Math.PI))
@@ -87,16 +87,13 @@ function foesOf(me: Row, w: W, set: Settings, k: Settings): Row[] {
   return kinds.flatMap(kind => w.all(kind)).filter(r => r.id !== me.id && noticing[r.id]?.aware >= 1 && alive(r) && teamOf(w, r) !== mine)
 }
 
-// The swing of a foe within `sees`, facing `me`, that has not reached its `hit` marker: its key.
+// The swing of a foe within `sees`, facing `me`, whose strike is still to come: its key.
 function threat(me: Row, w: W, set: Settings, foes: Row[]): string | undefined {
   for (const r of foes) {
     if (apart(me, r) > set.sees) continue
     if (Math.abs(wrap(bearing(r, me) - r.data.yaw)) > 60 * DEG) continue
-    const live = liveOf(r, def(w, r.kind).strikes ?? {})
-    if (live === null) continue
-    const t = r.data.upper === live ? r.data.upperT : r.data.clipT
-    const hit = marker(w, r, live, 'hit')
-    if (hit !== undefined && t < hit) return `${r.id}:${live}`
+    const coming = swinging(w, r)
+    if (coming && coming.strike > 0) return `${r.id}:${coming.swing}`
   }
   return undefined
 }

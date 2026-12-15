@@ -26,7 +26,9 @@
 // there is, textures of twice the room are made and every lock laid again. It has a pass material and a
 // mesh of one instanced draw of every strand of every lock of every copy. The mesh is never culled (its
 // strands are wherever its wearers are), casts shadows when the hair's `shadow` says so, takes them, and
-// is marked moving (`userData.moving`), so lights3d draws its shadow every frame. What its locks
+// is marked moving (`userData.moving`), so lights3d draws its shadow every frame, for the lights it is in reach
+// of: its `userData.bounds`, each frame, is the sphere its skin's copies stand in (the pose's `bounds`), grown by
+// its longest lock as rooted, or the whole world where the hair's program gives `length`. What its locks
 // are kept out of is the `solids` mod's, whose GLSL its pass is made with.
 //
 // The pass. render3d draws every object between where the last two steps left it, the bones too, so the
@@ -79,7 +81,8 @@ type Uniforms = Record<string, THREE.IUniform>
 // and each strand is, and the hair as it was when they were last kept.
 // `textures` are the roots' four and the tie each lock is gathered to; `ties` is the texture of the hair's ties,
 // a row a tie, and `frames` the skin's bones' frames it is written from.
-type Rooted = { from: string; roots: Roots; textures: THREE.DataTexture[]; ties: THREE.DataTexture; frames: Frame[]; used: number; sheet: Uniforms; locks: Room; strands: Room; text: string }
+// `longest` the metres of its longest lock as it was rooted
+type Rooted = { from: string; roots: Roots; textures: THREE.DataTexture[]; ties: THREE.DataTexture; frames: Frame[]; used: number; sheet: Uniforms; locks: Room; strands: Room; text: string; longest: number }
 
 // A hash of a text: a shader's place in the cache's key, since three reuses a program whose key it has seen.
 function textHash(text: string) {
@@ -95,6 +98,9 @@ type Patch = {
   draw: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Material>
   depth: THREE.MeshDepthMaterial; distance: THREE.MeshDistanceMaterial
   own: Uniforms
+  // the metres a strand reaches from where it is rooted: its longest lock, or, where the hair's program gives
+  // `length`, which only the GPU works out, everywhere
+  reach: number
 }
 type Body = { kind: string; from: string; patches: Patch[] }
 
@@ -198,7 +204,9 @@ export function hair3d() {
     const what = `hair3d hair ${name}`
     const locks = keeper!(lockSpec(what, hair.program)).room({ cols: 1, rows: 1, count: roots.count, uniforms: sheet, what: `${what}: its ${roots.count} locks`, hint: 'lower its density' })
     const strandsOf = keeper!(strandSpec(what)).room({ cols: 1, rows: 1, count: roots.count * hair.strands, uniforms: sheet, what: `${what}: its ${roots.count * hair.strands} strands`, hint: 'lower its density or its strands' })
-    const made: Rooted = { from, roots, textures, ties, frames, used: 1, sheet, locks, strands: strandsOf, text: JSON.stringify(hair) }
+    let longest = 0
+    for (let i = 0; i < roots.count; i++) longest = Math.max(longest, roots.at[i * 4 + 3])
+    const made: Rooted = { from, roots, textures, ties, frames, used: 1, sheet, locks, strands: strandsOf, text: JSON.stringify(hair), longest }
     rooted.set(key, made)
     return made
   }
@@ -279,9 +287,10 @@ export function hair3d() {
     draw.frustumCulled = false
     draw.matrixAutoUpdate = false
     draw.userData.moving = true
+    draw.userData.bounds = new T.Sphere().makeEmpty()
     draw.name = `hair3d ${name} ${skin.name}`
     scene!.add(draw)
-    const p: Patch = { hair: name, links: hair.links, index, skin, rooted: r, room: 0, copies: 0, lay: layout(r.roots.count, hair.links, 1), targets: [], turn: 0, pass, draw, depth, distance, own }
+    const p: Patch = { hair: name, links: hair.links, index, skin, rooted: r, room: 0, copies: 0, lay: layout(r.roots.count, hair.links, 1), targets: [], turn: 0, pass, draw, depth, distance, own, reach: 0 }
     room(T, p, 1)
     return p
   }
@@ -349,6 +358,9 @@ export function hair3d() {
       for (const p of b.patches) {
         const pose = p.skin.pose(), u = p.pass.uniforms
         p.copies = pose.copies
+        // where its strands can be: where every copy of its skin stands, grown by the reach of a strand
+        const bounds = (p.draw.userData.bounds as THREE.Sphere).copy(pose.bounds)
+        if (!bounds.isEmpty()) bounds.radius += p.reach
         p.draw.geometry.instanceCount = p.rooted.roots.count * (p.own.hStrands.value as number) * pose.copies
         if (!pose.copies) continue
         if (pose.copies > p.room) {
@@ -502,6 +514,7 @@ export function hair3d() {
       for (const b of bodies.values()) {
         for (const p of b.patches) {
           const h = s.hairs[p.hair], r = p.rooted
+          p.reach = h.program && 'length' in h.program.out ? Infinity : r.longest
           p.own.hThin.value = h.thin
           if (h.look === undefined) (p.draw.material as THREE.MeshStandardMaterial).roughness = h.roughness
           const now = JSON.stringify(h)

@@ -12,8 +12,8 @@ const full = {
   sky: { color: 10469631, ground: 9075299, power: 0.7 },
   floor: { size: 21, color: 3949648 },
 }
-const built = (prefab: any) => {
-  const plugins = { wire: { scene: { prefabs: { engine: { width: 800, height: 600 }, environment3d: prefab } }, rows: [] }, render3d: render3d() } as any
+const built = (prefab: any, loader?: any) => {
+  const plugins = { wire: { scene: { prefabs: { engine: { width: 800, height: 600 }, environment3d: prefab } }, rows: [] }, render3d: render3d(), loader } as any
   const me = environment3d()
   me.tick(plugins)
   me.tick(plugins)
@@ -87,4 +87,20 @@ test('the sun\'s shadow box is the prefab\'s, centred on the camera snapped to w
   const target = sun.target
   me.close()
   expect(scene.children).not.toContain(target)
+})
+
+test('the hdri, once the loader has its picture, is the scene\'s environment and its background, and close takes it off', () => {
+  const picture = new THREE.DataTexture(new Uint16Array(8), 2, 1, THREE.RGBAFormat, THREE.HalfFloatType)
+  let landed = false
+  const loader = { get: (name: string) => (landed && name === 'place' ? picture : undefined) }
+  const { me, scene, plugins } = built({ hdri: { asset: 'place', light: 0.8, background: 0.6 } }, loader)
+  expect([scene.environment, scene.background]).toEqual([null, null])
+  landed = true
+  me.tick(plugins)
+  const env = scene.environment as THREE.Texture
+  expect([env.source, env.mapping, picture.mapping]).toEqual([picture.source, THREE.EquirectangularReflectionMapping, THREE.UVMapping])
+  expect([scene.environmentIntensity, scene.background, scene.backgroundIntensity]).toEqual([0.8, env, 0.6])
+  const freed = vi.spyOn(env, 'dispose')
+  me.close()
+  expect([scene.environment, scene.background, freed.mock.calls.length]).toEqual([null, null, 1])
 })

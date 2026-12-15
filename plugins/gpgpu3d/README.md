@@ -203,7 +203,7 @@ lying on a body's shoulders).
 - **box3dvehicle**: `box3dvehicle.gpgpu3d.ts` (`things`, `behaviors`) hands each car's body and wheels
   and delivers `hyperbox`, a box turned any way.
 - **walker**: `walker.gpgpu3d.ts` (`things`) hands each walking body as a `cylinder`, shapes3d's word.
-- **gpuparticle3d**, **fabric3d**, **hair3d**, **grass3d**: `gpgpu3d.<plugin>.ts` hands each what it
+- **gpuparticle3d**, **fabric3d**, **hair3d**, **grass3d**, **bugs3d**: `gpgpu3d.<plugin>.ts` hands each what it
   asks for; `gpgpu3d.grass3d.ts` and `gpgpu3d.hair3d.ts` have `keeper` too.
 - **grass3d**: `grass3d.gpgpu3d.ts` (`ops`) delivers `dist`, the op of a blade.
 

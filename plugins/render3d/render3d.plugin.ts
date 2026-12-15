@@ -170,6 +170,17 @@
 // inside one already in the scene are compiled when first drawn, as is everything where the GPU has no
 // `KHR_parallel_shader_compile`.
 //
+// The slots. A fragment shader has only so many texture slots (16 on most cards), and every sampler a splice or a
+// surface declares, and three's own, takes one in every dressed program that reads it. `slots()` is the count as the
+// GPU has it: `{ limit, materials }`, `limit` the card's (`MAX_TEXTURE_IMAGE_UNITS`), and for each dressed material
+// whose program has compiled `{ name, total, by, vertex }`: `by` the samplers its fragment side reads, each under the
+// key of the splice that declares it (`surface` for the material's own surface, `the mirror` for a mirror's), under the
+// key a plugin claimed it by, or under `three` for every other; `total` how many slots they take, an array of samplers
+// one each; `vertex` the samplers only its vertex side reads, which take none of them. A plugin that
+// writes samplers into a dressed material itself, after `dress` (supershader3d's looks), says so
+// with `samplers(key, names, stage?)`, once per key. A shader the card refuses (three's `debug.onShaderError`) stops
+// the page: the throw names the material, what the card said, the limit, and every key's declared samplers.
+//
 // The camera has one driver at a time. Whoever places it claims it: `claim(owner)` is true when
 // `owner` now holds it and false while another does, `release(owner)` lets go of the owner's own
 // claim only, and `claimed()` is the owner or undefined.
@@ -537,6 +548,9 @@ export function render3d() {
     })
   }
   const splices = new Map<string, Splice>()
+  // The slots (the header): the samplers a plugin said are its own, by key, and each dressed material's own surface.
+  const claimed = new Map<string, { names: string[]; stage: Stage }>()
+  const surfaces = new Map<THREE.Material, Splice>()
   const effects = new Map<string, Effect>()
   const finishes = new Map<string, Pass>()
   // What `ratio` last asked for, or undefined for the prefab's.
@@ -616,9 +630,51 @@ export function render3d() {
       r.shadowMap.enabled = true
       r.shadowMap.type = SHADOWS[p.shadows]
     }
+    r.debug.onShaderError = (gl, program) => { throw new Error(refused(r, gl, program)) }
     renderer = r
     me.renderer = r
     compose()
+  }
+
+  // The names of the samplers a piece of shader text declares.
+  const declared = (glsl: string) => [...glsl.matchAll(/uniform\s+(?:(?:highp|mediump|lowp)\s+)?[iu]?sampler\w+\s+([^;]+);/g)]
+    .flatMap(m => m[1].split(',').map(n => n.trim().replace(/\[.*$/, '')))
+  const stageOf = (part: Splice, stage: Stage) => declared(Object.values(part[stage] ?? {}).join('\n'))
+  // Every key's declared samplers on one side of `material`'s program: the splices', render3d's own, the material's
+  // surface's and its mirror's, and what plugins claimed.
+  const owners = (material: THREE.Material | undefined, stage: Stage) => {
+    const by = new Map<string, string[]>()
+    const add = (key: string, names: string[]) => { if (names.length) by.set(key, [...(by.get(key) ?? []), ...names]) }
+    for (const [key, part] of [...splices, ...late]) add(key, stageOf(part, stage))
+    const surface = material && surfaces.get(material), mirror = material && mirrored.get(material)
+    if (surface) add('surface', stageOf(surface, stage))
+    if (mirror) add('the mirror', stageOf(mirror, stage))
+    for (const [key, c] of claimed) if (c.stage === stage) add(key, c.names)
+    return by
+  }
+  // three's own samplers that only a vertex shader reads.
+  const VERTEX = new Set(['boneTexture', 'morphTargetsTexture', 'batchingTexture', 'batchingIdTexture', 'batchingColorTexture', 'displacementMap'])
+  const SAMPLERS = ['SAMPLER_2D', 'SAMPLER_3D', 'SAMPLER_CUBE', 'SAMPLER_2D_SHADOW', 'SAMPLER_2D_ARRAY', 'SAMPLER_2D_ARRAY_SHADOW', 'SAMPLER_CUBE_SHADOW',
+    'INT_SAMPLER_2D', 'INT_SAMPLER_3D', 'INT_SAMPLER_CUBE', 'INT_SAMPLER_2D_ARRAY', 'UNSIGNED_INT_SAMPLER_2D', 'UNSIGNED_INT_SAMPLER_3D', 'UNSIGNED_INT_SAMPLER_CUBE', 'UNSIGNED_INT_SAMPLER_2D_ARRAY'] as const
+  // The samplers the GPU kept in a compiled program, each with how many slots it takes.
+  const kept = (gl: WebGL2RenderingContext, program: WebGLProgram) => {
+    const kinds = new Set<number>(SAMPLERS.map(k => gl[k]))
+    const out: { name: string; size: number }[] = []
+    const n = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS) as number
+    for (let i = 0; i < n; i++) {
+      const u = gl.getActiveUniform(program, i)
+      if (u && kinds.has(u.type)) out.push({ name: u.name.replace(/\[.*$/, ''), size: u.size })
+    }
+    return out
+  }
+  // What the page stops with when the card refuses a shader.
+  const refused = (r: THREE.WebGLRenderer, gl: WebGLRenderingContext, program: WebGLProgram) => {
+    const material = [...dressed].find(m => (r.properties.get(m) as { currentProgram?: { program: WebGLProgram } }).currentProgram?.program === program)
+    const said = (gl.getProgramInfoLog(program) ?? '').trim()
+    const list = [...owners(material, 'fragment')].map(([key, names]) => `${key} ${names.length} (${names.join(', ')})`).join('; ')
+    return `render3d: the card refused the shader of ${material ? material.name || material.type : 'a material that is not dressed'}: ${said || 'it gave no reason'}. `
+      + `A fragment shader has ${gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS)} texture slots here, and three's own samplers take some. Declared by each plugin: ${list || 'none'}. `
+      + 'Take one out of the scene, or cut its lighting with a preset (world3d\'s lightingOverrides).'
   }
 
   // The composer, made again whenever an effect or a finish pass joins: the scene, the AO, every effect
@@ -840,6 +896,32 @@ export function render3d() {
       splices.set(key, s)
       for (const m of dressed) m.needsUpdate = true
     },
+    // The samplers `key` writes into dressed materials itself, on `stage` (the header, The slots).
+    samplers(key: string, names: string[], stage: Stage = 'fragment') {
+      if (claimed.has(key)) throw new Error(`render3d already has the samplers of ${key}`)
+      claimed.set(key, { names, stage })
+    },
+    // Every dressed material's samplers as the GPU has them, by who declares each (the header, The slots).
+    slots(): { limit: number; materials: { name: string; total: number; by: Record<string, string[]>; vertex: string[] }[] } {
+      if (!renderer) throw new Error('render3d has no renderer to count the slots of: no canvas is mounted, or the scene gives no render3d prefab')
+      const gl = renderer.getContext() as WebGL2RenderingContext
+      const materials = []
+      for (const m of dressed) {
+        const program = (renderer.properties.get(m) as { currentProgram?: { program: WebGLProgram; isReady(): boolean } }).currentProgram
+        if (!program?.isReady()) continue
+        const inFragment = owners(m, 'fragment'), inVertex = owners(m, 'vertex')
+        const by: Record<string, string[]> = {}, vertex: string[] = []
+        let total = 0
+        for (const { name, size } of kept(gl, program.program)) {
+          const owner = [...inFragment].find(([, names]) => names.includes(name))?.[0]
+          if (!owner && (VERTEX.has(name) || [...inVertex.values()].some(names => names.includes(name)))) { vertex.push(name); continue }
+          ;(by[owner ?? 'three'] ??= []).push(name)
+          total += size
+        }
+        materials.push({ name: m.name || m.type, total, by, vertex })
+      }
+      return { limit: gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number, materials }
+    },
     pass(key: string, effect: Effect) {
       if (effects.has(key)) throw new Error(`render3d already has the pass ${key}`)
       effects.set(key, effect)
@@ -873,9 +955,11 @@ export function render3d() {
         shader.fragmentShader = insert(shader.fragmentShader, 'fragment', parts)
       }
       material.customProgramCacheKey = () => [...splices.keys(), ...late.keys(), own, mirrored.has(material) ? 'mirror' : ''].join('|')
+      if (surface) surfaces.set(material, surface)
+      else surfaces.delete(material)
       if (!dressed.has(material)) {
         dressed.add(material)
-        const drop = () => { dressed.delete(material); material.removeEventListener('dispose', drop) }
+        const drop = () => { dressed.delete(material); surfaces.delete(material); material.removeEventListener('dispose', drop) }
         material.addEventListener('dispose', drop)
       }
       material.needsUpdate = true
@@ -1029,6 +1113,8 @@ export function render3d() {
       renderer = undefined
       me.renderer = undefined
       dressed.clear()
+      surfaces.clear()
+      claimed.clear()
       me.canvas?.remove()
     },
   }

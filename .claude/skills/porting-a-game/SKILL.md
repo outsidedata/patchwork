@@ -260,8 +260,8 @@ it on its start again.
 
 ### Randomness
 
-Every `Math.random()` in the rules becomes `w.die()`, and the scene's `world` gets a `seed`; a rule
-that rolls with no seed throws `scene has no seed` on the step it rolls. Keep the formula: one roll
+Every `Math.random()` in the rules becomes `w.die()`, and the scene's `world` gets a `seed`; a scene
+with no seed rolls from seed 0. Keep the formula: one roll
 per old call, `(w.die() * 2 - 1) * spread` for `(Math.random() * 2 - 1) * SERVE_SPREAD`. Then the old
 game, with `Math.random` stood in by `seeded(world.seed)` from `engine/engine.ts`, rolls the same
 numbers in the same order, which is what lets the two be run side by side (How it is proven). A

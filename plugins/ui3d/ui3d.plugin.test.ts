@@ -66,8 +66,6 @@ test('a thing is put in the overlay where its look places it in the camera\'s fr
   expect(holder.position.distanceTo(want)).toBeLessThan(1e-9)
   expect(holder.quaternion.angleTo(camera.quaternion)).toBeLessThan(1e-9)
   expect(holder.scale.x).toBe(2)
-  // shown twice in a frame throws
-  expect(() => frame(() => { u.show('a', () => a, { at: [0, 0, -10] }); u.show('a', () => a, { at: [0, 0, -10] }) })).toThrow('ui3d showed a twice in one frame')
   frame()
   expect(overlay.scene.getObjectByName('a')).toBeUndefined()
   expect(a.parent).toBeNull()

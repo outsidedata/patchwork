@@ -102,6 +102,8 @@ import { client, imported, type Client } from '#engine/browser.ts'
 import { free, join, leave, possessed } from '#addons/player/player.addon.ts'
 import { predicts, rewind, type Rewind, type Written } from '#addons/rewind/rewind.addon.ts'
 import type { Accept, Time, Wire } from '#addons/loopback/loopback.addon.ts'
+import { warn } from '#addons/warnings/warnings.addon.ts'
+import filling from './scenemanager.json' with { type: 'json' }
 
 export type Entry = { file: string; suspend: boolean; enter?: { kind: string; act: string } }
 // Work a kind finishes before its scene's first step: `prepare`, handed each of its rows and the
@@ -159,6 +161,14 @@ const shift = (child: Truth, by: number) => inside.set(child, busy(child) + by)
 const rewinds = new WeakMap<Truth, Rewind>()
 export const rewindOf = (child: Truth) => rewinds.get(child)
 
+// Two mods are scenemanager's own, `p` being `scenemanager`. `scene(scene)`, which may be async, fills in a child scene
+// before anything boots it (`settled`): the plugins of `scenemanager.json`'s `scene` fill in every scene that lists
+// them, with no line in the scene, and a scene names more in `world.scenemanager.mods.scene`. `kinds()` hands a table
+// of rules, rule word to `Kind`: each plugin `world.scenemanager.mods.kinds` names hands its table, and
+// `world.scenemanager.kinds`, `{ <kind>: <rule word> }`, puts a rule of it in the child's sim under that kind, beneath
+// the game's own kind of the name (`kinded`). So a plugin that fills in a scene with rows of a kind the game never
+// wrote hands in their rule as well.
+//
 // Mods. A plugin `a` supports a plugin `p` with a mod, `<a>.<p>.ts`, which hands on what `a` knows.
 // A scene gives `p` a function of a mod by naming it in `world.<p>.mods`, `{ <function>: '<a>' }`:
 // new to `p`, or one `p` already has, which the mod's then overwrites. Swapping one `a` for another
@@ -218,10 +228,19 @@ async function loadMods(world: Record<string, any>) {
   }
 }
 
-// The function `name` of the mod `a` gives `p`.
+// The function `name` of the mod `a` gives `p`. Each world keeps the module it found for each `a` and `p`, so
+// its address is made once, not on every lookup.
+const foundIn = new WeakMap<object, Map<string, Record<string, unknown>>>()
 function found<F>(world: Record<string, any>, p: string, name: string, a: string): F {
-  const m = mods.get(modUrl(world, a, p))
-  if (!m) throw new Error(`the ${a} mod of ${p} is not loaded: prepare loads it`)
+  let kept = foundIn.get(world)
+  if (!kept) foundIn.set(world, (kept = new Map()))
+  const key = `${a}\u0000${p}`
+  let m = kept.get(key)
+  if (!m) {
+    m = mods.get(modUrl(world, a, p))
+    if (!m) throw new Error(`the ${a} mod of ${p} is not loaded: prepare loads it`)
+    kept.set(key, m)
+  }
   return m[name] as F
 }
 
@@ -369,7 +388,35 @@ async function extended(scene: Scene, at: URL): Promise<Scene> {
 // client of a child read this same scene, and so does a truth a page runs ahead (`addons/predict`).
 export async function child(top: Scene, name: string, e: Entry, base: string): Promise<{ scene: Scene; sim: Sim }> {
   const halved = await halves(name, e, base)
-  return { scene: await settled(top, halved.scene, e, base), sim: halved.sim }
+  const scene = await settled(top, halved.scene, e, base)
+  return { scene, sim: await kinded(scene, halved.sim) }
+}
+
+// The kinds plugins hand a child's sim. Each plugin `world.scenemanager.mods.kinds` names hands its table of rules,
+// `kinds()` of its `<a>.scenemanager.ts`, rule word to rule; `world.scenemanager.kinds`, `{ <kind>: <rule word> }`,
+// names a kind of the scene for each rule it takes. The sim's own kind of a name is the game's and stands: a
+// delivered kind is laid under it. A rule word no plugin named hands out is a warning, and that kind is left out.
+// The kinds of the sim it hands back are `world.scenemanager.known`, so a plugin's rule that spawns a kind a scene
+// names asks there whether the sim has it, and leaves it out with a warning when not (world3d's people).
+async function kinded(scene: Scene, sim: Sim): Promise<Sim> {
+  const world = scene.world as Record<string, any>
+  const from = names(world.scenemanager?.mods?.kinds)
+  const wanted: Record<string, string> = world.scenemanager?.kinds ?? {}
+  const known = (made: Sim) => { if (world.scenemanager) world.scenemanager.known = Object.keys(made); return made }
+  if (!from.length && !Object.keys(wanted).length) return known(sim)
+  const table: Record<string, Sim[string]> = {}
+  for (const a of from) {
+    const url = modUrl(world, a, 'scenemanager')
+    if (!mods.has(url)) mods.set(url, await imported(url))
+    Object.assign(table, (mods.get(url)!.kinds as () => Sim)())
+  }
+  const made: Sim = {}
+  for (const [kind, word] of Object.entries(wanted)) {
+    if (sim[kind]) continue
+    if (table[word]) made[kind] = table[word]
+    else warn({ from: 'scenemanager', what: `the kind ${kind} takes the rule ${word}, which no plugin of world.scenemanager.mods.kinds (${from.join(', ') || 'none'}) hands out`, fix: `name in world.scenemanager.mods.kinds the plugin whose kinds() has ${word}, or give the scene's sim a ${kind}` })
+  }
+  return known({ ...made, ...sim })
 }
 
 // The scene `child` boots, read from its scene file and not through its sim, so nothing of the game's
@@ -383,14 +430,35 @@ export async function sceneOf(top: Scene, name: string, e: Entry, base: string):
   return settled(top, JSON.parse(text) as Scene, e, base)
 }
 
-// A child's own scene with its partial's and the manager's under it, and its actors.
+// A child's own scene with its partial's and the manager's under it, and its actors. Then, before the truth, the page or a
+// truth run ahead boots it, it is handed to each plugin that fills in a scene, and each hands back the scene booted: the
+// mod `<a>.scenemanager.ts`'s `scene(scene)`, awaited, since one may read files. First each plugin of
+// `scenemanager.json`'s `scene` that the scene lists (`listed`), with no line in the scene: world3d fills in every scene
+// that names it. Then each plugin `world.scenemanager.mods.scene` names, in order. `world.scenemanager` keeps its `mods`
+// and `kinds` beside `actors` and `home`, so `prepare` loads the mod as it loads every other.
 async function settled(top: Scene, own: Scene, e: Entry, base: string): Promise<Scene> {
   const scene = await extended(own, new URL(e.file, base))
   const prefabs = { ...top.prefabs, ...scene.prefabs }
   if (scene.prefabs.scenemanager) prefabs.scenemanager = { ...scene.prefabs.scenemanager, names: Object.keys(top.prefabs.scenemanager.scenes) }
   const more = typeof scene.actorsFile === 'string' ? await actorsOf(new URL(e.file, base), scene.actorsFile) : []
   const actors = structuredClone([...scene.actors, ...more])
-  return { ...scene, world: { ...top.world, ...scene.world, scenemanager: { actors, home: new URL('./', base).href } }, prefabs, actors }
+  const world = { ...top.world, ...scene.world }
+  const given = world.scenemanager?.mods
+  const kinds = world.scenemanager?.kinds
+  world.scenemanager = { ...(given ? { mods: given } : {}), ...(kinds ? { kinds } : {}), actors, home: new URL('./', base).href }
+  let made: Scene = { ...scene, world, prefabs, actors }
+  // the scene handed to each plugin that fills one in, before anything boots it: scenemanager.json's that it lists,
+  // then those `world.scenemanager.mods.scene` names, in its order
+  const listing = listed(made)
+  const fillers = [...new Set([...(filling.scene as string[]).filter(a => listing.includes(a)), ...names(given?.scene)])]
+  for (const a of fillers) {
+    const url = modUrl(made.world as Record<string, any>, a, 'scenemanager')
+    if (!mods.has(url)) mods.set(url, await imported(url))
+    const f = mods.get(url)!.scene
+    if (typeof f !== 'function') throw new Error(`${url} does not export scene`)
+    made = await (f as (scene: Scene) => Scene | Promise<Scene>)(made)
+  }
+  return made
 }
 
 // Every child named by the row, booted, and the stepping registered. `base` is the url the file

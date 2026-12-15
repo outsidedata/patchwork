@@ -69,6 +69,8 @@ Open `http://localhost:5173/games/mygame/index.html`.
 - [`grass3d`](plugins/grass3d/): a meadow of grass made blade by blade on the GPU every frame round
   the camera, thinning out with distance blade by blade so it never pops, swaying in the weather's
   wind and gusts, bending away from cars and bodies and lying down in their tracks.
+- [`imprint3d`](plugins/imprint3d/): snow, sand and mud laid over the land round the camera, that car
+  wheels and bodies' feet press ruts and prints into, each filling back in over time.
 - [`instances3d`](plugins/instances3d/): many copies of one model or lumpy boulder as instanced
   meshes, by level of detail, cut-out cards and billboards; what lod3d places is drawn here.
 - [`skydome3d`](plugins/skydome3d/): a day-night cycle, sun and moon, clouds and their shadows, fog,
@@ -84,6 +86,11 @@ Open `http://localhost:5173/games/mygame/index.html`.
   spring-damper suspension, throttle, brake and steering.
 - [`flight3d`](plugins/flight3d/): fixed-wing flight from stability-derivative aerodynamics with
   stall, ailerons, elevator and rudder, deterministic.
+- [`flyer3d`](plugins/flyer3d/): a kinematic flying body for birds, bats and bees, held over the
+  ground, banking into its turns, taking off and perching.
+- [`swimmer3d`](plugins/swimmer3d/): a kinematic swimming body for fish and gators, held between the
+  bed and the surface, floating on the swell, and walked on land by walker until the water is deeper
+  than its wade.
 - [`walker`](plugins/walker/): a kinematic character controller on any terrain, round trees and
   rocks.
 
@@ -188,12 +195,12 @@ for walker gives walker the height of the ground. "for" lists the plugins this o
 
 | plugin | built on | mods |
 |---|---|---|
-| [`anim`](plugins/anim/) | three.js, loader | for gpgpu3d, ik3d, interact, ragdoll3d |
+| [`anim`](plugins/anim/) | three.js, loader | for gpgpu3d, ik3d, imprint3d, interact, ragdoll3d |
 | [`audio`](plugins/audio/) | Web Audio | for box3dvehicle, cutscene |
 | [`audiodaw`](plugins/audiodaw/) | Tone.js | |
 | [`box2d`](plugins/box2d/) | box2d.js, loader, rewind | from tilemap |
 | [`box3d`](plugins/box3d/) | box3d.js, loader, rewind | for box3dvehicle, instances3d · from box3dvehicle, lod3d, ragdoll3d, terrain3d |
-| [`box3dvehicle`](plugins/box3dvehicle/) | box3d, three.js, particle3d, lod3d | for box3d, gpgpu3d, grass3d, interact, lod3d · from audio, box3d, dismember3d, hitscan3d, terrain3d |
+| [`box3dvehicle`](plugins/box3dvehicle/) | box3d, three.js, particle3d, lod3d | for box3d, gpgpu3d, grass3d, imprint3d, interact, lod3d · from audio, box3d, dismember3d, hitscan3d, terrain3d |
 | [`cel3d`](plugins/cel3d/) | three.js, render3d | |
 | [`chasecamera3d`](plugins/chasecamera3d/) | three.js, render3d | |
 | [`chat`](plugins/chat/) | PixiJS, ui | for party |
@@ -205,10 +212,12 @@ for walker gives walker the height of the ground. "for" lists the plugins this o
 | [`environment3d`](plugins/environment3d/) | three.js, render3d | |
 | [`fabric3d`](plugins/fabric3d/) | three.js, render3d, loader | from anim, gpgpu3d, loader, motion3d, shapes3d, solids, weather3d |
 | [`flight3d`](plugins/flight3d/) | render3d, loader | from terrain3d |
-| [`gpgpu3d`](plugins/gpgpu3d/) | three.js, render3d | for fabric3d, gpuparticle3d, grass3d, hair3d · from anim, box3dvehicle, motion3d, shapes3d, terrain3d, walker |
+| [`flyer3d`](plugins/flyer3d/) | math | from terrain3d |
+| [`gpgpu3d`](plugins/gpgpu3d/) | three.js, render3d | for fabric3d, gpuparticle3d, grass3d, hair3d, imprint3d · from anim, box3dvehicle, motion3d, shapes3d, terrain3d, walker |
 | [`gpuparticle3d`](plugins/gpuparticle3d/) | three.js, render3d, loader | from box3dvehicle, gpgpu3d, instances3d |
 | [`grass3d`](plugins/grass3d/) | three.js, render3d | for terrain3d · from box3dvehicle, gpgpu3d, terrain3d, walker, weather3d |
 | [`grid`](plugins/grid/) | render2d, loader | |
+| [`imprint3d`](plugins/imprint3d/) | three.js, render3d | for terrain3d · from anim, box3dvehicle, gpgpu3d, terrain3d, walker |
 | [`hitscan3d`](plugins/hitscan3d/) | rewind | for box3dvehicle, volley3d · from dismember3d, lod3d, ragdoll3d, terrain3d, walker |
 | [`ik3d`](plugins/ik3d/) | three.js | from anim, interact |
 | [`instances3d`](plugins/instances3d/) | three.js, render3d, loader | for lod3d · from box3d, shapes3d |
@@ -216,12 +225,12 @@ for walker gives walker the height of the ground. "for" lists the plugins this o
 | [`light2d`](plugins/light2d/) | render2d | from particle2d |
 | [`lights3d`](plugins/lights3d/) | three.js, render3d | |
 | [`loader`](plugins/loader/) | three.js, fflate, fzstd | for fabric3d |
-| [`lod3d`](plugins/lod3d/) | render3d, math | for box3d, cover3d, hitscan3d, ragdoll3d, terrain3d, walker · from box3dvehicle, instances3d, particle3d, shapes3d, terrain3d |
+| [`lod3d`](plugins/lod3d/) | render3d, math | for box3d, cover3d, hitscan3d, ragdoll3d, terrain3d, walker · from box3dvehicle, instances3d, item3d, particle3d, shapes3d, terrain3d, world3d |
 | [`local`](plugins/local/) | | |
 | [`mapgen`](plugins/mapgen/) | math | |
 | [`math`](plugins/math/) | | |
 | [`nav`](plugins/nav/) | math | |
-| [`ocean3d`](plugins/ocean3d/) | three.js, render3d | from skydome3d, terrain3d |
+| [`ocean3d`](plugins/ocean3d/) | three.js, render3d | for swimmer3d · from skydome3d, terrain3d |
 | [`pancamera`](plugins/pancamera/) | render2d | |
 | [`particle2d`](plugins/particle2d/) | render2d, loader | for light2d · from tilemap |
 | [`particle3d`](plugins/particle3d/) | render3d, loader | for lod3d |
@@ -242,15 +251,16 @@ for walker gives walker the height of the ground. "for" lists the plugins this o
 | [`sprite3d`](plugins/sprite3d/) | render3d, loader | |
 | [`stats`](plugins/stats/) | three.js | |
 | [`store`](plugins/store/) | | |
+| [`swimmer3d`](plugins/swimmer3d/) | math | from ocean3d, terrain3d, walker |
 | [`synthaudio`](plugins/synthaudio/) | Tone.js, loader | |
-| [`terrain3d`](plugins/terrain3d/) | three.js, loader, box3d, lod3d | for box3d, box3dvehicle, cutscene, dismember3d, flight3d, gpgpu3d, grass3d, hitscan3d, lod3d, ocean3d, ragdoll3d, skydome3d, solids, walker · from grass3d, lod3d |
+| [`terrain3d`](plugins/terrain3d/) | three.js, loader, box3d, lod3d | for box3d, box3dvehicle, cutscene, dismember3d, flight3d, flyer3d, gpgpu3d, grass3d, hitscan3d, imprint3d, lod3d, ocean3d, ragdoll3d, skydome3d, solids, swimmer3d, walker · from grass3d, imprint3d, lod3d |
 | [`tilemap`](plugins/tilemap/) | render2d, loader, box2d | for box2d, particle2d |
 | [`ui`](plugins/ui/) | PixiJS, player | |
 | [`ui3d`](plugins/ui3d/) | three.js, render3d, player | |
 | [`vision`](plugins/vision/) | render2d, vision addon | |
 | [`volley2d`](plugins/volley2d/) | render2d, loader | |
 | [`volley3d`](plugins/volley3d/) | loader, particle3d | from hitscan3d |
-| [`walker`](plugins/walker/) | hitscan3d | for gpgpu3d, grass3d, hitscan3d, ragdoll3d · from lod3d, terrain3d |
+| [`walker`](plugins/walker/) | hitscan3d | for gpgpu3d, grass3d, hitscan3d, imprint3d, ragdoll3d, swimmer3d · from lod3d, terrain3d |
 
 An addon holds a truth (seats, connections, sockets, files, timers, more than one truth) and runs
 where the truth is.

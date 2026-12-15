@@ -24,10 +24,12 @@
 // game runs), and a sheet that is not one throws, naming the body and the field. Until it lands each mod hands
 // nothing: no body holds, wears or is met, and crowd3d waits for it before it builds.
 //
-// The sidecar is `{ item, kind, keys, materials, clips, spawns }` (`Sidecar`, `scripts/items.ts`): `materials` the
-// names of the item's materials in the order its glb's vertices count them, `clips` its clips as pro-ng wrote them,
-// `spawns` the effects that burn on it, `[{ effect, at, dir }]`, each a point in metres and a way in its own frame
-// (The effects, below). A scene
+// The sidecar is `{ item, kind, keys, materials, clips, spawns, grows, wears, guns }` (`Sidecar`, `scripts/items.ts`):
+// `materials` the names of the item's materials in the order its glb's vertices count them, `clips` its clips as
+// pro-ng wrote them, `spawns` the effects that burn on it, `[{ effect, at, dir }]`, each a point in metres and a way
+// in its own frame (The effects, below), and `guns`, for a gun, its kit kind's gun file (`Kit`,
+// `plugins/guns3d/guns3d.sheet.ts`), which the guns3d workshop makes a game's gun from, null for an item that is no
+// gun; item3d reads nothing of it. A scene
 // has one looks file, which holds every material of every item beside the scene's own (the bake composes them:
 // `items` hands back the items' materials for the `looks` tool). As an item is made, each vertex's `lookId`, and the
 // material's number in its `lookInfo`, is renumbered from the item's own count to the number that material has in the
@@ -60,16 +62,52 @@
 //
 // What it hands out, for its mods and for a game's own look:
 //   ready(item)   whether the item is made
+//   moves(item)   whether the made item moves (a skin, morph targets), so each copy is its own object with its own
+//                 bones, which `parts` cannot instance
 //   mesh(item)    a new object of the item, at the item's own zero, y up, metres, wearing supershader3d's materials,
-//                 casting and taking shadows and marked moving (`userData.moving`, so lights3d draws its shadow each
+//                 casting and taking shadows (one that draws see-through triangles casts in supershader3d's `shadow()`,
+//                 so its shadow has the look's alpha and moves as the look moves it) and marked moving (`userData.moving`, so lights3d draws its shadow each
 //                 frame). An item that stands still is a Mesh that shares the item's one geometry; an item that moves
 //                 (a skin, morph targets) is its own SkinnedMesh or Mesh with its own bones, and every clip of its
-//                 sidecar whose `start` is `on` plays on it from then, advanced each tick by the engine's `dt`. The
+//                 sidecar whose `start` is `on` plays on it from then, advanced each tick by the engine's `dt`. It is
+//                 never culled, and says where it is in `userData.bounds`, written in item3d's `afterTick`: a skin's,
+//                 the sphere round its bones as they stand, grown by the farthest any vertex stood from a bone that
+//                 holds it, in that bone's own frame as bound, times the largest scale a bone carries; a mesh of
+//                 morph targets', its geometry's sphere (every target in it) where the object stands. The
 //                 object is the caller's to add to the scene and to take away; one taken away is forgotten on the
 //                 next tick. It is never dressed again by its caller: `render3d.dress` would write over the looks.
+//   pose(object, clips)  an object of a moving item `mesh` handed out posed by its own clips at the times given,
+//                 `[{ clip, t }]`, each a clip of the item's own thing (its sidecar's first, the kit kind the item
+//                 was built as; a compound's clips move every piece it places) at `t` seconds, held within the
+//                 clip. Each is laid on in the list's order, alone, so a clip later in the list sets the bones it
+//                 moves over what an earlier one set, and a bone no clip of the list moves stays as it was last
+//                 posed (as the item was built, before any). A gun posed `[count 30, select_auto, fire]` shows 30
+//                 rounds, its selector on auto and a shot at `t`. A clip the item has not, or an object `mesh`
+//                 did not hand out for a moving item, throws. A clip posed is not run by the tick: what poses it
+//                 poses it every frame it wants it.
+//   clips(item)   a moving item's own clips (its sidecar's first thing's, each a clip of the glb's animation it
+//                 names) as three's AnimationClips by their names in the sidecar, each track keyed by its bone's
+//                 name, so one list plays on every copy `mesh` hands out, made once. An item with no skin throws,
+//                 and so does a clip naming an animation the glb has not. anim draws an item as a body by them
+//                 (`item3d.anim.ts`, `models`).
 //   parts(item)   the item as geometries a plugin instances itself, `{ call, geometry }[]`, one for each call that
 //                 draws any of it, each with every vertex attribute the looks read, for crowd3d's held copies. An
 //                 item that moves throws: a copy posed on the GPU by one bone has no bones of its own.
+//   rig(item)     the item as a plugin draws many copies of it on the GPU and poses each by the item's own bones:
+//                 `{ parts, bones, clips, pose }`. `parts` as `parts` hands them, `{ call, geometry }[]`, one for each
+//                 call that draws any of it, each vertex also its four bones' numbers (`rigBones`) and their shares,
+//                 adding to 1 (`rigWeights`); `bones` how many; `clips` each clip of the item's own thing by its name,
+//                 `{ seconds, start, bones }`, `bones` the numbers of those it moves; and `pose(clips)` every bone's
+//                 matrix, sixteen numbers each, column-major, from where a vertex is as the item was built to where it
+//                 is with the clips laid on from its rest, `[{ clip, t }]` as `pose` takes them. A vertex is put
+//                 through its bones' matrices weighted by their shares. An item that stands still has no bones: its
+//                 parts are `parts`', with no `rigBones`, and `pose` hands back nothing. The item is posed on a copy of
+//                 its own that is in no scene.
+//   card(item)    the item's LOD card as `parts` hands the item, `{ call, geometry }[]`, in the item's own frame: the
+//                 glb's mesh `lod`, which the bake writes for an item whose sheet entry says `"lod": true` (a flat card
+//                 as wide and high as the item, wearing its own picture, `scripts/items.ts`). The card is never part of
+//                 the item: `mesh` and `parts` leave it out. An item with no card throws. lod3d draws it in its far
+//                 shells (`item3d.lod3d.ts`, `card`).
 //   sidecar(item) the item's sidecar
 //   bodies()      the bodies of the sheet, `{ <body>: { holds, wears, capsules } }`, checked, the sheet's own
 //                 objects, so a number changed in one is read where it is; `{}` with no `bodies` named, and
@@ -88,7 +126,9 @@
 //
 // Its mods hand an item to the plugin that draws a body: `item3d.anim.ts` and `item3d.motion3d.ts` (a prop `{ item,
 // bone, at, turn }` beside `{ model, ... }`), `item3d.crowd3d.ts` (an item `{ item, <place>: { at, turn, scale } }`
-// beside `{ model, ... }`), each named in that plugin's `mods`. A prop or an item that names a `model` is a loader
+// beside `{ model, ... }`), each named in that plugin's `mods`; `item3d.lod3d.ts` hands lod3d the word `item`, a layer
+// whose rows are items drawn as copies of them scattered round the camera (`world.lod3d.mods.behaviors`, its
+// copies that burn, grow or hang handed back to `carried` as `lod3d <layer>`). A prop or an item that names a `model` is a loader
 // glb drawn as it always was; nothing of item3d touches it. The same mods hand each plugin its part of the sheet,
 // and `item3d.fabric3d.ts` hands fabric3d what each body wears.
 //
@@ -104,10 +144,13 @@ import { played, type Clips, type Spawn } from '#plugins/world3d/world3d.place.t
 import type { Source } from '#plugins/particle3d/particle3d.plugin.ts'
 import type { Frame, Pose, Skinned, Wearer } from '#plugins/hair3d/hair3d.sim.ts'
 import type { Placed, Thing } from '#plugins/fabric3d/fabric3d.plugin.ts'
+import type { Kit as Gun } from '#plugins/guns3d/guns3d.sheet.ts'
 import { check, type Bodies, type Body } from './item3d.bodies.ts'
 
 // An item's sidecar, as the bake's items tool writes it (`scripts/items.ts`).
-export type Sidecar = { item: string; kind: string; keys: Record<string, unknown>; materials: string[]; clips: Clips; spawns: Spawn[]; grows: Grow[]; wears: string[] }
+export type Sidecar = { item: string; kind: string; keys: Record<string, unknown>; materials: string[]; clips: Clips; spawns: Spawn[]; grows: Grow[]; wears: string[]; guns: Gun | null }
+// A clip of an item's own thing posed at a time (`pose`).
+export type Posed = { clip: string; t: number }
 // The point of an item a fabric's pin is `on` when no bone of the item carries it: the item itself.
 export const STIFF = 'item'
 // A part of an item that grows a hair: the part's name and its number in its thing, the thing's row in the item
@@ -125,8 +168,13 @@ export const skinName = (row: number, part: string) => `${row} ${part}`
 export type Carried = { key: string; item: string; matrix: number[] }
 export type Numbers = { items: Record<string, { glb: string; file: string }>; kinds?: Record<string, { item: string }>; bodies?: string }
 export type Part = { call: Call; geometry: THREE.BufferGeometry }
-// An item made: its glb unpacked and renumbered, whether it moves, and the one mesh a still item's copies share.
-type Made = { unpacked: Unpacked; moves: boolean; shared: THREE.Mesh | undefined; parts: Part[] | undefined }
+// An item as `rig` hands it, and how it is posed.
+export type Rig = { parts: Part[]; bones: number; clips: Record<string, { seconds: number; start: 'on' | 'off'; bones: number[] }>; pose(clips: Posed[]): Float32Array }
+// An item made: its glb unpacked and renumbered less its LOD card, whether it moves, the one mesh a still item's
+// copies share, and its card (the glb's mesh `lod`) unpacked alone, with its parts once asked for.
+type Made = { unpacked: Unpacked; moves: boolean; shared: THREE.Mesh | undefined; parts: Part[] | undefined; card: Unpacked | undefined; cardParts: Part[] | undefined; rig?: Rig }
+// the mesh of an item's glb that is its LOD card (the library's pro-ng/lod_card.mjs)
+const CARD = 'lod'
 type Three = typeof import('three')
 
 const OWN = new Set(['items', 'kinds', 'bodies'])
@@ -171,6 +219,36 @@ export function renumber(unpacked: Unpacked, item: string, materials: string[], 
   }
 }
 
+// A clip of an item's own thing as `pose` lays it on: each of its tracks resolved to the part it writes and a sampler
+// of it, and its length. It is sampled and written by hand, never played by the copy's mixer: three's mixer puts
+// every part an action moved back to its rest the moment the action stops, so clips laid on one after another
+// through it would each undo the last.
+type Sampled = { duration: number; writes: { sample: THREE.Interpolant; write: (v: ArrayLike<number>) => void }[] }
+
+function sampled(object: THREE.Object3D, clip: THREE.AnimationClip): Sampled {
+  const parts = new Map<string, THREE.Object3D>()
+  object.traverse(o => parts.set(o.uuid, o))
+  const writes = clip.tracks.map(track => {
+    const dot = track.name.indexOf('.')
+    const on = track.name.slice(0, dot), path = track.name.slice(dot + 1)
+    // every track has its interpolation's sampler maker, which three's types leave out
+    const sample = (track as unknown as { createInterpolant(): THREE.Interpolant }).createInterpolant()
+    const morph = /^morphTargetInfluences\[(\d+)\]$/.exec(path)
+    if (morph) {
+      const k = Number(morph[1])
+      const mesh = object as THREE.Mesh
+      return { sample, write: (v: ArrayLike<number>) => { mesh.morphTargetInfluences![k] = v[0] } }
+    }
+    const part = parts.get(on)
+    if (!part) throw new Error(`item3d: the clip ${clip.name}'s track ${track.name} moves a part the copy has not`)
+    if (path === 'quaternion') return { sample, write: (v: ArrayLike<number>) => { part.quaternion.fromArray(v as number[]) } }
+    if (path === 'position') return { sample, write: (v: ArrayLike<number>) => { part.position.fromArray(v as number[]) } }
+    if (path === 'scale') return { sample, write: (v: ArrayLike<number>) => { part.scale.fromArray(v as number[]) } }
+    throw new Error(`item3d: the clip ${clip.name}'s track ${track.name} moves ${path}, which pose does not write`)
+  })
+  return { duration: clip.duration, writes }
+}
+
 // A geometry's groups as geometries of their own, one a call, each vertex attribute kept.
 function split(T: Three, mesh: THREE.Mesh, looks: Looks): Part[] {
   const g = mesh.geometry
@@ -207,13 +285,16 @@ export function item3d() {
   let started = false
   let starts = 0
   const made = new Map<string, Made>()
+  // each moving item's own clips as `clips` hands them, made once
+  const clipsOf = new Map<string, THREE.AnimationClip[]>()
   // each glb unpacked, waiting on the looks file
   const landed = new Map<string, Unpacked>()
   // a glb that landed and could not be unpacked, thrown by the next tick
   let broken: Error | undefined
   const geometries: THREE.BufferGeometry[] = []
-  // every object of a moving item handed out, with its mixer, and whether it has been seen in a scene
-  const moving = new Map<THREE.Object3D, { mixer: THREE.AnimationMixer; placed: boolean }>()
+  // every object of a moving item handed out, with its mixer, its clips of the item's own thing by name (each its
+  // tracks, the part each writes and the sampler that reads it at a time), and whether it has been seen in a scene
+  const moving = new Map<THREE.Object3D, { mixer: THREE.AnimationMixer; own: Map<string, Sampled>; item: string; placed: boolean }>()
   // every object handed out of an item that has spawns, and whether it has been seen in a scene
   const burning = new Map<THREE.Object3D, { item: string; placed: boolean }>()
   // the copies other plugins carry this frame, by the plugin that carries them
@@ -270,9 +351,46 @@ export function item3d() {
     const data = s.texture.image.data as Float32Array
     matrices.forEach((m, i) => data.set(m, i * 16))
     s.texture.needsUpdate = true
-    return { texture: s.texture, copies: matrices.length }
+    return { texture: s.texture, copies: matrices.length, matrices }
+  }
+  // Where a moving item's object can be now, into its `userData.bounds` (`mesh`, above).
+  const farOf = new WeakMap<THREE.BufferGeometry, number>()
+  const bound = (object: THREE.Mesh) => {
+    const T = three!
+    const into = object.userData.bounds as THREE.Sphere
+    object.updateWorldMatrix(true, true)
+    const g = object.geometry
+    if (!(object as THREE.SkinnedMesh).isSkinnedMesh) {
+      if (!g.boundingSphere) g.computeBoundingSphere()
+      into.copy(g.boundingSphere!).applyMatrix4(object.matrixWorld)
+      return
+    }
+    const skin = object as THREE.SkinnedMesh, sk = skin.skeleton
+    // the farthest any vertex stood from a bone that holds it, in that bone's own frame as bound
+    let far = farOf.get(g)
+    if (far === undefined) {
+      const pos = g.getAttribute('position'), si = g.getAttribute('skinIndex'), sw = g.getAttribute('skinWeight')
+      const v = new T.Vector3(), local = new T.Vector3()
+      far = 0
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(skin.bindMatrix)
+        for (let k = 0; k < 4; k++) if (sw.getComponent(i, k) > 0) far = Math.max(far, local.copy(v).applyMatrix4(sk.boneInverses[si.getComponent(i, k)]).length())
+      }
+      farOf.set(g, far)
+    }
+    const b = new T.Box3(), at = new T.Vector3()
+    let scale = 0
+    for (const bone of sk.bones) {
+      b.expandByPoint(at.setFromMatrixPosition(bone.matrixWorld))
+      scale = Math.max(scale, bone.matrixWorld.getMaxScaleOnAxis())
+    }
+    b.getBoundingSphere(into).radius += far * scale
+    if (skin.bindMode === T.DetachedBindMode) into.applyMatrix4(new T.Matrix4().multiplyMatrices(skin.matrixWorld, skin.bindMatrixInverse))
   }
   const lit = <O extends THREE.Object3D>(o: O) => {
+    const through = plugins!.supershader3d.material('seeThrough')
+    const worn = (o as unknown as THREE.Mesh).material
+    if (through && (Array.isArray(worn) ? worn.includes(through) : worn === through)) (o as unknown as THREE.Mesh).customDepthMaterial = plugins!.supershader3d.shadow()
     o.castShadow = true
     o.receiveShadow = true
     o.userData.moving = true
@@ -280,17 +398,21 @@ export function item3d() {
   }
 
   // An item made of its unpacked glb, once the looks file has landed.
-  function make(item: string, unpacked: Unpacked) {
+  function make(item: string, whole: Unpacked) {
     const p = plugins!, T = three!
     const side = me.sidecar(item)
-    renumber(unpacked, item, side.materials, name => p.supershader3d.idOf(name))
+    renumber(whole, item, side.materials, name => p.supershader3d.idOf(name))
+    // the item is every mesh but its LOD card, which is drawn only where lod3d asks for it (`card`)
+    const lod = whole.meshes.find(m => m.name === CARD)
+    const unpacked: Unpacked = { ...whole, meshes: whole.meshes.filter(m => m.name !== CARD) }
+    const card: Unpacked | undefined = lod && { info: whole.info, meshes: [lod], animations: [] }
     const moves = !!unpacked.skin || unpacked.meshes.some(m => m.targets)
     let shared: THREE.Mesh | undefined
     if (!moves) {
       shared = assemble(T, unpacked, p.supershader3d.looks() as Looks, material)
       geometries.push(shared.geometry)
     }
-    made.set(item, { unpacked, moves, shared, parts: undefined })
+    made.set(item, { unpacked, moves, shared, parts: undefined, card, cardParts: undefined })
   }
 
   const me = {
@@ -359,9 +481,16 @@ export function item3d() {
       }
       for (const [id, it] of loose) if (!seen.has(id)) { it.object.removeFromParent(); loose.delete(id) }
     },
+    afterTick() {
+      // every moving item's object, where this frame has placed it
+      for (const object of moving.keys()) bound(object as THREE.Mesh)
+    },
     ready(item: string) {
       known(item)
       return made.has(item)
+    },
+    moves(item: string) {
+      return got(item).moves
     },
     mesh(item: string): THREE.Object3D {
       const it = got(item)
@@ -375,10 +504,48 @@ export function item3d() {
       const object = burns(lit(assemble(T, it.unpacked, plugins!.supershader3d.looks() as Looks, material)))
       geometries.push(object.geometry)
       object.frustumCulled = false
+      object.userData.bounds = new T.Sphere()
+      bound(object)
       const mixer = new T.AnimationMixer(object)
-      for (const clip of played(T, mixer, object, it.unpacked, side.clips)) if (clip.start) clip.action.play()
-      moving.set(object, { mixer, placed: false })
+      const own = new Map<string, Sampled>()
+      const thing = side.clips.things[0]?.thing
+      for (const clip of played(T, mixer, object, it.unpacked, side.clips)) {
+        if (clip.start) clip.action.play()
+        if (clip.thing === thing) own.set(clip.clip, sampled(object, clip.action.getClip()))
+      }
+      moving.set(object, { mixer, own, item, placed: false })
       return object
+    },
+    pose(object: THREE.Object3D, clips: Posed[]) {
+      const m = moving.get(object)
+      if (!m) throw new Error('item3d: pose is handed an object that is no copy mesh() made of a moving item')
+      for (const { clip, t } of clips) {
+        const s = m.own.get(clip)
+        if (!s) throw new Error(`item3d: the item ${m.item} has no clip ${clip}: its clips are ${[...m.own.keys()].join(', ')}`)
+        const at = Math.min(Math.max(t, 0), s.duration)
+        for (const w of s.writes) w.write(w.sample.evaluate(at))
+      }
+    },
+    clips(item: string): THREE.AnimationClip[] {
+      const it = got(item)
+      let own = clipsOf.get(item)
+      if (own) return own
+      const bones = it.unpacked.skin?.bones
+      if (!bones) throw new Error(`item3d: the item ${item} has no skin, and its clips move the bones of one`)
+      const T = three!
+      own = []
+      for (const [name, c] of Object.entries(me.sidecar(item).clips.things[0]?.clips ?? {})) {
+        if (c.animation === undefined) continue
+        const a = it.unpacked.animations.find(a => a.name === c.animation)
+        if (!a) throw new Error(`item3d: the item ${item}'s clip ${name} plays the animation ${c.animation}, which its glb has not`)
+        own.push(new T.AnimationClip(name, c.seconds, a.tracks.map(t => {
+          const bone = bones[t.joint].name
+          if (t.path === 'rotation') return new T.QuaternionKeyframeTrack(`${bone}.quaternion`, t.times, t.values)
+          return new T.VectorKeyframeTrack(`${bone}.${t.path === 'scale' ? 'scale' : 'position'}`, t.times, t.values)
+        })))
+      }
+      clipsOf.set(item, own)
+      return own
     },
     parts(item: string): Part[] {
       const it = got(item)
@@ -388,6 +555,76 @@ export function item3d() {
         for (const part of it.parts) geometries.push(part.geometry)
       }
       return it.parts
+    },
+    rig(item: string): Rig {
+      const it = got(item)
+      if (it.rig) return it.rig
+      const T = three!
+      if (!it.unpacked.skin) {
+        if (!it.shared) throw new Error(`item3d: the item ${item} moves by morph targets alone, and rig poses an item by its bones`)
+        it.rig = { parts: me.parts(item), bones: 0, clips: {}, pose: () => new Float32Array(0) }
+        return it.rig
+      }
+      const object = assemble(T, it.unpacked, plugins!.supershader3d.looks() as Looks, material) as THREE.SkinnedMesh
+      const parts = split(T, object, plugins!.supershader3d.looks() as Looks).map(({ call, geometry }) => {
+        // the bones and their shares as plain numbers, the shares from bytes to parts of 1
+        const index = geometry.getAttribute('skinIndex'), weight = geometry.getAttribute('skinWeight')
+        const shares = new Float32Array(weight.array.length)
+        for (let i = 0; i < shares.length; i++) shares[i] = (weight.array[i] as number) / 255
+        geometry.setAttribute('rigBones', new T.BufferAttribute(Float32Array.from(index.array as ArrayLike<number>), 4))
+        geometry.setAttribute('rigWeights', new T.BufferAttribute(shares, 4))
+        geometry.deleteAttribute('skinIndex')
+        geometry.deleteAttribute('skinWeight')
+        geometries.push(geometry)
+        return { call, geometry }
+      })
+      object.geometry.dispose()
+      const bones = object.skeleton.bones
+      const rest = bones.map(b => ({ position: b.position.clone(), quaternion: b.quaternion.clone(), scale: b.scale.clone() }))
+      const clips: Rig['clips'] = {}
+      const tracks = new Map<string, { bone: THREE.Bone; path: 'quaternion' | 'position' | 'scale'; sample: THREE.Interpolant }[]>()
+      for (const [name, c] of Object.entries(me.sidecar(item).clips.things[0]?.clips ?? {})) {
+        if (c.animation === undefined) continue
+        const a = it.unpacked.animations.find(a => a.name === c.animation)
+        if (!a) throw new Error(`item3d: the item ${item}'s clip ${name} plays the animation ${c.animation}, which its glb has not`)
+        const own = a.tracks.map(t => {
+          const path = t.path === 'rotation' ? 'quaternion' as const : t.path === 'scale' ? 'scale' as const : 'position' as const
+          const track = path === 'quaternion' ? new T.QuaternionKeyframeTrack(`b.${path}`, t.times, t.values) : new T.VectorKeyframeTrack(`b.${path}`, t.times, t.values)
+          return { bone: bones[t.joint], joint: t.joint, path, sample: (track as unknown as { createInterpolant(): THREE.Interpolant }).createInterpolant() }
+        })
+        tracks.set(name, own)
+        clips[name] = { seconds: c.seconds, start: c.start, bones: [...new Set(own.map(t => t.joint))] }
+      }
+      const pose = (posed: Posed[]) => {
+        bones.forEach((b, k) => { b.position.copy(rest[k].position); b.quaternion.copy(rest[k].quaternion); b.scale.copy(rest[k].scale) })
+        for (const { clip, t } of posed) {
+          const own = tracks.get(clip)
+          if (!own) throw new Error(`item3d: the item ${item} has no clip ${clip}: its clips are ${Object.keys(clips).join(', ')}`)
+          const at = Math.min(Math.max(t, 0), clips[clip].seconds)
+          for (const { bone, path, sample } of own) {
+            const v = sample.evaluate(at)
+            if (path === 'quaternion') bone.quaternion.fromArray(v as unknown as number[])
+            else bone[path].fromArray(v as unknown as number[])
+          }
+        }
+        object.updateMatrixWorld(true)
+        object.skeleton.update()
+        return Float32Array.from(object.skeleton.boneMatrices!)
+      }
+      it.rig = { parts, bones: bones.length, clips, pose }
+      return it.rig
+    },
+    card(item: string): Part[] {
+      const it = got(item)
+      if (!it.card) throw new Error(`item3d: the item ${item} has no LOD card: give it "lod": true in the items sheet and bake it again`)
+      if (!it.cardParts) {
+        const looks = plugins!.supershader3d.looks() as Looks
+        const whole = assemble(three!, it.card, looks, material)
+        it.cardParts = split(three!, whole, looks)
+        whole.geometry.dispose()
+        for (const part of it.cardParts) geometries.push(part.geometry)
+      }
+      return it.cardParts
     },
     sidecar(item: string): Sidecar {
       known(item)
@@ -483,7 +720,7 @@ export function item3d() {
       const frames = (): Frame[] => thing.object && bound
         ? bound.bones.map((b, k) => ({ name: b.name, bind: new T.Matrix4().fromArray(bound.inverses, k * 16).invert().elements.slice() }))
         : [{ name: 'item', bind: new T.Matrix4().elements.slice() }]
-      const pose: Pose = { bones: undefined as unknown as THREE.Texture, first: thing.object ? -1 : 0, copies: 1, bind: new T.Matrix4() }
+      const pose: Pose = { bones: undefined as unknown as THREE.Texture, first: thing.object ? -1 : 0, copies: 1, bind: new T.Matrix4(), bounds: new T.Sphere() }
       const skin: Skinned = {
         name: skinName(grow.row, grow.part), key: thing.object ? `${key}|boned` : key, unit: 1, frames,
         skin() {
@@ -523,11 +760,17 @@ export function item3d() {
             if (!o.skeleton.boneTexture) o.skeleton.computeBoneTexture()
             pose.bones = o.skeleton.boneTexture!
             pose.bind.multiplyMatrices(o.matrixWorld, o.bindMatrixInverse)
+            pose.bounds.copy(o.userData.bounds)
             return pose
           }
           const stand = standing(thing.item)
           pose.bones = stand.texture
           pose.copies = stand.copies
+          // every still copy's sphere, the item's geometry's where the copy stands
+          const g = it.shared!.geometry, m = new T.Matrix4(), one = new T.Sphere()
+          if (!g.boundingSphere) g.computeBoundingSphere()
+          pose.bounds.makeEmpty()
+          for (const e of stand.matrices) pose.bounds.union(one.copy(g.boundingSphere!).applyMatrix4(m.fromArray(e)))
           return pose
         },
       }
@@ -565,6 +808,7 @@ export function item3d() {
       stiff.clear()
       for (const g of geometries.splice(0)) g.dispose()
       made.clear()
+      clipsOf.clear()
       landed.clear()
       sheet = undefined
       asked = undefined

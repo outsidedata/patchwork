@@ -30,7 +30,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { owned, sources } from './owners.mjs'
-import { made, open, runFolder, testbedFlags, usage, write } from './testbed.mjs'
+import { label, made, open, runFolder, testbedFlags, usage, write } from './testbed.mjs'
 
 const args = process.argv.slice(2)
 const testbed = testbedFlags(args, 'scene-profile')
@@ -157,10 +157,10 @@ console.log('\nthe slowest frames')
 for (const s of report.slow) console.log(s.frame.toFixed(1).padStart(7), 'ms:', s.top.map(t => t.name + ' ' + t.ms.toFixed(2)).join(' | '))
 
 fs.mkdirSync(testbed.out, { recursive: true })
-fs.writeFileSync(path.join(testbed.out, `${sceneName}.cpu.cpuprofile`), JSON.stringify(profile))
-write(testbed.out, `${sceneName}.cpu.json`, {
+fs.writeFileSync(path.join(testbed.out, `${label(sceneName)}.cpu.cpuprofile`), JSON.stringify(profile))
+write(testbed.out, `${label(sceneName)}.cpu.json`, {
   ...made('cpu', { seconds: Number(seconds), presses: testbed.presses, settle: testbed.settle, ready: testbed.ready, after: testbed.after, dpr: testbed.dpr, loading: testbed.loading, still: testbed.still, playtest: testbed.playtest }),
-  game, scene: sceneName, drawn, others, threw: { count: threw.length, first: threw[0]?.split('\n')[0] },
+  game, scene: label(sceneName), address: sceneName, drawn, others, threw: { count: threw.length, first: threw[0]?.split('\n')[0] },
   frames: report.n, seconds: secs, rate, work: report.work, times: report.times,
   systems: report.systems, slow: report.slow,
   owners: { busy: own.ms / report.n, idle: own.idle / report.n, list: own.owners.map(o => ({ ...o, ms: o.ms / report.n, via: Object.fromEntries(Object.entries(o.via).map(([k, v]) => [k, v / report.n])), functions: o.functions.map(f => ({ ...f, ms: f.ms / report.n })) })), chains: own.chains.map(c => ({ ...c, ms: c.ms / report.n, self: c.self / report.n })) },

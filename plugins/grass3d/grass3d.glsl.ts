@@ -288,7 +288,7 @@ void gBlade() {
   if ( grow <= 1e-3 ) return;
 
   float h = gValTall() * grow;
-  float w = gValWide() * grow * min( gWidest, pow( max( d / gFull, 1.0 ), 2.0 * gWiden ) );
+  float w = gValWide() * grow;
   float face = gValFace();
   vec3 across = vec3( cos( face ), 0.0, sin( face ) );
   vec2 b = gValLean() * h;

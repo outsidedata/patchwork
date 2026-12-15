@@ -13,7 +13,8 @@
 // baked into a rig through a Blender the test writes; `arcade`'s UI summarised and its edits written in
 // place (the UI workshop); `fireworks`' effects summarised and an effect saved in place (the particle
 // workshop); `stable`'s pony given a sheet of a library the test writes, and the layer taken off again
-// (the puppet3d workshop); a refused path of every kind;
+// (the puppet3d workshop); `armory`'s guns sheet summarised with its moves, a grip and a gun cue saved in place (the
+// guns3d workshop); a refused path of every kind;
 // a `.ts` served stripped; the packs; and a `changed` event after a file of a game is written.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import fs from 'node:fs'
@@ -1010,6 +1011,178 @@ test('a sheet of the library laid on a kind\'s layout from the puppet3d workshop
     expect((await call('/api/puppet3d/stable/library', { sheet: 'look' })).body).toEqual({ written: [path.join(library, 'cues', 'look.cues.json')] })
     expect(JSON.parse(fs.readFileSync(path.join(library, 'cues', 'look.cues.json'), 'utf8'))).toEqual(tuned)
   } finally { await s.close() }
+})
+
+test('a game\'s guns sheet read for the guns3d workshop with its moves, a grip and a move\'s gun cue saved in place, and what guns3d refuses or the save does not reach not written', async () => {
+  // `armory`: one scene listing guns3d, its sheet naming one gun with a carry and an act, held by the holder `bot`.
+  write('games/armory/armory.scene.json', JSON.stringify({ world: {}, prefabs: { engine: { dt: 0.02 }, scenemanager: { scenes: { main: { file: 'main.scene.json', suspend: true } }, dt: 0.02, entry: 'main', port: 9992 } }, actors: [{ is: 'scenemanager' }], plugins: ['scenemanager'], seats: 1 }, null, 2) + '\n')
+  write('games/armory/armory.sim.ts', 'export const sim = {}\n')
+  write('games/armory/main.sim.ts', simOf('main'))
+  const hand = { left: [[0, { gun: 'grip' }, 'linear']] }
+  const ready = { length: 2, loop: true, done: 0, fade: [0.2, 0], hands: hand }
+  const reload = { length: 1, loop: false, done: 0.6, fade: [0, 0], hands: hand, gun: [[0, [0, 0, 0], [0, 0, 0], 'linear']] }
+  const sheet = {
+    guns: { rifle: { item: 'rifle', damage: 1, carry: 'ready', stance: 'stand', rest: null, words: {}, look: {}, points: { grip: { at: [0, 0.2, 0] } }, moves: { ready: 'move-ready', reload: 'move-reload' } } },
+    holders: { bot: { aim: 'aim', hand: 'RightHand', sight: { pivot: [0, 1.35, 0], at: [-0.05, 0.21, 0.22] }, poles: { left: [1, -1, 0], right: [-1, -1, 0] }, points: {} } },
+    grips: {}, mounted: {},
+  }
+  write('games/armory/assets/armory.guns.json', JSON.stringify(sheet, null, 2) + '\n')
+  write('games/armory/assets/moves/ready.move.json', JSON.stringify(ready, null, 2) + '\n')
+  write('games/armory/assets/moves/reload.move.json', JSON.stringify(reload, null, 2) + '\n')
+  const assets = {
+    guns: { type: 'json', url: '/games/armory/assets/armory.guns.json', preload: true },
+    'move-ready': { type: 'json', url: '/games/armory/assets/moves/ready.move.json', preload: true },
+    'move-reload': { type: 'json', url: '/games/armory/assets/moves/reload.move.json', preload: true },
+  }
+  write('games/armory/main.scene.json', JSON.stringify({
+    world: { loader: { assets }, anim: { kinds: {} }, guns3d: { sheet: 'guns', hold: 0.5, mods: { holder: 'anim', behaviors: [] } } },
+    prefabs: { engine: { dt: 0.02 }, render3d: { tone: 'neutral' }, guard: { as: 'bot', gun: { name: 'rifle' } } },
+    plugins: ['loader', 'anim', 'guns3d', 'render3d'],
+    actors: [],
+  }, null, 2) + '\n')
+  const s = await start({ port: 0, root })
+  const call = async (p: string, body?: unknown) => { const r = await fetch(s.url + p, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}); return { status: r.status, body: await r.json() } }
+  try {
+    const got = (await call('/api/guns3d/armory')).body
+    expect(got.file).toBe('games/armory/assets/armory.guns.json')
+    expect(got.sheet).toEqual(sheet)
+    expect(Object.keys(got.moves)).toEqual(['move-ready', 'move-reload'])
+    expect(got.moves['move-reload']).toEqual({ file: 'games/armory/assets/moves/reload.move.json', url: assets['move-reload'].url, move: reload })
+    const sheetFile = 'games/armory/assets/armory.guns.json', reloadFile = 'games/armory/assets/moves/reload.move.json'
+    const text = (f: string) => fs.readFileSync(path.join(root, f), 'utf8')
+    const before = text(sheetFile), reloadBefore = text(reloadFile)
+    // refused, and nothing written: no edits, a path the save does not reach, a value that is no three numbers, another file
+    expect((await call('/api/guns3d/armory', { edits: [] })).status).toBe(400)
+    expect((await call('/api/guns3d/armory', { edits: [{ file: sheetFile, path: ['guns', 'rifle', 'damage'], value: [1, 2, 3] }] })).body.error).toContain('is no gun\'s point\'s at or turn')
+    expect((await call('/api/guns3d/armory', { edits: [{ file: sheetFile, path: ['guns', 'rifle', 'points', 'grip', 'at'], value: [1, 2] }] })).body.error).toContain('is no list of three numbers')
+    expect((await call('/api/guns3d/armory', { edits: [{ file: 'games/armory/armory.scene.json', path: ['gun', 0, 1], value: [0, 0, 0] }] })).status).toBe(400)
+    expect((await call('/api/guns3d/armory', { edits: [{ file: reloadFile, path: ['gun', 1, 1], value: [0, 0, 0] }] })).body.error).toContain('is no cue\'s at or turn')
+    expect(text(sheetFile)).toBe(before)
+    expect(text(reloadFile)).toBe(reloadBefore)
+    // the grip's at and turn and the reload's gun cue saved in place, the rest of each file as it was
+    const saved = await call('/api/guns3d/armory', { edits: [
+      { file: sheetFile, path: ['guns', 'rifle', 'points', 'grip', 'at'], value: [0.01, 0.2, 0.05] },
+      { file: sheetFile, path: ['guns', 'rifle', 'points', 'grip', 'turn'], value: [-60, -80, 9] },
+      { file: reloadFile, path: ['gun', 0, 1], value: [0, 0.1, 0] },
+    ] })
+    expect(saved.body).toEqual({ written: [sheetFile, reloadFile] })
+    const now = JSON.parse(text(sheetFile))
+    expect(now.guns.rifle.points.grip).toEqual({ at: [0.01, 0.2, 0.05], turn: [-60, -80, 9] })
+    expect({ ...now, guns: { rifle: { ...now.guns.rifle, points: {} } } }).toEqual({ ...sheet, guns: { rifle: { ...sheet.guns.rifle, points: {} } } })
+    expect(JSON.parse(text(reloadFile))).toEqual({ ...reload, gun: [[0, [0, 0.1, 0], [0, 0, 0], 'linear']] })
+  } finally { await s.close() }
+})
+
+test('the guns3d workshop\'s page is served', async () => {
+  write('tools/workshop/guns3d.html', '<!doctype html><title>guns3d workshop</title>')
+  expect((await get('/guns3d')).body).toContain('guns3d workshop')
+})
+
+test('a game\'s strikers read for the fight3d workshop off its scene, a strike\'s time, ramp, warp and fight3d numbers saved in place, a struck body\'s numbers too, a key taken out, and what fight3d or motion3d refuses not written', async () => {
+  // `dojo`: one scene that lists motion3d and melee3d and gives world.fight3d: a player drawn as the fighter, whose
+  // jab has a blow window and fight3d numbers and whose cross has a blow window and none, and a foe it strikes.
+  write('games/dojo/dojo.scene.json', JSON.stringify({ world: {}, prefabs: { engine: { dt: 0.02 }, scenemanager: { scenes: { main: { file: 'main.scene.json', suspend: true } }, dt: 0.02, entry: 'main', port: 9992 } }, actors: [{ is: 'scenemanager' }], plugins: ['scenemanager'], seats: 1 }, null, 2) + '\n')
+  write('games/dojo/dojo.sim.ts', 'export const sim = {}\n')
+  write('games/dojo/main.sim.ts', simOf('main'))
+  const rig = '{\n "clips": {\n  "idle": { "file": "idle.fbx", "loop": true },\n  "jab": {\n   "file": "jab.fbx",\n   "rate": [[0, 2], ["50%", 1]],\n   "markers": { "blow": ["40%", "60%"] }\n  },\n  "cross": { "file": "cross.fbx", "markers": { "blow": ["40%", "60%"] } }\n },\n "roles": {}\n}\n'
+  const travel = (dur: number) => ({ dur, forward: 0, left: 0, yaw: 0, travel: [[0, 0, 0, 0], [dur, 0, 0, 0]] })
+  const measured = { table: { idle: travel(1), jab: travel(1.2), cross: travel(1) } }
+  const motion = { rig: 'rig.json', activities: { fight: { motions: { light1: { clips: ['jab'], press: 'light', from: ['stand'], warp: { until: 'strike', reach: 0.5, short: 0.15, accel: 60, turn: 60 } }, light2: { clips: ['cross'], press: 'light', from: ['light1'] } } } } }
+  write('games/dojo/assets/rig.json', rig)
+  write('games/dojo/assets/rig.baked.json', JSON.stringify(measured))
+  write('games/dojo/assets/motion.json', JSON.stringify(motion, null, 1) + '\n')
+  const asset = (url: string) => ({ type: 'json', url, preload: true })
+  const sceneText = JSON.stringify({
+    world: {
+      loader: { assets: { rig: asset('/games/dojo/assets/rig.json'), measured: asset('/games/dojo/assets/rig.baked.json'), motion: asset('/games/dojo/assets/motion.json') } },
+      motion3d: { kinds: { fighter: { rig: 'rig', measured: 'measured', motion: 'motion', model: 'm', fade: 0.2, blend: 'cross', reads: {} } } },
+      melee3d: { kinds: {}, limbs: {} },
+      fight3d: {
+        kinds: {
+          player: { stop: 0.1, strikes: { jab: { damage: 8, knock: 3, stop: 0.07 } } },
+          foe: { stop: 0.1, pace: 0.05, drag: 8, large: 25, home: 0.1, recover: 0.35, jolt: { stiffness: 120, damping: 12, gain: 0.4, most: 0.7, limbs: { torso: { Spine: 1 } } }, knockdown: { from: 22, knock: 9, drag: 3, lie: 2.2, stop: 0.16 }, walker: {} },
+        },
+        mods: { swing: 'melee3d', behaviors: ['walker'] },
+      },
+    },
+    prefabs: { engine: { dt: 0.02 }, player: { as: 'fighter', stop: 0 }, foe: { stop: 0, hits: 0 } },
+    plugins: ['loader', 'motion3d', 'melee3d'],
+    actors: [],
+  }, null, 2) + '\n'
+  write('games/dojo/main.scene.json', sceneText)
+  const r = await json('/api/fight3d/dojo')
+  const on = (file: string, url: string) => ({ file, url, text: fs.readFileSync(path.join(root, file), 'utf8') })
+  expect(r.body).toEqual({
+    game: 'dojo',
+    bodies: [{
+      scene: 'main', scenes: ['main'], kind: 'fighter', measured: '/games/dojo/assets/rig.baked.json', striker: 'player',
+      rig: on('games/dojo/assets/rig.json', '/games/dojo/assets/rig.json'), motion: on('games/dojo/assets/motion.json', '/games/dojo/assets/motion.json'),
+      fight3d: { file: 'games/dojo/main.scene.json', text: sceneText },
+    }],
+  })
+  // the jab given 300 ms with its ramp kept, its warp reaching further, its damage up; the cross given its entry
+  // whole; the foe's drag down
+  const F = ['world', 'fight3d', 'kinds']
+  const edits = [
+    { file: 'games/dojo/assets/rig.json', path: ['clips', 'jab', 'ms'], value: 300 },
+    { file: 'games/dojo/assets/motion.json', path: ['activities', 'fight', 'motions', 'light1', 'warp', 'reach'], value: 0.8 },
+    { file: 'games/dojo/main.scene.json', path: [...F, 'player', 'strikes', 'jab', 'damage'], value: 10 },
+    { file: 'games/dojo/main.scene.json', path: [...F, 'player', 'strikes', 'cross'], value: { damage: 12, knock: 4, stop: 0.09 } },
+    { file: 'games/dojo/main.scene.json', path: [...F, 'foe', 'drag'], value: 6.5 },
+    { file: 'games/dojo/main.scene.json', path: [...F, 'foe', 'jolt', 'stiffness'], value: 200 },
+    { file: 'games/dojo/main.scene.json', path: [...F, 'foe', 'recover'], value: 0.5 },
+    { file: 'games/dojo/main.scene.json', path: [...F, 'foe', 'knockdown', 'lie'], value: 3 },
+  ]
+  expect(await post('/api/fight3d/dojo', { edits })).toEqual({ status: 200, body: { written: ['games/dojo/assets/rig.json', 'games/dojo/assets/motion.json', 'games/dojo/main.scene.json'] } })
+  const rigNow = fs.readFileSync(path.join(root, 'games/dojo/assets/rig.json'), 'utf8')
+  expect(rigNow).toBe(rig.replace('"markers": { "blow": ["40%", "60%"] }\n', '"markers": { "blow": ["40%", "60%"] },\n   "ms": 300\n'))
+  expect(JSON.parse(fs.readFileSync(path.join(root, 'games/dojo/assets/motion.json'), 'utf8')).activities.fight.motions.light1.warp.reach).toBe(0.8)
+  const sceneNow = fs.readFileSync(path.join(root, 'games/dojo/main.scene.json'), 'utf8')
+  const fightNow = JSON.parse(sceneNow).world.fight3d
+  expect(fightNow.kinds.player.strikes).toEqual({ jab: { damage: 10, knock: 3, stop: 0.07 }, cross: { damage: 12, knock: 4, stop: 0.09 } })
+  expect(fightNow.kinds.foe).toEqual({ stop: 0.1, pace: 0.05, drag: 6.5, large: 25, home: 0.1, recover: 0.5, jolt: { stiffness: 200, damping: 12, gain: 0.4, most: 0.7, limbs: { torso: { Spine: 1 } } }, knockdown: { from: 22, knock: 9, drag: 3, lie: 3, stop: 0.16 }, walker: {} })
+  // nothing else of the scene moved, its layout kept
+  expect(sceneNow.slice(0, sceneNow.indexOf('"fight3d"'))).toBe(sceneText.slice(0, sceneText.indexOf('"fight3d"')))
+  expect(sceneNow.slice(sceneNow.lastIndexOf('"mods"'))).toBe(sceneText.slice(sceneText.lastIndexOf('"mods"')))
+  // the ramp taken out: one speed all through, in its 300 ms; the jab's hitstop taken out, the kind's again
+  expect(await post('/api/fight3d/dojo', { edits: [{ file: 'games/dojo/assets/rig.json', path: ['clips', 'jab', 'rate'] }, { file: 'games/dojo/main.scene.json', path: [...F, 'player', 'strikes', 'jab', 'stop'] }] }))
+    .toEqual({ status: 200, body: { written: ['games/dojo/assets/rig.json', 'games/dojo/main.scene.json'] } })
+  expect(fs.readFileSync(path.join(root, 'games/dojo/assets/rig.json'), 'utf8')).toBe(rigNow.replace('\n   "rate": [[0, 2], ["50%", 1]],', ''))
+  expect(JSON.parse(fs.readFileSync(path.join(root, 'games/dojo/main.scene.json'), 'utf8')).world.fight3d.kinds.player.strikes.jab).toEqual({ damage: 10, knock: 3 })
+  // a number rate beside its ms is refused by motion3d's own reading, and nothing is written
+  const before = fs.readFileSync(path.join(root, 'games/dojo/assets/rig.json'), 'utf8')
+  const refused = await post('/api/fight3d/dojo', { edits: [{ file: 'games/dojo/assets/rig.json', path: ['clips', 'jab', 'rate'], value: 2 }] })
+  expect(refused.status).toBe(400)
+  expect(refused.body.error).toContain('motion3d: jab gives both ms (300) and a rate of 2')
+  expect(fs.readFileSync(path.join(root, 'games/dojo/assets/rig.json'), 'utf8')).toBe(before)
+  // fight3d's numbers out of their range, a strike with no knock, and a key of the scene outside fight3d's kinds are
+  // refused, and the scene is not written
+  const sceneBefore = fs.readFileSync(path.join(root, 'games/dojo/main.scene.json'), 'utf8')
+  const out = (e: { path: (string | number)[]; value?: unknown }) => post('/api/fight3d/dojo', { edits: [{ file: 'games/dojo/main.scene.json', ...e }] })
+  expect((await out({ path: [...F, 'foe', 'drag'], value: 0.1 })).body.error).toBe('games/dojo/main.scene.json: world.fight3d.kinds.foe.drag is 0.1, not a number from 0.5 to 40')
+  expect((await out({ path: [...F, 'foe', 'jolt', 'most'], value: 2 })).body.error).toBe('games/dojo/main.scene.json: world.fight3d.kinds.foe.jolt.most is 2, not a number from 0 to 1.5')
+  expect((await out({ path: [...F, 'foe', 'knockdown', 'lie'], value: 11 })).body.error).toBe('games/dojo/main.scene.json: world.fight3d.kinds.foe.knockdown.lie is 11, not a number from 0 to 10')
+  expect((await out({ path: [...F, 'player', 'strikes', 'jab', 'damage'], value: 101 })).body.error).toBe('games/dojo/main.scene.json: world.fight3d.kinds.player.strikes.jab.damage is 101, not a number from 0 to 100')
+  expect((await out({ path: [...F, 'player', 'strikes', 'hook'], value: { damage: 5 } })).body.error).toBe('games/dojo/main.scene.json: world.fight3d.kinds.player.strikes.hook.knock is undefined, not a number from 0 to 20')
+  expect((await out({ path: ['world', 'melee3d', 'kinds'], value: {} })).body.error).toBe('games/dojo/main.scene.json is written only under world.fight3d.kinds.<kind>: world.melee3d.kinds is not')
+  expect(fs.readFileSync(path.join(root, 'games/dojo/main.scene.json'), 'utf8')).toBe(sceneBefore)
+  // a motion made to play a clip its rig has not is refused, and a file of no body is refused
+  expect((await post('/api/fight3d/dojo', { edits: [{ file: 'games/dojo/assets/motion.json', path: ['activities', 'fight', 'motions', 'light1', 'clips'], value: ['hook'] }] })).body.error).toBe('the motion fight.light1 plays hook, which games/dojo/assets/rig.json has no clip of')
+  expect((await post('/api/fight3d/dojo', { edits: [{ file: 'games/dojo/dojo.scene.json', path: ['world'], value: {} }] })).status).toBe(400)
+  // the old name answers nothing
+  expect((await get('/api/strikes/dojo')).status).not.toBe(200)
+})
+
+test('a game with no scene giving world.fight3d is refused by the fight3d workshop', async () => {
+  write('games/bare/bare.scene.json', JSON.stringify({ world: {}, prefabs: { engine: { dt: 0.02 } }, plugins: ['loader', 'motion3d', 'melee3d'], actors: [] }) + '\n')
+  const r = await json('/api/fight3d/bare')
+  expect(r).toEqual({ status: 404, body: { error: 'bare has no scene that lists motion3d and melee3d and gives world.fight3d' } })
+})
+
+test('the fight3d workshop\'s page is served', async () => {
+  write('tools/workshop/fight3d.html', '<!doctype html><title>fight3d workshop</title>')
+  expect((await get('/fight3d')).body).toContain('fight3d workshop')
+  expect((await get('/strikes')).body).not.toContain('fight3d workshop')
 })
 
 test('a game\'s hairs file read for the hair workshop with the workshop\'s stage, and a number of a hair saved in place', async () => {

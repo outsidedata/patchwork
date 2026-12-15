@@ -54,7 +54,7 @@ What the movement and camera plugins read, each from its own header:
 | `ragdoll3d` | `world.ragdoll3d`: `kinds` (the kinds whose limp rows it lays down; a scene with none throws), `damp`, `friction`, `iter`, `vmax`, `limits`, …, and `physics` for a box3d ragdoll on the server | the dying row's `limp`, `limpFor`, `blow`, `pose` |
 | `volley2d` | the patterns file `world.volley2d.patterns` names: each emitter layer of a pattern, its `speed`, `accel`, `min`, `max`, `curve`, `life`, … | the ledger row |
 | `volley3d` | the patterns file `world.volley3d.patterns` names: each pattern's `speed`, `accel`, `max`, `g`, `life`, `seek`, …; a field it does not know throws | the ledger row |
-| `chasecamera3d` | none | the followed row's `pos`, `lift`, `look` `{ yaw, pitch, dist, side }` |
+| `chasecamera3d` | `world.chasecamera3d`, needed only when `mods.reach` names something: `radius` (the eye's ball, under the body's own), `step` (metres a line over the ground is walked at), `mods.reach: ['shapes3d', 'terrain3d']` | the followed row's `pos`, `lift`, `look` `{ yaw, pitch, dist, side }` |
 | `pancamera` | `world.pancamera`: `speed`, `edge`, `keys`, `zooms`, `notch`, `bounds`, `look` | none |
 | `roomcamera` | none | none: an actor hands `look` the point and its room each frame |
 
@@ -230,9 +230,12 @@ which the page draws from its copy, so it moves with the press on the frame afte
 press moves. `chasecamera3d` is a rigid
 orbit on one row: the
 row's `pos` raised by `lift`, the eye `look.dist` out along `look.yaw` and `look.pitch`, `look.side`
-to the right. It adds no easing, floor or speed of its own: whatever turns or rises gradually is a
+to the right. It adds no easing or speed of its own: whatever turns or rises gradually is a
 field of the row that the kind's rule moves at a rate, the rate on the kind's definition, and a camera
-that shakes on a body that shakes is fixed in the body. It is listed after `render3d`, or its tick
+that shakes on a body that shakes is fixed in the body. What stands in its way is the scene's:
+`world.chasecamera3d.mods.reach` names shapes3d (its boxes, cylinders and planes) and terrain3d (the
+land), and with none named the camera goes through everything. It is not eased: the camera is at the wall
+the frame the row's eye would be inside it, and back on the row's eye the frame it is clear. It is listed after `render3d`, or its tick
 throws. `pancamera` pans rigidly at `world.pancamera.speed`, carrying no speed from frame to frame,
 inside `bounds`, through `zooms`, from `look`, the world point it looks at first; it is listed after
 `render2d` and after `player`, or its tick throws. `roomcamera` has no numbers: an actor hands

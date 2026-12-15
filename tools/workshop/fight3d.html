@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>fight3d workshop</title>
+<script type="importmap">
+{
+  "imports": {
+    "three": "/three/build/three.module.js",
+    "three/addons/": "/three/examples/jsm/",
+    "#engine/": "/engine/",
+    "#plugins/": "/plugins/",
+    "#addons/": "/addons/",
+    "fflate": "/npm/fflate/esm/browser.js",
+    "fzstd": "/npm/fzstd/esm/index.mjs",
+    "box3d.js/inline": "/npm/box3d.js/dist/box3d.inline.mjs"
+  }
+}
+</script>
+<style>
+:root { --bg: #16171a; --panel: #1e2024; --line: #2c2f35; --text: #d6d8dc; --dim: #8a8f98; --accent: #e0a33a; --ok: #5bbf7a; --bad: #e0573a; --blow: #e0573a33 }
+* { box-sizing: border-box }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px/1.4 -apple-system, system-ui, sans-serif }
+.app { display: grid; grid-template-columns: 290px 1fr 420px; grid-template-rows: 48px 1fr; height: 100vh }
+header { grid-column: 1 / 4; display: flex; align-items: center; gap: 6px; padding: 0 12px; background: var(--panel); border-bottom: 1px solid var(--line) }
+header .sp { flex: 1 }
+button, select, input { font: inherit; font-size: 12px; color: var(--text) }
+button { padding: 5px 12px; border: 1px solid var(--line); border-radius: 5px; background: #25282d; cursor: pointer }
+button:disabled { opacity: .4; cursor: default }
+button.go, button.on { background: var(--accent); color: #111; border-color: var(--accent); font-weight: 600 }
+button.small { padding: 2px 8px }
+select, input { background: #15161a; border: 1px solid var(--line); border-radius: 4px; padding: 3px 6px }
+input[type=number] { width: 66px }
+input[type=text] { width: 110px }
+input[type=range] { accent-color: var(--accent); padding: 0; border: 0; background: none }
+input[type=checkbox] { accent-color: var(--accent) }
+#state { color: var(--dim); font-size: 12px }
+#state.ok { color: var(--ok) } #state.bad { color: var(--bad) } #state.dirty { color: var(--accent) }
+aside { background: var(--panel); overflow-y: auto; overflow-x: hidden; padding-bottom: 24px; border-right: 1px solid var(--line) }
+aside.right { border-right: 0; border-left: 1px solid var(--line) }
+h3 { margin: 0; padding: 14px 14px 6px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim) }
+h3.changed { color: var(--accent) }
+.say { padding: 0 14px 8px; color: var(--dim); font-size: 12px }
+.picks { display: flex; flex-direction: column; gap: 3px; padding: 2px 14px 8px }
+.picks.across { flex-direction: row; flex-wrap: wrap }
+.picks button { padding: 4px 10px; text-align: left }
+.picks button .chain { color: var(--dim); font-size: 11px; display: block }
+.picks button.on .chain { color: #3a2a08 }
+.picks button.changed { border-color: var(--accent) }
+.line { display: flex; gap: 6px; align-items: center; padding: 3px 14px }
+.line .lab { flex: 0 0 112px; color: var(--dim) }
+.line.changed .lab { color: var(--accent) }
+.line input[type=range] { flex: 1; min-width: 0 }
+.line select { min-width: 0; flex: 1 }
+#struck .line .lab { flex-basis: 92px }
+#struck .line input[type=number] { width: 54px }
+.line .unit { color: var(--dim); font-size: 11px; flex: 0 0 30px }
+.readout { padding: 2px 14px 10px; font: 11px/1.6 ui-monospace, monospace; color: var(--text); white-space: pre-wrap }
+.readout .bad { color: var(--bad) } .readout .ok { color: var(--ok) } .readout .dim { color: var(--dim) }
+#graph { display: block; margin: 4px 14px 2px; width: calc(100% - 28px); height: 150px; background: #15161a; border: 1px solid var(--line); border-radius: 4px }
+.key { padding: 0 14px 8px; font-size: 11px; color: var(--dim) }
+.key b { font-weight: normal; padding: 0 4px; border-radius: 2px }
+main { position: relative; overflow: hidden }
+main canvas { display: block }
+#views { position: absolute; top: 10px; right: 10px; display: flex; gap: 4px; z-index: 2 }
+#hud { position: absolute; top: 10px; left: 10px; font: 11px ui-monospace, monospace; color: var(--dim); z-index: 2; white-space: pre }
+#error { position: absolute; bottom: 10px; left: 10px; right: 10px; font: 11px ui-monospace, monospace; color: #fff; background: #7a2a1d; padding: 6px 8px; border-radius: 4px; white-space: pre-wrap; display: none; z-index: 3 }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <select id="game"></select>
+    <select id="body"></select>
+    <span class="sp"></span>
+    <span id="state"></span>
+    <button id="revert">Revert</button>
+    <button id="save" class="go">Save to game</button>
+  </header>
+  <aside>
+    <h3>Play it</h3>
+    <div class="say">Strike presses the chain's keys into the game as the player would, each as the one before it plays, so the game's own buffer and cancel points run it.</div>
+    <div class="line"><button id="strike" class="go">Strike</button><label><input type="checkbox" id="keep"> again as each ends</label></div>
+    <div class="line"><span class="lab">game speed</span><select id="pace"><option value="1">1×</option><option value="0.5">½×</option><option value="0.25">¼×</option><option value="0.1">⅒×</option></select></div>
+    <div class="line"><button id="restart">Back to the start</button></div>
+    <div class="line"><label><input type="checkbox" id="lines"> the blade and limb lines</label></div>
+    <h3>What it did</h3>
+    <div class="say">Each strike played, timed in the game's own steps from its first frame: how long it played, and each body it met and when.</div>
+    <div class="readout" id="did"></div>
+    <h3>Strikes</h3>
+    <div class="say">Each motion of the body's motion file whose clip has a blow window. Under each, the presses that chain to it from standing.</div>
+    <div class="picks" id="strikes"></div>
+    <div id="struck"></div>
+  </aside>
+  <main id="view">
+    <div id="hud"></div>
+    <div id="views"></div>
+    <div id="error"></div>
+  </main>
+  <aside class="right" id="numbers"></aside>
+</div>
+<script type="module" src="/tools/workshop/fight3d.ts"></script>
+</body>
+</html>

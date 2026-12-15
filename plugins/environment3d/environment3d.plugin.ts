@@ -9,6 +9,10 @@
 //   lights   more directional lights, each `{ at, color, power }` shining from its `at` toward the
 //            origin and casting no shadow: a moon, a planet's shine, a bounce off a wall.
 //   floor    a square of `size` in `color` lying on y = 0.
+//   hdri     `{ asset, light, background }`: the `.hdr` texture entry `asset` of the loader's
+//            catalogue, a panorama of a place, hung on the scene the tick the loader has it: its
+//            `environment`, lighting and reflected in every standard or physical surface, `light`
+//            times as bright, and with `background`, drawn behind everything that many times as bright.
 //
 // The sun's shadow, `sun.shadow`: `{ map, half, near, far, distance, bias, normalBias }`, a map of
 // `map` texels on a side covering a box `half` metres each way across the light, `near` to `far`
@@ -21,6 +25,9 @@
 // `shadows` on. Three's PCF shadow adds the bias to the receiver's depth with no reversed branch,
 // while under reversed depth (render3d's `ao`) its map compares the other way, so there the light is
 // handed −bias.
+//
+// `sun()` is the sun's DirectionalLight, its shadow and all, for shadow3d (`environment3d.shadow3d.ts`);
+// undefined with no `sun` or before the first tick builds it.
 //
 // It takes render3d out of `plugins`, never by importing it, because the scene it must build on is
 // the one belonging to the client it is ticking for. `close` takes what it built off that scene and
@@ -36,8 +43,27 @@ export function environment3d() {
   const lights: THREE.Light[] = []
   let ground: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshLambertMaterial> | undefined
   let sunlit: { light: THREE.DirectionalLight; toward: THREE.Vector3; shadow: Shadow } | undefined
+  let sunLight: THREE.DirectionalLight | undefined
+  // the hdri the prefab gives, and this client's panorama of its picture once it has landed
+  let hdri: { asset: string; light: number; background?: number } | undefined
+  let panorama: THREE.Texture | undefined
   return {
     tick(plugins: Plugins) {
+      if (hdri && !panorama && scene) {
+        const landed: THREE.Texture | undefined = plugins.loader.get(hdri.asset)
+        if (landed) {
+          const { THREE } = plugins.render3d as { THREE: typeof import('three') }
+          panorama = landed.clone()
+          panorama.mapping = THREE.EquirectangularReflectionMapping
+          panorama.needsUpdate = true
+          scene.environment = panorama
+          scene.environmentIntensity = hdri.light
+          if (hdri.background !== undefined) {
+            scene.background = panorama
+            scene.backgroundIntensity = hdri.background
+          }
+        }
+      }
       if (built) return
       const prefab = plugins.wire.scene.prefabs.environment3d
       if (!prefab) throw new Error('the scene names environment3d but gives no environment3d prefab')
@@ -57,6 +83,7 @@ export function environment3d() {
       }
       if (sun) {
         const light = directional(sun)
+        sunLight = light
         if (sun.shadow) {
           const sh: Shadow = sun.shadow
           light.castShadow = true
@@ -88,6 +115,7 @@ export function environment3d() {
         ground.rotation.x = -Math.PI / 2
         on.add(ground)
       }
+      hdri = prefab.hdri
     },
     // The sun's shadow box, centred on the camera where it stands this frame.
     afterTick(plugins: Plugins) {
@@ -109,13 +137,21 @@ export function environment3d() {
       light.position.copy(centre).addScaledVector(toward, sh.distance)
       light.target.updateMatrixWorld()
     },
+    sun: () => sunLight,
     close() {
+      if (panorama) {
+        if (scene?.environment === panorama) scene.environment = null
+        if (scene?.background === panorama) scene.background = null
+        panorama.dispose()
+        panorama = undefined
+      }
       for (const light of lights.splice(0)) {
         scene?.remove(light)
         light.dispose()
       }
       if (sunlit) scene?.remove(sunlit.light.target)
       sunlit = undefined
+      sunLight = undefined
       if (ground) {
         scene?.remove(ground)
         ground.geometry.dispose()

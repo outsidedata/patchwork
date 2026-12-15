@@ -46,6 +46,19 @@
 // smoothstep(0.5 − width/2, 0.5 + width/2, w + ragged·(noise − 0.5)), the noise value noise at `scale`
 // cycles a metre: a crisp line where w crosses a half, broken up by `ragged`. With no edge, w is
 // drawn as it is and blends over the ground between the vertices.
+//   heightmaps  `[{ map, at: [x, z], anchor: [u, v], size, scale }]`: pictures added to the program's
+//             ground, after it and before `layers`. `map` names a `pixels` entry of the loader's catalogue,
+//             a grey PNG; `anchor` is the point of the picture that sits on `at`, [0, 0] its top-left
+//             corner and [1, 1] its bottom-right; `size` the metres across its width, so a pixel is
+//             size / width metres and its depth size × height / width, or `[width, depth]`, the picture
+//             stretched to that many metres each way; its x runs along +x and its y down
+//             along +z. Each pixel adds scale·(red − 128)/128 metres: 128 nothing, 0 −scale, 255
+//             +127/128·scale, read bilinear between pixel centres, held at the edge pixels inside the
+//             picture and nothing outside it. Overlapping heightmaps add. A picture fades into the ground
+//             round it by reaching 128 at its edges; nothing else fades it. The pictures reach the land
+//             beside the field, `land(field, from, heights)` and `landOf(field, heights)`, as
+//             `{ <map>: pixels }` (`heightsOf(field, get)`); the queries read them through the loader's
+//             `pixels`, and a land hands them on as `heights` to whatever makes a land in a worker.
 //   layers    `[{ at: [x, z], size, px, strokes }]`: painted ground. A layer is a square `size`
 //             metres across centred on `at`, of `px` × `px` pixels.
 //
@@ -103,7 +116,8 @@
 // over one pixel at a layer's edge.
 //
 // A stroke `{ verb, radius, hardness, strength, level, surface, path: [[x, z], …] }` is applied once
-// along its polyline: each pixel within `radius` of it has f = clamp01((1 − d/r)/(1 − hardness)),
+// along its polyline (or, given `box: [x, z, width, depth]` in place of `path` and `radius`, every
+// pixel inside that rectangle has f = 1 and every other pixel f = 0): each pixel within `radius` of it has f = clamp01((1 − d/r)/(1 − hardness)),
 // d its distance to the polyline, and moves f of the way to a goal. An empty entry `[]` in the path
 // breaks it into runs, and nothing joins the points either side of it: d is the distance to the
 // nearest run, a run of one point being that point, as a brush that leaves its layer and comes back
@@ -199,7 +213,7 @@
 // name, and `rules(list, what)`, the rule check that knows its biomes and its layers, which the
 // `edits` land hands any plugin standing on it.
 import type { W } from '#engine/engine.ts'
-import { json } from '#plugins/loader/loader.sim.ts'
+import { json, pixels } from '#plugins/loader/loader.sim.ts'
 import * as math from '#plugins/math/math.sim.ts'
 import { checked, weights, type Look } from './terrain3d.warp.ts'
 
@@ -211,10 +225,14 @@ export type Analysis = {
   cliffProbe: number; cliffSlope: number; cliffDrop: number; flatAngle: number; records: number
 }
 export type Edge = { width: number; ragged: number; scale: number }
-export type Stroke = { verb: 'raise' | 'lower' | 'flatten' | 'smooth' | 'bench' | 'surface' | 'erase'; radius: number; hardness: number; strength: number; level: number; surface: string; path: number[][] }
+export type Stroke = { verb: 'raise' | 'lower' | 'flatten' | 'smooth' | 'bench' | 'surface' | 'erase'; radius: number; hardness: number; strength: number; level: number; surface: string; path: number[][]; box?: number[] }
 export type Layer = { at: number[]; size: number; px: number; strokes: Stroke[] }
 export type Surface = { colour?: string; cover: number; grip?: number; drag?: number; drivers?: Record<string, number>; mark?: number; edge?: Edge }
-export type Field = { program: Program; analysis: Analysis; ground: Look; surfaces: Record<string, Surface>; layers: Layer[] }
+export type Heightmap = { map: string; at: number[]; anchor: number[]; size: number | number[]; scale: number }
+export type Field = { program: Program; analysis: Analysis; ground: Look; surfaces: Record<string, Surface>; heightmaps?: Heightmap[]; layers: Layer[] }
+// The pictures a field's heightmaps name, by name: the loader's `pixels`, RGBA bytes a row at a time from the top.
+export type Picture = { width: number; height: number; data: ArrayLike<number> }
+export type Heights = Record<string, Picture>
 export type Paint = { weight: number; surface: string | undefined; cover: number; grip: number; drag: number; drivers: Record<string, number> | undefined; mark: number | undefined }
 export type Edits = { land: Land; layers: { version: number; rect: number[] }[] }
 
@@ -725,6 +743,10 @@ const pointsOf = (path: number[][]) => path.filter(isPoint)
 
 // The distance from (x, z) to a path, its runs apart, and its nearest point: each segment within a
 // run, and each run of one point.
+// A box stroke's `box` [x, z, width, depth]: its four corners, and whether (x, z) is inside it.
+const corners = ([cx, cz, w, d]: number[]) => [[cx - w / 2, cz - d / 2], [cx + w / 2, cz - d / 2], [cx + w / 2, cz + d / 2], [cx - w / 2, cz + d / 2]]
+const inside = ([cx, cz, w, d]: number[], x: number, z: number) => Math.abs(x - cx) <= w / 2 && Math.abs(z - cz) <= d / 2
+
 export function nearest(path: number[][], x: number, z: number): [number, number, number] {
   let best: [number, number, number] = [Infinity, 0, 0]
   for (let s = 0; s < path.length; s++) {
@@ -749,11 +771,46 @@ export function nearest(path: number[][], x: number, z: number): [number, number
 
 const falloff = (d: number, r: number, hardness: number) => (d >= r ? 0 : hardness >= 1 ? 1 : clamp01((1 - d / r) / (1 - hardness)))
 
+// ---------------------------------------------------------------- heightmaps
+
+const pair = (v: unknown) => Array.isArray(v) && v.length === 2 && v.every(n => typeof n === 'number' && Number.isFinite(n))
+
+// Heightmap k's offset at (x, z), 0 outside its picture: scale·(red − 128)/128, the red read bilinear between
+// pixel centres and held at the edge pixels inside the picture.
+function offsetOf(h: Heightmap, k: number, heights: Heights) {
+  if (typeof h.map !== 'string' || !h.map) throw new Error(`terrain3d heightmap ${k} names no map`)
+  if (!pair(h.at)) throw new Error(`terrain3d heightmap ${k} (${h.map}) at ${JSON.stringify(h.at)} is not two numbers`)
+  if (!pair(h.anchor)) throw new Error(`terrain3d heightmap ${k} (${h.map}) anchor ${JSON.stringify(h.anchor)} is not two numbers`)
+  const sized = typeof h.size === 'number' ? h.size > 0 : pair(h.size) && (h.size as number[]).every(n => n > 0)
+  if (!sized) throw new Error(`terrain3d heightmap ${k} (${h.map}) size ${h.size} is not above 0`)
+  if (!(typeof h.scale === 'number' && Number.isFinite(h.scale))) throw new Error(`terrain3d heightmap ${k} (${h.map}) scale ${h.scale} is not a number`)
+  const p = heights[h.map]
+  if (!p) throw new Error(`terrain3d heightmap ${k} names ${h.map}, which has no pixels: give it a pixels entry in the loader's catalogue`)
+  const { width: nx, height: nz, data } = p
+  // metres a pixel along x and along z: one size the picture's width, its depth following; two the picture stretched
+  const dx = typeof h.size === 'number' ? h.size / nx : h.size[0] / nx
+  const dz = typeof h.size === 'number' ? h.size / nx : h.size[1] / nz
+  const x0 = h.at[0] - h.anchor[0] * nx * dx, z0 = h.at[1] - h.anchor[1] * nz * dz
+  const x1 = x0 + nx * dx, z1 = z0 + nz * dz
+  const red = (i: number, j: number) => data[(Math.min(nz - 1, Math.max(0, j)) * nx + Math.min(nx - 1, Math.max(0, i))) * 4]
+  return (x: number, z: number) => {
+    if (!(x >= x0 && x <= x1 && z >= z0 && z <= z1)) return 0
+    const u = (x - x0) / dx - 0.5, v = (z - z0) / dz - 0.5
+    const i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = v - j
+    const r = (red(i, j) * (1 - fu) + red(i + 1, j) * fu) * (1 - fv) + (red(i, j + 1) * (1 - fu) + red(i + 1, j + 1) * fu) * fv
+    return (h.scale * (r - 128)) / 128
+  }
+}
+
+// The pictures `field`'s heightmaps name, each asked of `get`.
+export const heightsOf = (field: Field, get: (name: string) => Picture): Heights =>
+  Object.fromEntries((field.heightmaps ?? []).map(h => [h.map, get(h.map)]))
+
 // ---------------------------------------------------------------- the land
 
 export type Land = ReturnType<typeof land>
 
-export function land(field: Field, from?: { unsaved(k: number): Stroke | undefined }) {
+export function land(field: Field, from?: { unsaved(k: number): Stroke | undefined }, heights: Heights = {}) {
   const program = compile(field.program)
   const { hscale, sea, flood } = field.program
   const analysis = field.analysis
@@ -773,7 +830,13 @@ export function land(field: Field, from?: { unsaved(k: number): Stroke | undefin
   const copy = (r: Raster): Pixels => ({ T: r.T.slice(), W: r.W.slice(), S: r.S.slice(), SW: r.SW.slice(), E: r.E.slice() })
 
   const sealevel = hscale * (2 * sea - 1)
-  const bare = (x: number, z: number) => program.run(x, z) * hscale - sealevel
+  // The program, then every heightmap's offset added on top of it.
+  const offsets = (field.heightmaps ?? []).map((h, k) => offsetOf(h, k, heights))
+  const bare = (x: number, z: number) => {
+    let h = program.run(x, z) * hscale - sealevel
+    for (const o of offsets) h += o(x, z)
+    return h
+  }
 
   // The ground under layer k: the program and every layer before k.
   const under = (k: number, x: number, z: number) => {
@@ -797,18 +860,19 @@ export function land(field: Field, from?: { unsaved(k: number): Stroke | undefin
     const surface = s.verb === 'surface' ? names.indexOf(s.surface) : -1
     if (s.verb === 'surface' && surface < 0) throw new Error(`terrain3d stroke surface ${s.surface} is none of the surfaces: ${names.join(', ')}`)
     if (!['raise', 'lower', 'flatten', 'smooth', 'bench', 'surface', 'erase'].includes(s.verb)) throw new Error(`terrain3d stroke verb ${s.verb} is none of raise, lower, flatten, smooth, bench, surface, erase`)
-    const points = pointsOf(s.path)
+    const points = s.box ? corners(s.box) : pointsOf(s.path)
     if (!points.length) return
     const xs = points.map(p => p[0]), zs = points.map(p => p[1])
-    const lo = (v: number, o: number) => Math.max(0, Math.floor((v - s.radius - o) / r.d))
-    const hi = (v: number, o: number) => Math.min(r.n - 1, Math.ceil((v + s.radius - o) / r.d))
+    const reach = s.box ? 0 : s.radius
+    const lo = (v: number, o: number) => Math.max(0, Math.floor((v - reach - o) / r.d))
+    const hi = (v: number, o: number) => Math.min(r.n - 1, Math.ceil((v + reach - o) / r.d))
     const i0 = lo(Math.min(...xs), r.x0), i1 = hi(Math.max(...xs), r.x0), j0 = lo(Math.min(...zs), r.z0), j1 = hi(Math.max(...zs), r.z0)
     const half = s.radius / 2
     for (let j = j0; j <= j1; j++) {
       for (let i = i0; i <= i1; i++) {
         const x = r.x0 + i * r.d, z = r.z0 + j * r.d
-        const [d, nx, nz] = nearest(s.path, x, z)
-        const f = falloff(d, s.radius, s.hardness)
+        const [d, nx, nz] = s.box ? [0, x, z] : nearest(s.path, x, z)
+        const f = s.box ? (inside(s.box, x, z) ? 1 : 0) : falloff(d, s.radius, s.hardness)
         if (f <= 0) continue
         const p = j * r.n + i
         if (s.verb === 'surface') {
@@ -850,8 +914,8 @@ export function land(field: Field, from?: { unsaved(k: number): Stroke | undefin
 
   // The ground a stroke changes: its path, grown by its radius and a pixel.
   const box = (s: Stroke, d: number) => {
-    const points = pointsOf(s.path)
-    const xs = points.map(p => p[0]), zs = points.map(p => p[1]), e = s.radius + d
+    const points = s.box ? corners(s.box) : pointsOf(s.path)
+    const xs = points.map(p => p[0]), zs = points.map(p => p[1]), e = (s.box ? 0 : s.radius) + d
     return [Math.min(...xs) - e, Math.min(...zs) - e, Math.max(...xs) + e, Math.max(...zs) + e]
   }
   const union = (a: number[], b: number[]) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]
@@ -880,7 +944,7 @@ export function land(field: Field, from?: { unsaved(k: number): Stroke | undefin
     for (const [key, { x, z }] of records) if (reads.some(a => x >= a[0] && x <= a[2] && z >= a[1] && z <= a[3])) records.delete(key)
   }
   // How far from layer j's pixels its strokes read the ground: its widest stroke's radius.
-  const widest = (j: number) => Math.max(0, ...layers[j].strokes.map(s => s.radius), unsaved[j]?.radius ?? 0)
+  const widest = (j: number) => Math.max(0, ...layers[j].strokes.map(s => s.box ? 0 : s.radius), unsaved[j] && !unsaved[j]!.box ? unsaved[j]!.radius : 0)
 
   // Where layer k's pixels reach, grown by `by`.
   const extent = (k: number, by: number) => {
@@ -931,6 +995,7 @@ export function land(field: Field, from?: { unsaved(k: number): Stroke | undefin
 
   const me = {
     field,
+    heights,
     program,
     raw,
     height,
@@ -1048,7 +1113,7 @@ export function land(field: Field, from?: { unsaved(k: number): Stroke | undefin
 
 // ---------------------------------------------------------------- the process's lands
 
-const lands = new WeakMap<object, { values: unknown[]; text: string; land: Land }>()
+const lands = new WeakMap<object, { values: unknown[]; text: string; pictures: Picture[]; land: Land }>()
 
 // Whether every top-level value of `field` is the one in `values`, in order.
 const unchanged = (field: Field, values: unknown[]) => {
@@ -1057,23 +1122,28 @@ const unchanged = (field: Field, values: unknown[]) => {
   return i === values.length
 }
 
-export function landOf(field: Field): Land {
+export function landOf(field: Field, heights: Heights = {}): Land {
   const had = lands.get(field)
-  if (had && unchanged(field, had.values)) return had.land
+  const pictures = Object.values(heights)
+  const same = (a: Picture[]) => a.length === pictures.length && a.every((p, i) => p === pictures[i])
+  if (had && same(had.pictures) && unchanged(field, had.values)) return had.land
   const values = Object.values(field)
   const text = JSON.stringify(field)
-  if (had && had.text === text) {
+  if (had && same(had.pictures) && had.text === text) {
     had.values = values
     return had.land
   }
-  const made = land(field)
-  lands.set(field, { values, text, land: made })
+  const made = land(field, undefined, heights)
+  lands.set(field, { values, text, pictures, land: made })
   return made
 }
 
 // ---------------------------------------------------------------- the queries
 
-const landIn = (w: W) => landOf(json(w, w.world.terrain3d.field))
+const landIn = (w: W) => {
+  const field = json(w, w.world.terrain3d.field) as Field
+  return landOf(field, heightsOf(field, name => pixels(w, name)))
+}
 
 export const heightAt = (w: W, x: number, z: number) => landIn(w).height(x, z)
 export const rawAt = (w: W, x: number, z: number) => landIn(w).raw(x, z)

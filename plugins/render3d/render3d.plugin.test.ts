@@ -17,7 +17,7 @@ type Draw = { scene: THREE.Object3D; material?: THREE.ShaderMaterial; target: TH
 // `slow` holds the materials whose programs are still compiling; every other material's is ready.
 // `compiled` is each object the renderer was asked to compile, with the camera and scene it was
 // compiled for. `parallel` is whether the GPU has KHR_parallel_shader_compile.
-const gpu = vi.hoisted(() => ({ made: [] as any[], draws: [] as Draw[], depthCleared: [] as { before: number; target: unknown }[], slow: new Set<unknown>(), compiled: [] as any[], parallel: true }))
+const gpu = vi.hoisted(() => ({ made: [] as any[], draws: [] as Draw[], depthCleared: [] as { before: number; target: unknown }[], slow: new Set<unknown>(), compiled: [] as any[], parallel: true, kept: new Map<unknown, { name: string; type: number; size: number }[]>(), said: '' }))
 
 vi.mock('three', async importOriginal => {
   const three = await importOriginal<typeof import('three')>()
@@ -58,7 +58,18 @@ vi.mock('three', async importOriginal => {
       gpu.draws.push({ scene, material: scene.material, target: this.target, override: scene.overrideMaterial ?? null, camera, autoClear: this.autoClear, shown: scene.isScene ? scene.children.filter((c: any) => c.visible) : [] })
     }
     extensions = { get: (name: string) => (name === 'KHR_parallel_shader_compile' && gpu.parallel ? {} : null) }
-    properties = { get: (m: unknown) => ({ currentProgram: { isReady: () => !gpu.slow.has(m) } }) }
+    // a material's program is the material itself, and the samplers the GPU kept in it are `gpu.kept`'s
+    properties = { get: (m: unknown) => ({ currentProgram: { program: m, isReady: () => !gpu.slow.has(m) } }) }
+    debug: { onShaderError?: (gl: unknown, program: unknown) => void } = {}
+    getContext() {
+      return {
+        SAMPLER_2D: 1, SAMPLER_2D_ARRAY: 2, SAMPLER_2D_SHADOW: 3, FLOAT: 9, ACTIVE_UNIFORMS: 100, MAX_TEXTURE_IMAGE_UNITS: 101,
+        getProgramParameter: (program: unknown) => (gpu.kept.get(program) ?? []).length,
+        getActiveUniform: (program: unknown, i: number) => gpu.kept.get(program)![i],
+        getParameter: () => 16,
+        getProgramInfoLog: () => gpu.said,
+      }
+    }
     compile(o: any, camera: any, target: any) {
       const walked: unknown[] = []
       const materials = new Set<unknown>()
@@ -77,7 +88,7 @@ vi.mock('three', async importOriginal => {
 
 // A test that sets the screen's pixel ratio puts back what it found.
 const ratio = (globalThis as any).devicePixelRatio
-beforeEach(() => { gpu.made.length = 0; gpu.draws.length = 0; gpu.depthCleared.length = 0; gpu.slow.clear(); gpu.compiled.length = 0; gpu.parallel = true })
+beforeEach(() => { gpu.made.length = 0; gpu.draws.length = 0; gpu.depthCleared.length = 0; gpu.slow.clear(); gpu.compiled.length = 0; gpu.parallel = true; gpu.kept.clear(); gpu.said = '' })
 afterEach(() => { (globalThis as any).devicePixelRatio = ratio })
 
 const W = 400, H = 300
@@ -901,4 +912,37 @@ test('close disposes the composer, the renderer and its context, and removes the
   plain.me.close()
   expect(plain.c.removed).toBe(true)
   expect(gpu.made[1].lost).toBe(true)
+})
+
+test('slots is every compiled dressed material\'s samplers as the GPU kept them, each under who declares it, an array one slot a sampler, and the vertex side\'s apart', () => {
+  const { me } = page()
+  me.splice('lamps', { fragment: { common: 'uniform highp sampler2DArray uTables; uniform highp sampler2D uUnused;' } })
+  me.splice('bend', { vertex: { common: 'uniform highp sampler2D uBend;' } })
+  me.samplers('looks', ['lookPictures'])
+  const floor = me.dress(new THREE.MeshStandardMaterial({ name: 'floor' }), { surface: { fragment: { common: 'uniform sampler2D uLight, uOcclusion;' } } })
+  const slow = me.dress(new THREE.MeshStandardMaterial({ name: 'slow' }))
+  gpu.slow.add(slow)
+  gpu.kept.set(floor, [
+    { name: 'uTables', type: 2, size: 1 }, { name: 'uLight', type: 1, size: 1 }, { name: 'uOcclusion', type: 1, size: 1 }, { name: 'lookPictures', type: 2, size: 1 },
+    { name: 'directionalShadowMap[0]', type: 3, size: 2 }, { name: 'uBend', type: 1, size: 1 }, { name: 'boneTexture', type: 1, size: 1 }, { name: 'roughness', type: 9, size: 1 },
+  ])
+  expect(me.slots()).toEqual({ limit: 16, materials: [{
+    name: 'floor', total: 6,
+    by: { lamps: ['uTables'], surface: ['uLight', 'uOcclusion'], looks: ['lookPictures'], three: ['directionalShadowMap'] },
+    vertex: ['uBend', 'boneTexture'],
+  }] })
+  expect(() => me.samplers('looks', ['again'])).toThrow('render3d already has the samplers of looks')
+})
+
+test('a shader the card refuses stops the page, naming the material, what the card said, the limit and every plugin\'s declared samplers', () => {
+  const { me } = page()
+  me.splice('lamps', { fragment: { common: 'uniform highp sampler2DArray uTables;' } })
+  me.samplers('looks', ['lookPictures', 'lookSettings'])
+  const floor = me.dress(new THREE.MeshStandardMaterial({ name: 'floor' }), { surface: { fragment: { common: 'uniform sampler2D uLight;' } } })
+  gpu.said = 'FRAGMENT shader texture image units count exceeds MAX_TEXTURE_IMAGE_UNITS(16)'
+  const r = gpu.made[0]
+  expect(() => r.debug.onShaderError(r.getContext(), floor)).toThrow(
+    'render3d: the card refused the shader of floor: FRAGMENT shader texture image units count exceeds MAX_TEXTURE_IMAGE_UNITS(16). '
+    + 'A fragment shader has 16 texture slots here, and three\'s own samplers take some. Declared by each plugin: lamps 1 (uTables); surface 1 (uLight); looks 2 (lookPictures, lookSettings). '
+    + 'Take one out of the scene, or cut its lighting with a preset (world3d\'s lightingOverrides).')
 })

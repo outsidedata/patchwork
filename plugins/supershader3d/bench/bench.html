@@ -19,23 +19,13 @@
       // catalogue from it, the file as `looks` and each picture by its asset name, before the boot, in
       // the page's own copy of the scene. The truths are on `window.__scenes` and the page on
       // `window.__page`, and `window.__bench.frames` counts the frames drawn. The readout shows the
-      // material worn and the last five errors the page threw or wrote.
+      // material worn; an error is the browser's, in the console, and stops the page.
       import { boot } from '#engine/engine.ts'
       import { accept, load, manager, link, view } from '#addons/scenemanager/scenemanager.addon.ts'
       import { loopback } from '#addons/loopback/loopback.addon.ts'
       import { sim } from './bench.sim.ts'
       import file from './bench.scene.json'
       import floor from './floor.scene.json'
-
-      const errors = []
-      const caught = e => {
-        errors.push(String(e?.message ?? e))
-        if (errors.length > 5) errors.shift()
-      }
-      addEventListener('error', e => caught(e.error ?? e.message))
-      addEventListener('unhandledrejection', e => caught(e.reason))
-      const written = console.error.bind(console)
-      console.error = (...a) => { caught(a.map(x => x?.message ?? x).join(' ')); written(...a) }
 
       const q = new URLSearchParams(location.search)
       const looksUrl = q.get('looks')
@@ -71,13 +61,11 @@
       const loop = async now => {
         owed += Math.min((now - last) / 1000, 0.25)
         last = now
-        try {
-          page.input()
-          while (owed >= dt) { truth.step(dt); owed -= dt }
-          await page.frame(owed / dt)
-        } catch (e) { caught(e) }
+        page.input()
+        while (owed >= dt) { truth.step(dt); owed -= dt }
+        await page.frame(owed / dt)
         window.__bench.frames++
-        readout.textContent = [`${swatch()?.data.material ?? ''}  step ${truth.n}`, ...errors].join('\n')
+        readout.textContent = `${swatch()?.data.material ?? ''}  step ${truth.n}`
         requestAnimationFrame(loop)
       }
       requestAnimationFrame(loop)

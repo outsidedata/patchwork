@@ -6,8 +6,9 @@ lights) and each fragment is lit only by the few that reach it; with `areas`, li
 rectangle of light (three's `RectAreaLight`, shining a picture where it is given one: a screen, a stained window, a
 sign) and everything drawn in a glowing material of supershader3d's (a rune, slime, lava, a screen), lighting the
 room by being drawn, with nothing placed by hand; and, with `shadows`, every one that
-casts a shadow shadowed from two atlas textures, however many there are: a still one, drawn once, of
-everything that never moves, and a moving one, drawn each frame, of what moves.
+casts a shadow shadowed from one atlas of two layers, however many there are: a still one, drawn once, of
+everything that never moves, and a moving one, drawn each frame, of what moves. Every lit shader reads two
+textures of lights3d's, two of its texture slots: the atlas, and one array of every table it writes.
 
 ## Why use it
 
@@ -15,7 +16,7 @@ three.js lights a fragment by looping over every light in the scene, each a unif
 program, so a scene with hundreds of lamps recompiles and slows to a crawl. lights3d takes the point
 lights off that loop and lights each fragment from a small per-cell list. Each of three's shadows is
 a texture of its own, and a shader has 16, so three cannot draw a room of a dozen shadowed lamps at
-all; lights3d draws every shadow into tiles of its atlases. Use it for a city at night, a lit interior
+all; lights3d draws every shadow into tiles of its atlas. Use it for a city at night, a lit interior
 with many lamps, a racing track lined with lights, a dungeon of torches in 3D. Lights are added the
 ordinary three.js way (a `PointLight` or `SpotLight` on the scene, `castShadow` for a shadow) and are
 drawn exactly as three would draw them, with three's own falloff and spot cone.
@@ -36,22 +37,33 @@ draws it:
    reach is lit unshadowed.
    - **The still atlas** holds every caster not marked moving. A light's still tiles are drawn once,
      when it is new to them, and kept: nothing that moves after, the light or a caster, draws them
-     again, so a light that moves keeps the still shadow it was first drawn with.
+     again, so a light that moves keeps the still shadow it was first drawn with. A light keeps its
+     tiles while it is off or out of view, until a light given tiles finds no room; then the one
+     longest without them lets them go. A lamp switched off and on again is not drawn again.
    - **The moving atlas** holds the casters marked moving, `userData.moving = true`, which the plugin
      that moves a thing sets: anim on every body it poses and every prop it holds, crowd3d on its
-     crowds. Every frame, each face of a light whose view holds one is cleared and drawn from those
-     alone. A caster drawn wherever it is (`frustumCulled` false, crowd3d's) is held by every face
-     of every light.
+     crowds. Every frame, every face of a light whose reach meets one is cleared and drawn from those
+     alone. A culled caster is where its own bounds are. A caster drawn wherever it is (`frustumCulled`
+     false) says where it is in `userData.bounds`, a sphere of the world the plugin that moves it
+     writes each frame: crowd3d round each group's people, fabric3d round a fabric's pins, hair3d round
+     its skin's copies grown by its longest lock, clothing3d round its bodies' bones, item3d round each
+     moving object's bones and each instanced mesh's copies, ragdoll3d and dismember3d round the bones
+     of the skins they stop three culling. An empty sphere is nowhere and in reach of no light; a sphere
+     of Infinity radius is everywhere, for what only the GPU places (item3d's GPU particles, a fabric
+     laid with no pins). A caster drawn wherever it is that gives none throws, naming it.
+   The still atlas and the moving atlas are the two layers of one array render target with one depth
+   buffer between them, each tile drawn into its layer, so a shader reads both through one sampler.
 3. Each light's place in view space, `distance`, colour × `intensity`, `decay`, a spot's cone and its
-   tiles are written into a float texture, six texels a light, one number saying its kind (a lamp or a
-   rectangle), and each tile's matrix in each atlas
-   into a texture for that atlas. A moving tile with nothing drawn in it this frame is given a matrix
+   tiles are written into the lights table, six texels a light, one number saying its kind (a lamp or a
+   rectangle), and each tile's matrix in each atlas into that atlas's tiles table. A moving tile with nothing drawn in it this frame is given a matrix
    of zeros, which holds no point, so it shadows nothing.
 4. The frame is cut into `grid` cells across and up and `slices` along the view (each slice the same
    ratio deeper than the one before, so cells near the eye are as shallow as they are wide). Each light
    goes into every cell its sphere of reach meets (a lamp's `distance`, one of no `distance` reaching all;
-   an area's as Area lights says), and each cell's run of light numbers is written into one list, with a
-   texture of where each run starts.
+   an area's as Area lights says), and each cell's run of light numbers is written into the list, with
+   the cells table of where each run starts. The five tables are the five layers of one float array
+   texture: the lights 0, the cells 1, the list 2 (four entries a texel), the still tiles 3 and the
+   moving tiles 4; a table that outgrows it grows the whole array.
 
 ### Area lights
 
@@ -81,7 +93,9 @@ the shader's own `RE_Direct`, as three's point and spot light loops do, before `
 and `lights_fragment_end`, so every later splice finds it as direct light. A light with tiles is
 shadowed there: the fragment, moved `normalBias` along its normal, is looked up in the tile that holds
 it in each atlas, nine texels round it, and the share it is no farther than (less `bias`) is how much
-light gets past; the still atlas's share times the moving atlas's is how much reaches it. The fog's
+light gets past; the still atlas's share times the moving atlas's is how much reaches it. A point light's
+tile is the one face its way to the fragment runs most along, so one face is read, not six tried. The moving
+atlas is read only for a light that drew a moving tile this frame; for every other, nothing moving is near it. The fog's
 walk reads both the same way, one texel each. `onAfterRender` turns the splice off again, so the
 overlay and any other scene through the same renderer is lit by its own lights alone. No texture but
 the atlases has a fixed size: each grows to what the frame needs.
@@ -120,13 +134,14 @@ the atlases has a fixed size: each grows to what the frame needs.
 2. Add `PointLight`s, `SpotLight`s and, with `areas`, `RectAreaLight`s to render3d's scene from any actor or plugin, `castShadow` on
    those that cast, and on every mesh that casts. A plugin that moves a mesh, or poses it in its
    shader, sets `userData.moving = true` on it, so its shadow is drawn each frame into the moving
-   atlas; a mesh left unmarked is still, and its shadow is drawn once.
+   atlas; a mesh left unmarked is still, and its shadow is drawn once. One it draws with `frustumCulled`
+   false it gives `userData.bounds`, the sphere of the world it is in, written each frame.
 3. Read `plugins.lights3d.count` (lights clustered last draw), `entries` (light-in-cell pairs),
    `cells`, `shadowed` (lights given tiles), `tiles` (tiles they took), `redrawn` (still tiles drawn
    the last frame, those of lights new to their tiles), `moving` (moving tiles drawn the last frame),
    `owed` (still tiles the budget left for later frames) and `captures` (times the probes were
    captured); call `capture()` to capture the probes again.
-4. `close` gives every light its layers back, frees the textures and both atlases and gives the scene
+4. `close` gives every light its layers back, frees the tables and the atlas and gives the scene
    its hooks back.
 
 ## What it costs
@@ -135,10 +150,10 @@ the atlases has a fixed size: each grows to what the frame needs.
 |---|---|---|---|
 | Plain lights (no shadow) | Each pixel loops over the lights in its cell | Lights overlapping the same spot | Lights have a small reach (`distance`) |
 | Still shadows | Each light's still tiles hold a drawing of what never moves, drawn once when it takes them | Lights newly given tiles (`redrawn`) | The same lights stay in view |
-| Moving shadows | Each face of a light whose view holds a moving thing is drawn again every frame, from the moving things alone | Faces holding moving things (`moving`); a crowd, drawn wherever its people are, is in every face of every light | Few shadowed lights near what moves |
+| Moving shadows | Every face of a light whose reach meets a moving thing is drawn again every frame, from the moving things alone | Lights in reach of moving things (`moving`); a crowd reaches the lights its people's sphere (`userData.bounds`) meets | Few shadowed lights near what moves |
 | Point light against spot | A point light's shadow is 6 tiles, a spot's 1 | Point lights with shadows | Spots where a cone will do |
-| Shadow taps on surfaces | 9 reads of each atlas a lit pixel a shadowed light | Shadowed lights overlapping a spot | Few shadowed lights overlap |
-| The second atlas | As many texels as the first: 4096 square of half floats is 32 MB | `atlas` squared | A smaller `atlas` |
+| Shadow taps on surfaces | 9 reads of the still atlas a lit pixel a shadowed light, and 9 of the moving atlas where the light drew a moving tile this frame; one face's matrix each | Shadowed lights overlapping a spot | Few shadowed lights overlap |
+| The moving layer | As many texels as the still one: 4096 square of half floats is 32 MB | `atlas` squared | A smaller `atlas` |
 | Fog `steps` | Each step loops over that spot's lights, one shadow read each | Steps × lights there | Fewer steps (noisier) |
 | Fog `resolution` | The walk runs on that share of the frame's width and height | Its square: 0.5 is a quarter of the pixels | Lower (blotchier) |
 | Fog `far` and `density` | A ray stops once the fog hides what is behind it | Thin fog and a long `far` walk further | Thicker fog stops sooner |

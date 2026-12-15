@@ -11,7 +11,7 @@
 import type { Row, W } from '#engine/engine.ts'
 import type { Body } from '#plugins/hitscan3d/hitscan3d.sim.ts'
 import { mod } from '#addons/scenemanager/scenemanager.addon.ts'
-import { numbersOf, rigOf } from '#plugins/anim/anim.sim.ts'
+import { bodyName, numbersOf, rigOf } from '#plugins/anim/anim.sim.ts'
 import { capsules } from './ragdoll3d.sim.ts'
 
 type Bodies = (w: W) => Body[]
@@ -19,7 +19,7 @@ type Bodies = (w: W) => Body[]
 // Whether a kind's rig carries the bake's ends for its model.
 function measured(w: W, kind: string): boolean {
   const k = numbersOf(w).kinds[kind]
-  return !!rigOf(w, kind).ends?.[k.model]
+  return !!rigOf(w, kind).ends?.[bodyName(k)]
 }
 
 // Each anim kind with ends, found once per world: the rigs are the scene's, read once.

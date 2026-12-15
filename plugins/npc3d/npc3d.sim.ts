@@ -1,9 +1,13 @@
-// npc3d, the server half: NPCs over two kinds of body, walkers drawn by anim and people drawn by
-// crowd3d. What an NPC senses and what it does are said once, in its kind's definition; every order it
-// gives goes to its body, and each body does what it can of an order and drops the rest, so one
-// definition works on either body.
+// npc3d, the server half: NPCs over four kinds of body, walkers, flyers and swimmers drawn by anim and
+// people drawn by crowd3d. What an NPC senses and what it does are said once, in its kind's definition; every
+// order it gives goes to its body, and each body does what it can of an order and drops the rest, so one
+// definition works on any body.
 //
-// Bodies. Every kind npc3d reads a place or a facing off names its body in its definition, `body`. A
+// Bodies. Every kind npc3d reads a place or a facing off names its body in its definition, `body`: one
+// of npc3d's own four below, or one a plugin delivers. A plugin `world.npc3d.mods.bodies` names (one name
+// or a list) exports `bodies()`, `{ <name>: Body }` (the type below), laid over npc3d's own in the order
+// they are named, a later one's taking the place of an earlier one's or of npc3d's own of that name. A
+// body no one has throws, naming it and the kind. A
 // body says whether where it stands and faces is known for any moment (`continuous`, a course) or only
 // for the step its row is of (moved step by step, drawn between the steps by the page):
 //   walker   its row is walker's body and anim's fields: `pos` [x, y, z] metres where its feet stand,
@@ -25,6 +29,38 @@
 //            strafes; a walk started after faces the way it walks again. Its hands play on anim's
 //            upper channel, the legs going on as they were. It keeps apart from the bodies its
 //            walker kind's `bodies` names (walker's).
+//   flyer    its row is flyer3d's body and anim's fields: `pos` [x, y, z] metres where it is (a bird's
+//            feet on the ground perched, its body in the air flying), `yaw`, `vel`, `grounded` (true
+//            perched), and flyer3d's intents, `want` [x, y, z] and `face`. Each step, after the NPC's own
+//            work, it flies (`fly`, in the air `world.flyer3d.mods` makes) and is animated (`animate`), so
+//            anim plays its rig's `jump`, `leap` and `fall` roles while it is off the ground and its
+//            `still` role perched. Standing writes no goal and no want, so a perched body stays and one in
+//            the air hangs where it is, and plays the clip as one does a walker, held or not likewise.
+//            Flying sets `goal` [x, y, z]: flyer3d's `seek` takes it there at its flyer3d kind's
+//            `seekSpeed`, and the flight ends within the definition's `arrive` metres of it; a goal at or
+//            under the kind's clearance over the ground there is a perch, which the body comes down onto
+//            and settles on. The flight's clip and speed are dropped. With no goal it flies by its `want`:
+//            none once it has stood or halted, or the way a behaviour that steers it itself has written
+//            there. Facing a way sets flyer3d's `face`. Its hands play on anim's upper channel.
+//   swimmer  its row is walker's body, swimmer3d's and anim's fields together: `pos` [x, y, z] metres
+//            (its feet on land, its belly in the water), `yaw`, `vel`, `grounded`, walker's intents and
+//            fields, and `swimming`, true while it swims. Each step, after the NPC's own work, it moves
+//            (swimmer3d's `move`: walked on land on the ground `world.walker.mods` makes, swum once the
+//            water ahead of it is deeper than its walker kind's `wade`, in the water `world.swimmer3d.mods`
+//            makes) and is animated (`animate`). Its definition's `stances` `{ walk, swim, under? }`, which a
+//            definition may leave out, names anim's stance it stands in on land, in the water, and wholly
+//            under the surface (swimmer3d's `submerged`, its back, `pos` plus the definition's `tall`, under
+//            the surface; `swim` again when `under` is left out): each step its
+//            row's `rig` is the one it moves in, so anim plays the rig's surface and underwater gears as it
+//            swims and its land gears as it walks. Standing is a walker's, on whichever it moves in; held
+//            (a death) in the water it sinks at its swimmer3d kind's `sink`. Walking sets `goal` [x, y, z]:
+//            on land walker's `seek` walks it there across the ground at its walker kind's `seekSpeed`,
+//            round what is solid; in the water swimmer3d's `seek` swims it straight there at its swimmer3d
+//            kind's `seekSpeed`, the goal's height held in the water there. The walk ends within the
+//            definition's `arrive` of the goal, across the ground on land and in 3D in the water, or held
+//            up by the definition's `stall` as a walker's is, wherever it is. It takes no route: a route is
+//            the land's, and it crosses water. Facing a way sets `face`, which both turn to; its hands play
+//            on anim's upper channel.
 //   crowd3d  its row is a crowd3d course: `pos` [x, y, z] metres where its feet stood at `since`,
 //            seconds on npc3d's clock, `to` [x, y, z] where the course ends, `speed` metres a second
 //            across the ground from `pos` toward `to`, `yaw`, `clip`, `body` and `holding`, written
@@ -53,7 +89,7 @@
 // route's node); to one it rolls across the ground (`wander`, `flee`), at the height its feet stand.
 //
 // Routes. A walk goes along a route when the scene names a `route` mod, `world.npc3d.mods.route`
-// `(w, from, to) → [leg, …] | undefined` (`nav3d.npc3d.ts`, nav3d's `route` over the scene's
+// `(w, from, to, who) → [leg, …] | undefined`, `who` the NPC's row (`nav3d.npc3d.ts`, nav3d's `route` over the graph the NPC's definition names, or the scene's one
 // graph: the places to go to in turn from `from` [x, y, z], each with its height, the last of them
 // `to`, or undefined when there is no way). A leg is a place [x, y, z], walked to along the shapes3d line
 // from the place before, or `{ at, normal }`, the place and the up of the ground there, or `{ spline:
@@ -199,9 +235,11 @@
 //                `clip`, held on its last frame, for `for` seconds, and then the row ends.
 import type { Kind, Row, W } from '#engine/engine.ts'
 import type { Wire } from '#engine/browser.ts'
-import { def, json } from '#plugins/loader/loader.sim.ts'
+import { def, defsOf } from '#plugins/loader/loader.sim.ts'
 import { mod, modsOf } from '#addons/scenemanager/scenemanager.addon.ts'
-import { groundOf, seek, walk } from '#plugins/walker/walker.sim.ts'
+import { groundOf, seek, walk, type Ground } from '#plugins/walker/walker.sim.ts'
+import { airOf, fly, numbers as flyerNumbers, seek as flySeek } from '#plugins/flyer3d/flyer3d.sim.ts'
+import { move, numbers as swimmerNumbers, seek as swimSeek, submerged, waterOf } from '#plugins/swimmer3d/swimmer3d.sim.ts'
 import { animate, gesture, play, rigOf, stop } from '#plugins/anim/anim.sim.ts'
 import * as math from '#plugins/math/math.sim.ts'
 import { ends as courseEnds, facing as courseFacing, mid, piece as coursePiece, standing, UP, where as courseWhere } from '#plugins/crowd3d/crowd3d.sim.ts'
@@ -216,7 +254,7 @@ type Shoot = (w: W, from: number[], dir: number[], far: number, opts: { skip: nu
 // A place of a route: [x, y, z], or it with the up of the ground there, or a shapes3d spline whose points
 // run from the place before to its end, with the up at its end.
 export type Leg = number[] | { at: number[]; normal: number[] } | { spline: { points: number[][] }; normal?: number[] }
-type Router = (w: W, from: number[], to: number[]) => Leg[] | undefined
+type Router = (w: W, from: number[], to: number[], who: Row) => Leg[] | undefined
 export type Route = { points: Leg[]; leg: number; speed: number; clip: string }
 
 // What carries out an NPC's orders, and where a row of the kind stands.
@@ -224,6 +262,8 @@ export type Body = {
   // Whether `where` and `facing` answer for any moment (a course), or only for the step its row is of
   // (a body moved step by step, which the page draws between the steps).
   continuous: boolean
+  // False for a body that flies straight to a place and takes no route, a route being the ground's.
+  routes?: false
   // Where its feet stand at `time`, [x, y, z].
   where(me: Row, time: number): number[]
   // The way it faces at `time`, a yaw.
@@ -286,8 +326,8 @@ const walkLeg = (me: Row, w: W, time: number, body: Body, leg: Leg, speed: numbe
   body.go(me, w, time, endOf(leg), speed, clip, throughOf(leg), normalOf(leg))
 
 export function travel(me: Row, w: W, time: number, body: Body, to: number[], speed: number, clip: string): number {
-  const ask = mod<Router>(w.world, 'npc3d', 'route')
-  const points = legsFor(body, ask?.(w, body.where(me, time), to) ?? [])
+  const ask = body.routes === false ? undefined : mod<Router>(w.world, 'npc3d', 'route')
+  const points = legsFor(body, ask?.(w, body.where(me, time), to, me) ?? [])
   if (points.length < 2 && points.every(p => !splined(p))) {
     unroute(me)
     return body.go(me, w, time, to, speed, clip, undefined, points.length ? normalOf(points[0]) : undefined)
@@ -333,8 +373,11 @@ const still = (me: Row, time: number) => {
   me.data.yaw = here.yaw
 }
 
-export const bodies: Record<string, Body> = {
-  walker: {
+// npc3d's walker body on the ground `groundFor(me, w)` gives it each step: npc3d's own `walker` on walker's ground, the
+// one `world.walker.mods` makes (`groundOf`); a plugin delivers it on another (a body whose floor is the shapes at its
+// feet, shapes3d's `ground`) under a name of its own through `world.npc3d.mods.bodies`.
+export function walkerOn(groundFor: (me: Row, w: W) => Ground): Body {
+  const body: Body = {
     continuous: false,
     where: me => me.data.pos,
     facing: me => me.data.yaw,
@@ -363,7 +406,8 @@ export const bodies: Record<string, Body> = {
     face(me, _time, yaw) { me.data.face = yaw },
     hands(me, _w, _time, clip) { gesture(me, clip) },
     hold() {},
-    // With a `goal`, walker's `seek` walks it there; within the definition's `arrive` it has got
+    // With a `goal`, walker's `seek` walks it there, at its row's `pace` when it has one (animal3d's bodies write the
+    // speed of the clip it walks on), else its kind's `seekSpeed`; within the definition's `arrive` it has got
     // there, and its task ends now. A walk held up, getting closer to its goal slower than the
     // definition's `stall.speed` for `stall.time` seconds on end (its row's `gap`, how far it was from
     // the goal the step before, and `stalled`, the seconds it has been held up), ends where it is, as
@@ -375,10 +419,10 @@ export const bodies: Record<string, Body> = {
     // held (`rest`) is kept on its last frame: the step its playhead reaches within a step of the
     // clip's end the body goes `limp`, which anim draws no more and walker passes through.
     tick(me, w, dt, time, k) {
-      const ground = groundOf(w)
+      const ground = groundFor(me, w)
       if (me.data.goal) {
-        let there = seek(me, w, me.data.goal, k.arrive, ground)
-        while (there && onward(me, w, bodies.walker, time) !== undefined) there = seek(me, w, me.data.goal, k.arrive, ground)
+        let there = seek(me, w, me.data.goal, k.arrive, ground, me.data.pace)
+        while (there && onward(me, w, body, time) !== undefined) there = seek(me, w, me.data.goal, k.arrive, ground, me.data.pace)
         const gap = math.hypot(me.data.goal[0] - me.data.pos[0], me.data.goal[1] - me.data.pos[2])
         const closing = me.data.gap === null ? Infinity : (me.data.gap - gap) / dt
         me.data.gap = gap
@@ -386,8 +430,8 @@ export const bodies: Record<string, Body> = {
         if (stalled !== me.data.stalled) me.data.stalled = stalled
         const r: Route | null = me.data.route
         if (!there && stalled >= k.stall.time && r && r.leg < r.points.length - 1) {
-          travel(me, w, time, bodies.walker, endOf(r.points[r.points.length - 1]), r.speed, r.clip)
-          seek(me, w, me.data.goal, k.arrive, ground)
+          travel(me, w, time, body, endOf(r.points[r.points.length - 1]), r.speed, r.clip)
+          seek(me, w, me.data.goal, k.arrive, ground, me.data.pace)
         } else if (there || stalled >= k.stall.time) {
           me.data.goal = null
           me.data.want = [0, 0]
@@ -400,6 +444,127 @@ export const bodies: Record<string, Body> = {
       }
       walk(me, w, dt, ground)
       me.data.jump = false
+      animate(me, w, dt)
+      if (me.data.rest && me.data.state === 'act' && me.data.clip === me.data.rest && me.data.clipT >= rigOf(w, me.kind).table[me.data.rest].dur - dt) {
+        me.data.limp = true
+        me.data.rest = null
+      }
+    },
+  }
+  return body
+}
+
+export const bodies: Record<string, Body> = {
+  walker: walkerOn((_me, w) => groundOf(w)),
+  flyer: {
+    continuous: false,
+    routes: false,
+    where: me => me.data.pos,
+    facing: me => me.data.yaw,
+    // Stands where it is: no goal and no want, so a perched body stays and one in the air hangs; held (a
+    // death), it falls at its kind's `dive` and settles, the clip kept on its last frame.
+    stand(me, w, _time, clip, hold) {
+      me.data.goal = null
+      me.data.want = hold ? [0, -flyerNumbers(me, w).dive, 0] : [0, 0, 0]
+      me.data.rest = hold ? clip : null
+      stop(me, w)
+      if (clip !== rigOf(w, me.kind).roles.still) play(me, clip, { holds: hold })
+    },
+    go(me, w, _time, to) {
+      stop(me, w)
+      me.data.face = null
+      me.data.goal = [to[0], to[1], to[2]]
+      return 0
+    },
+    moving: me => me.data.goal !== null,
+    halt(me) {
+      me.data.goal = null
+      me.data.want = [0, 0, 0]
+    },
+    face(me, _time, yaw) { me.data.face = yaw },
+    hands(me, _w, _time, clip) { gesture(me, clip) },
+    hold() {},
+    // With a `goal`, flyer3d's `seek` flies it there, at its row's `pace` when it has one, else its kind's `seekSpeed`;
+    // within the definition's `arrive` it has got there and
+    // its task ends now. Without one it flies by the `want` it has.
+    tick(me, w, dt, time, k) {
+      const air = airOf(w)
+      if (me.data.goal && flySeek(me, w, me.data.goal, k.arrive, air, me.data.pace)) {
+        me.data.goal = null
+        if (me.data.until === 0) me.data.until = time
+        me.data.arrived = true
+      }
+      fly(me, w, dt, air)
+      animate(me, w, dt)
+      if (me.data.rest && me.data.state === 'act' && me.data.clip === me.data.rest && me.data.clipT >= rigOf(w, me.kind).table[me.data.rest].dur - dt) {
+        me.data.limp = true
+        me.data.rest = null
+      }
+    },
+  },
+  swimmer: {
+    continuous: false,
+    routes: false,
+    where: me => me.data.pos,
+    facing: me => me.data.yaw,
+    // Stands where it is, on land or afloat; held (a death) in the water, it sinks at its swimmer3d kind's
+    // `sink`, the clip kept on its last frame.
+    stand(me, w, _time, clip, hold) {
+      me.data.goal = null
+      me.data.want = hold && me.data.swimming ? [0, -swimmerNumbers(me, w).sink, 0] : [0, 0]
+      me.data.rest = hold ? clip : null
+      stop(me, w)
+      if (clip !== rigOf(w, me.kind).roles.still) play(me, clip, { holds: hold })
+    },
+    go(me, w, _time, to) {
+      stop(me, w)
+      me.data.face = null
+      me.data.goal = [to[0], to[1], to[2]]
+      me.data.stalled = 0
+      me.data.gap = null
+      return 0
+    },
+    moving: me => me.data.goal !== null,
+    halt(me) {
+      me.data.goal = null
+      me.data.want = [0, 0]
+      me.data.stalled = 0
+      me.data.gap = null
+    },
+    face(me, _time, yaw) { me.data.face = yaw },
+    hands(me, _w, _time, clip) { gesture(me, clip) },
+    hold() {},
+    // With a `goal`, walker's `seek` walks it there on land and swimmer3d's swims it there in the water;
+    // within the definition's `arrive` it has got there, and held up by its `stall` it ends where it is, as a
+    // walker's walk does. Then it moves, on land or in the water as swimmer3d's `move` finds the water ahead
+    // of it, stands in the stance of the one it moved in, and is animated.
+    tick(me, w, dt, time, k) {
+      const water = waterOf(w)
+      const goal: number[] | null = me.data.goal
+      if (goal) {
+        const there = me.data.swimming
+          ? swimSeek(me, w, goal, k.arrive, water)
+          : seek(me, w, [goal[0], goal[2]], k.arrive, groundOf(w))
+        const gap = math.hypot(goal[0] - me.data.pos[0], goal[2] - me.data.pos[2])
+        const closing = me.data.gap === null ? Infinity : (me.data.gap - gap) / dt
+        me.data.gap = gap
+        const stalled = closing < k.stall.speed ? me.data.stalled + dt : 0
+        if (stalled !== me.data.stalled) me.data.stalled = stalled
+        if (there || stalled >= k.stall.time) {
+          me.data.goal = null
+          me.data.want = [0, 0]
+          me.data.stalled = 0
+          me.data.gap = null
+          if (me.data.until === 0) me.data.until = time
+          me.data.arrived = true
+        }
+      }
+      move(me, w, dt, water)
+      me.data.jump = false
+      if (k.stances) {
+        const stance = !me.data.swimming ? k.stances.walk : k.stances.under !== undefined && submerged(me, w, water, k.tall) ? k.stances.under : k.stances.swim
+        if (me.data.rig !== stance) me.data.rig = stance
+      }
       animate(me, w, dt)
       if (me.data.rest && me.data.state === 'act' && me.data.clip === me.data.rest && me.data.clipT >= rigOf(w, me.kind).table[me.data.rest].dur - dt) {
         me.data.limp = true
@@ -453,16 +618,30 @@ export const bodies: Record<string, Body> = {
   },
 }
 
-// The body a kind's definition names.
-export function bodyOf(kind: string, k: Settings): Body {
-  const body = bodies[k.body]
-  if (!body) throw new Error(`npc3d has no body ${k.body}, which ${kind}'s definition names`)
+// Every body the scene has: npc3d's own four (`bodies`), and over them each one a plugin
+// `world.npc3d.mods.bodies` names delivers, in the order they are named; made once per scene's `world`,
+// whose mods never change.
+const bodied = new WeakMap<object, Record<string, Body>>()
+export function bodiesOf(world: any): Record<string, Body> {
+  let all = bodied.get(world)
+  if (!all) {
+    all = { ...bodies }
+    for (const m of modsOf<() => Record<string, Body>>(world, 'npc3d', 'bodies')) Object.assign(all, m())
+    bodied.set(world, all)
+  }
+  return all
+}
+
+// The body a kind's definition names, of the scene's `world`.
+export function bodyOf(world: any, kind: string, k: Settings): Body {
+  const body = bodiesOf(world)[k.body]
+  if (!body) throw new Error(`npc3d has no body ${k.body}, which ${kind}'s definition names: none of its own, and no plugin world.npc3d.mods.bodies names delivers it`)
   return body
 }
 
 // The kinds whose definitions give `sight`, of the scene's definitions file.
 export function npcs(from: W | Wire): string[] {
-  const defs = json(from, ('find' in from ? from.world : from.scene.world).defs)
+  const defs = defsOf(from)
   return Object.keys(defs).filter(k => defs[k].sight !== undefined)
 }
 
@@ -504,14 +683,14 @@ export function inView(sight: Settings, at: number[], look: number, to: number[]
 
 // The rows `me` sees now, each with the weight it is seen with, lowest id first.
 export function seeing(me: Row, w: W, k: Settings, time: number): { row: Row; at: number[]; weight: number }[] {
-  const body = bodyOf(me.kind, k)
+  const body = bodyOf(w.world, me.kind, k)
   const feet = body.where(me, time)
   const eye = [feet[0], feet[1] + k.sight.eye, feet[2]]
   const look = eyes(me, body, time)
   const sight = mod<Sight>(w.world, 'npc3d', 'sight')
   const out: { row: Row; at: number[]; weight: number }[] = []
   for (const kind of k.sight.kinds) {
-    const theirs = bodyOf(kind, def(w, kind))
+    const theirs = bodyOf(w.world, kind, def(w, kind))
     for (const row of w.all(kind)) {
       if (row === me) continue
       const at = theirs.where(row, time)
@@ -526,7 +705,7 @@ export function seeing(me: Row, w: W, k: Settings, time: number): { row: Row; at
 
 // The facts of `types` `me` holds, each with how far its position is from `me`'s feet, nearest first.
 export function recall(me: Row, w: W, types: string[], time: number): { fact: Fact; far: number }[] {
-  const feet = bodyOf(me.kind, def(w, me.kind)).where(me, time)
+  const feet = bodyOf(w.world, me.kind, def(w, me.kind)).where(me, time)
   return (me.data.facts as Fact[])
     .filter(f => types.includes(f.type))
     .map(fact => ({ fact, far: math.hypot(fact.position[0] - feet[0], fact.position[2] - feet[2]) }))
@@ -558,7 +737,7 @@ export function raise(w: W, by: Row, type: string, position: number[], loud: num
   for (const kind of npcs(w)) {
     const k = def(w, kind)
     if (k.hearing === undefined) continue
-    const body = bodyOf(kind, k)
+    const body = bodyOf(w.world, kind, k)
     for (const row of w.all(kind)) {
       if (row === by) continue
       const feet = body.where(row, time)
@@ -631,16 +810,16 @@ export function away(me: Row, w: W, set: Settings, time: number, body: Body, fro
 
 // The row `attack` shoots: the nearest row of its list that `me` sees now, has noticed, and is not
 // dead, within `range`, with where it stands and how far.
-function targetOf(me: Row, w: W, set: Settings, k: Settings, time: number): { row: Row; at: number[]; far: number } | undefined {
+export function targetOf(me: Row, w: W, set: Settings, k: Settings, time: number): { row: Row; at: number[]; far: number } | undefined {
   const kinds = listOf(me.kind, k, set.at)
-  const feet = bodyOf(me.kind, k).where(me, time)
+  const feet = bodyOf(w.world, me.kind, k).where(me, time)
   let best: { row: Row; at: number[]; far: number } | undefined
   for (const id of me.data.seen as number[]) {
     const it: Noticing | undefined = me.data.noticing[id]
     if (!it || it.aware < 1 || !kinds.includes(it.kind)) continue
     const row = w.all(it.kind).find(r => r.id === id)
     if (!row || row.data.dead) continue
-    const at = bodyOf(row.kind, def(w, row.kind)).where(row, time)
+    const at = bodyOf(w.world, row.kind, def(w, row.kind)).where(row, time)
     const far = math.hypot(at[0] - feet[0], at[2] - feet[2])
     if (far <= set.range && (!best || far < best.far)) best = { row, at, far }
   }
@@ -753,7 +932,7 @@ export const base: Record<string, Behavior> = {
         me.data.until = time
         return
       }
-      const there = bodyOf(row.kind, def(w, row.kind)).where(row, time)
+      const there = bodyOf(w.world, row.kind, def(w, row.kind)).where(row, time)
       const at = body.where(me, time)
       const yaw = toward(at[0], at[2], there[0], there[2])
       body.face(me, time, yaw)
@@ -790,8 +969,8 @@ export const base: Record<string, Behavior> = {
 // The row of kind `kind` nearest `at` [x, y, z], where it stands, and how far, or undefined for none: a
 // row of a kind whose definition names a body where its body says, any other at its `pos`.
 function nearestRow(w: W, kind: string, at: number[]): { row: Row; at: number[]; far: number } | undefined {
-  const k = json(w, w.world.defs)[kind]
-  const body = k?.body === undefined ? undefined : bodyOf(kind, k)
+  const k = defsOf(w)[kind]
+  const body = k?.body === undefined ? undefined : bodyOf(w.world, kind, k)
   const time = now(w)
   let best: { row: Row; at: number[]; far: number } | undefined
   for (const row of w.all(kind)) {
@@ -829,7 +1008,7 @@ function startKey(me: Row, w: W, key: string, time: number) {
   const k = def(w, me.kind)
   const set = k.behaviors?.[key]
   if (!set) throw new Error(`${me.kind}'s behaviors has no ${key}`)
-  const body = bodyOf(me.kind, k)
+  const body = bodyOf(w.world, me.kind, k)
   me.data.doing = key
   me.data.until = 0
   me.data.gaze = null
@@ -870,7 +1049,7 @@ export const npc3d: Kind = {
 export const npc: Kind = {
   tick(me, dt, w) {
     const k = def(w, me.kind)
-    const body = bodyOf(me.kind, k)
+    const body = bodyOf(w.world, me.kind, k)
     const time = now(w)
     turnLook(me, k, body, dt, time)
     if (me.data.doing) {
@@ -884,7 +1063,7 @@ export const npc: Kind = {
     think(me, w, _seat, time: number) {
       if (me.data.wake !== 0) me.data.wake = 0
       const k = def(w, me.kind)
-      const body = bodyOf(me.kind, k)
+      const body = bodyOf(w.world, me.kind, k)
       const all = behaviorsOf(w.world)
       const ended = me.data.until > 0 && me.data.until <= time
       // A walk on a route that has got to a place before its last goes on to the next, from where and

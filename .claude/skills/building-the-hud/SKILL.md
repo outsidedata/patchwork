@@ -506,17 +506,10 @@ into `player.client.ts`, and `body` gone from the sim, the scene, the data file 
    names the keys audio plays every sound through (`plugins/audio/audio.plugin.ts`); the same with
    `world.synthaudio.volume`.
 
-   The starting values are `world.store`, `"store": { "volume": 0.8, "muted": false }` in the scene's
-   `world`, each given to the page's table every tick while the table lacks that key; a `world.store`
-   in the manager's `<game>.scene.json` is every scene's until a scene gives its own. The store has no
-   row, and the prime directive gives a plugin with no row no prefab: its fixed numbers are
-   `world.<plugin>`. `plugins/store/store.plugin.ts` reads them off a `store` prefab today
-   (`p.wire.scene.prefabs.store`), and throws `scene lists store but has no store prefab` without
-   one. So the job that uses the store moves them to `world.store` first, in one change: that read
-   and the store's header, `plugins/store/store.plugin.test.ts`, every other test that gives a `store`
-   prefab (`plugins/player/player.plugin.test.ts`), every game's scene file that gives one, and the
-   lines of the skills that name the prefab. Then its scene gives `world.store`. The prefab is never
-   copied as a pattern for another plugin.
+   The starting values are the scene's `store` prefab, `"store": { "volume": 0.8, "muted": false }`,
+   each given to the page's table every tick while the table lacks that key; a `store` prefab in the
+   manager's `<game>.scene.json` is every scene's until a scene gives its own. The store throws
+   `scene lists store but has no store prefab` without one (`plugins/store/store.plugin.ts`).
 10. The tests beside each file written (How it is proven), run, and the game played.
 
 ## Chat, party, cutscene and stats
@@ -595,8 +588,6 @@ into `player.client.ts`, and `body` gone from the sim, the scene, the data file 
 - A layout that measures text. Nothing in core does; places are numbers.
 - The volume, the mute or a theme put on a row or sent in a message. They are the store's.
 - A key the game reads with no starting value in `world.store`: `store has no <key>`.
-- A `store` prefab written so the store runs. The job that uses the store moves its starting values
-  to `world.store` first (step 9).
 - A row's value copied into the store to show it on the next scene, a score on a game-over screen.
   The store holds only what the page alone keeps; what a seat carries crosses a move as `go`'s args
   (`scene-flow`, What crosses a move).

@@ -9,7 +9,9 @@
 // made to hand out a fresh copy of itself (`scripts/instance.ts`); each `<scene>.sim.ts` beside a
 // `<scene>.scene.json`; every plugin a scene's `plugins` or `world.shipped.plugins` names, the
 // top-level one or the game's own; and every mod a scene's `world.<p>.mods` names, wherever it may
-// sit (`addons/scenemanager`, Mods). The page's file imports every one of them, ahead of the page's
+// sit (`addons/scenemanager`, Mods). A scene is read as its file has it and as the page boots it, the
+// scene of each entry of the game's manager after every plugin that fills one in has (`sceneOf`), so a
+// plugin or a mod world3d gives a scene with no line of its file is in the bundle too. The page's file imports every one of them, ahead of the page's
 // own script, and hands the list of them, by the url each is loaded by, to `imported`
 // (`engine/browser.ts`), which takes each from it: the page's code is the one file. A worker runs
 // apart from the page and is a file of its own, as is each task it imports, and the code a worker
@@ -39,6 +41,8 @@ import { init, parse } from 'es-module-lexer'
 import { looks } from '../engine/browser.ts'
 import { instanced } from './instance.ts'
 import { covered } from '../plugins/loader/loader.cover.ts'
+import { pathToFileURL } from 'node:url'
+import { sceneOf, type Entry as Visit } from '../addons/scenemanager/scenemanager.addon.ts'
 import { named, REPO_NAMES, repoName, where } from './mounts.ts'
 
 export type Options = {
@@ -84,7 +88,21 @@ export function bundler(o: Options) {
   const read = new Map<string, { mtime: number; code: string }>()
   let ctx: { key: string; it: BuildContext } | undefined
 
-  // The scene files of the game's folder and every partial one of them extends.
+  // Each scene of the game's manager as the page boots it (`sceneOf`), read again for each build.
+  let booted: Record<string, any>[] = []
+  async function boots(): Promise<Record<string, any>[]> {
+    const dir = disk(home)
+    const out: Record<string, any>[] = []
+    for (const name of readdirSync(dir).filter(n => n.endsWith('.scene.json'))) {
+      const top = JSON.parse(readFileSync(path.join(dir, name), 'utf8'))
+      const table = top.prefabs?.scenemanager?.scenes as Record<string, Visit> | undefined
+      if (!table) continue
+      for (const [scene, e] of Object.entries(table)) out.push(await sceneOf(top, scene, e, pathToFileURL(`${dir}/`).href))
+    }
+    return out
+  }
+
+  // The scene files of the game's folder, every partial one of them extends, and each scene as the page boots it.
   function scenes(): Record<string, any>[] {
     const dir = disk(home)
     const out: Record<string, any>[] = []
@@ -93,7 +111,7 @@ export function bundler(o: Options) {
       out.push(scene)
       if (typeof scene.extends === 'string') out.push(JSON.parse(readFileSync(path.join(dir, scene.extends), 'utf8')))
     }
-    return out
+    return [...out, ...booted]
   }
 
   // What the game loads while it runs, by the url each is loaded by.
@@ -108,7 +126,15 @@ export function bundler(o: Options) {
       entries.push({ in: `instance:${disk(r)}`, key: `${o.url(r)}?instance` })
     }
     for (const n of names.filter(n => n.endsWith('.sim.ts') && names.includes(n.replace(/\.sim\.ts$/, '.scene.json')))) add(`${home}/${n}`)
-    for (const scene of scenes()) {
+    // a scene listing world3d is also each block of world3d.scene.json, which world3d lays as the place it is handed
+    // holds, a place the page may be handed only once it runs (a viewer's), so each plugin and mod of every block is in
+    // the bundle
+    const blocks = (scene: Record<string, any>): Record<string, any>[] =>
+      (scene.plugins ?? []).includes('world3d') && has('plugins/world3d/world3d.scene.json')
+        ? Object.values(JSON.parse(readFileSync(disk('plugins/world3d/world3d.scene.json'), 'utf8'))).filter((v): v is Record<string, any> => typeof v === 'object' && v !== null)
+          .map(block => ({ plugins: (block.plugins ?? []).map((p: { name: string }) => p.name), world: block.world }))
+        : []
+    for (const scene of scenes().flatMap(scene => [scene, ...blocks(scene)])) {
       const world: Record<string, any> = scene.world ?? {}
       for (const n of [...(scene.plugins ?? []), ...(world.shipped?.plugins ?? [])] as string[]) {
         add(`plugins/${n}/${n}.plugin.ts`)
@@ -216,6 +242,7 @@ export function bundler(o: Options) {
     const page = html()
     const count = scripts().length
     if (!count) return { html: page, files: new Map() }
+    booted = await boots()
     const pages: Entry[] = Array.from({ length: count }, (_, i) => ({ in: `page:${i}`, out: `${noTs(o.page.replace(/\.html$/, ''))}.${i}` }))
     for (;;) {
       const entries = [...pages, ...[...workers].filter(has).map(w => ({ in: disk(w), out: noTs(w) }))]

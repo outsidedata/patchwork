@@ -14,8 +14,14 @@
 //             this.
 //   moves     metres: a one-shot carries travel when it ends more than this from its start,
 //   turns     degrees: or when it turns this far or further; turning less, its yaw column is zeroed.
-//   kinds     `{ <kind>: { rig, model, glb, fade, falls, reads, aim, props, capsules } }`: the rig file (a loader `json`
-//             entry) and the model (a loader `model` entry) each kind's rows play, `glb`, a loader
+//   kinds     `{ <kind>: { rig, measured, model, glb, fade, falls, reads, aim, props, capsules } }`: the rig file (a loader `json`
+//             entry) and the model (a loader `model` entry) each kind's rows play, or in place of `model` an `item`, a
+//             body the `models` mod hands (`world.anim.mods.models`, item3d's: an item of the library's pro-ng in
+//             supershader3d's looks, `anim.plugin.ts`, The model), the rig's measures kept under the item's name as
+//             they are under a model's, `measured`, which a kind
+//             may leave out, a loader `json` entry of what a bake measured (`table`, `ends`, `grips`,
+//             `touches`) laid over the rig file's own fields, so a rig whose measures a bake writes
+//             to a file of their own (motion3d's `<rig>.rig.baked.json`) is read whole, `glb`, a loader
 //             `binary` entry of the model's same file, which the server poses the body by (below,
 //             The pose), and which a kind no rule poses may leave out, `fade`, the
 //             seconds a crossfade takes, and `reads`, the names of the fields of the kind's rows that
@@ -43,7 +49,8 @@
 // The rig file:
 //   bodies   `{ <model>: "<fbx>" }`, the rigged characters the rig's clips are baked onto, paths
 //            under the library (`PATCHWORK_LIBRARY`, else ~/patchwork-library), each written, packed by
-//            gltfpack, to the loader `model` entry of its name (`anim.export.py`). Nothing plays by it.
+//            gltfpack, to the loader `model` entry of its name (`anim.export.py`, run by `bakeRig` of `anim.bake.ts`, which a
+//            game's bake file calls). Nothing plays by it.
 //   spread   `{ <model>: <degrees> }`, how far the bake swings that body's upper arms out from its
 //            sides on every frame of every clip, for a body broader than the one the clips were
 //            pulled on, whose arms would pass through it. Nothing plays by it.
@@ -197,7 +204,7 @@
 // the loader replaces whole when the file is written, so an edit is read on the next step.
 import type { Row, W } from '#engine/engine.ts'
 import type { Plugins, Wire } from '#engine/browser.ts'
-import { ahead, mod, provided } from '#addons/scenemanager/scenemanager.addon.ts'
+import { ahead, mod, modsOf, provided } from '#addons/scenemanager/scenemanager.addon.ts'
 import { Matrix4, Quaternion, Vector3 } from 'three'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { binary, json } from '#plugins/loader/loader.sim.ts'
@@ -285,8 +292,13 @@ export type Limb = 'handL' | 'handR' | 'footL' | 'footR'
 export type Grip = { bone: string; guard: number[]; tip: number[] }
 export type Numbers = {
   still: number; shift: number; leap: number; landFall: number; moves: number; turns: number
-  kinds: Record<string, { rig: string; model: string; glb?: string; fade: number; falls?: Fall[]; reads: Reads; aim?: { bones: Record<string, number> }; props?: Prop[]; capsules?: Capsule[] }>
+  kinds: Record<string, Body & { rig: string; measured?: string; glb?: string; fade: number; falls?: Fall[]; reads: Reads; aim?: { bones: Record<string, number> }; props?: Prop[]; capsules?: Capsule[] }>
 }
+// What a kind's body is drawn from: a loader `model`, or an `item` the `models` mod hands (`anim.plugin.ts`, The model).
+export type Body = { model: string; item?: never } | { item: string; model?: never }
+// A kind's body by its name: its model's, or its item's. The rig's measures (`ends`, `touches`, `grips`, `offsets`)
+// are kept under it.
+export const bodyName = (k: Body): string => (k.item === undefined ? k.model : k.item)
 // A band of falling: the role played once the body falls faster than `above`, m/s.
 export type Fall = { above: number; role: string }
 export type Clip = {
@@ -455,7 +467,22 @@ const readsIn = (a: Numbers, kind: string): Reads => {
   return r
 }
 
-export const rigOf = (from: W | Wire, kind: string): Rig => json(from, kindOf(numbersOf(from), kind).rig)
+// A kind's rig file, with what a bake measured laid over it when the kind names a `measured` file, made
+// once for each pair of the two loaded files.
+const laid = new WeakMap<object, WeakMap<object, Rig>>()
+export function rigOf(from: W | Wire, kind: string): Rig {
+  const k = kindOf(numbersOf(from), kind)
+  const rig: Rig = json(from, k.rig)
+  if (k.measured === undefined) return rig
+  const measured = json(from, k.measured)
+  let byMeasured = laid.get(rig)
+  if (!byMeasured) laid.set(rig, (byMeasured = new WeakMap()))
+  const had = byMeasured.get(measured)
+  if (had) return had
+  const both: Rig = { ...rig, ...measured }
+  byMeasured.set(measured, both)
+  return both
+}
 export const readsOf = (from: W | Wire, kind: string): Reads => readsIn(numbersOf(from), kind)
 
 // What a body's mover says of it, off the fields `reads` names.
@@ -540,7 +567,7 @@ export const animKind = (me: Row): string => (typeof me.data.as === 'string' ? m
 // ends of.
 export function ends(w: W | Wire, me: Row, segment: string, at: { clip: string; clipT: number } = me.data as any): number[] {
   const kind = animKind(me)
-  const body = numbersOf(w).kinds[kind].model
+  const body = bodyName(numbersOf(w).kinds[kind])
   const rig = rigOf(w, kind)
   const measured = rig.ends?.[body]
   if (!measured) throw new Error(`anim: ${kind}'s rig has no ends for ${body}; bake it (anim.export.py)`)
@@ -564,7 +591,7 @@ const otherSide = (segment: string) => segment.replace(/[LR]$/, s => (s === 'L' 
 // its own; a mirrored clip's is its source's, read from the other side by `plantsOf`.
 export function touchOf(from: W | Wire, me: Row, clip: string): Touch {
   const kind = animKind(me)
-  const body = numbersOf(from).kinds[kind].model
+  const body = bodyName(numbersOf(from).kinds[kind])
   const rig = rigOf(from, kind)
   const read = rig.touches?.[body]
   if (!read) throw new Error(`anim: ${kind}'s rig has no touches for ${body}; bake it (anim.export.py)`)
@@ -616,11 +643,21 @@ export function plantsOf(from: W | Wire, me: Row, clip: string): Record<Limb, nu
 // interpolants sample it (straight between keys, rotations the short way, held past either end), each
 // joint's turn the running average three's mixer keeps over the parts that key it, in the parts'
 // order, short of a whole weight eased back toward its rest; the masked joints from the upper parts
-// too; the hips pinned as `pin` pins them; and the aim turned on after. A row with no clip yet stands
-// in its stance's `still` role at 0. A row is posed once a step whatever asks: the answer is kept on
-// it until the fields it is posed from change, or the glb, the rig file, its mask, `world.anim`'s
-// moves and turns, or the aim's bones, and nothing may write into it. It throws for a kind
-// with no `glb`, and for a clip the glb has no animation of.
+// too; the hips pinned as `pin` pins them; the aim turned on after; and the bends last (below). A row
+// with no clip yet stands in its stance's `still` role at 0. A row is posed once a step whatever asks:
+// the answer is kept on it until the fields it is posed from change, or the glb, the rig file, its
+// mask, `world.anim`'s moves and turns, the aim's bones, or its bends, and nothing may write into it.
+// It throws for a kind with no `glb`, and for a clip the glb has no animation of.
+//
+// Bends. A plugin may bend a body's joints over whatever its clips pose, through the `bends` mod
+// (`world.anim.mods.bends: ['<a>', …]`, each `<a>.anim.ts` exporting `bends(from, me)`): `{ <bone
+// suffix>: [x, y, z] }`, each a turn in the body's frame (x its left, y up, z ahead), its axis the
+// vector's way and its angle its length, radians, of the first joint whose name ends with the suffix
+// about that joint, taking everything below it along. The mods' bends are laid in the list's order, and
+// each joint's are turned on parents first, so a bent spine carries a bent neck. fight3d's
+// (`plugins/fight3d/fight3d.anim.ts`) is a blow's bend springing back. A scene that names none bends
+// nothing. The browser half draws the same bends, after the aim, kept first as the mixer left each
+// bone and put back before the mixer runs again, as the aim is; a limp row is not bent.
 
 const swapSide = (name: string) => name.replace(/Left|Right/g, s => (s === 'Left' ? 'Right' : 'Left'))
 const SHARE = 0.999 // as the browser half: the most of a masked bone the upper layer holds
@@ -805,9 +842,55 @@ type Kept = {
   shares: Record<string, number> | null
   pitch: number | null
   parts: Part[]
+  bends: Bends
   bones: Map<string, Matrix4>
 }
 const lastPose = new WeakMap<Row, Kept>()
+
+// A body's bends (the header's Bends): each joint by its suffix to a turn in the body's frame, radians.
+export type Bends = Record<string, number[]>
+export type Bender = (from: W | Wire, me: Row) => Bends
+
+// Every bend the scene's `bends` mods hand a row, laid in the list's order; none for a limp row.
+export function bendsOf(from: W | Wire, me: Row): Bends {
+  const world = 'find' in from ? from.world : from.scene.world!
+  const benders = modsOf<Bender>(world, 'anim', 'bends')
+  if (!benders.length || me.data[readsOf(from, animKind(me)).limp]) return {}
+  const out: Bends = {}
+  for (const bend of benders) {
+    for (const [bone, v] of Object.entries(bend(from, me))) {
+      const had = out[bone]
+      out[bone] = had ? [had[0] + v[0], had[1] + v[1], had[2] + v[2]] : v
+    }
+  }
+  return out
+}
+
+// Whether two rows' bends turn the same joints the same way.
+function sameBends(a: Bends, b: Bends): boolean {
+  let count = 0
+  for (const bone in a) {
+    const u = a[bone], v = b[bone]
+    if (!v || u[0] !== v[0] || u[1] !== v[1] || u[2] !== v[2]) return false
+    count++
+  }
+  for (const _ in b) count--
+  return count === 0
+}
+
+// The joints a body's bends name, parents first: each the first joint whose name ends with its suffix.
+function bentJoints(sk: Skeleton, names: string[], bends: Bends, body: string): [string, number[]][] {
+  const depth = (name: string) => {
+    let n = 0
+    for (let b = sk.bones[name].parent; b; b = sk.bones[b].parent) n++
+    return n
+  }
+  return Object.entries(bends).map(([suffix, v]) => {
+    const name = names.find(n => n.endsWith(suffix))
+    if (!name) throw new Error(`anim: the glb of ${body} has no joint ending ${suffix}, which a bend names`)
+    return [name, v] as [string, number[]]
+  }).sort((a, b) => depth(a[0]) - depth(b[0]))
+}
 
 // The parts a row's fields draw this call, written here first and kept only when the pose is made again.
 const drawn = fresh()
@@ -853,8 +936,9 @@ export function posed(from: W | Wire, me: Row): Map<string, Matrix4> {
   // A pitch that is no number turns no joint, so it poses as no pitch.
   const aimed = k.aim && typeof pitch === 'number' ? pitch : null
   const shares = k.aim ? k.aim.bones : null
+  const bends = bendsOf(from, me)
   const had = lastPose.get(me)
-  if (had && unmoved(had, sk, rig, a, shares, aimed, n)) return had.bones
+  if (had && unmoved(had, sk, rig, a, shares, aimed, n) && sameBends(had.bends, bends)) return had.bones
   const parts = drawn.slice(0, n).map(p => ({ ...p }))
   const names = Object.keys(sk.bones)
   // The joints under the mask: the joint whose name ends with it, and every joint below it.
@@ -911,7 +995,7 @@ export function posed(from: W | Wire, me: Row): Map<string, Matrix4> {
     const right = new Vector3(-1, 0, 0)
     for (const [suffix, share] of Object.entries(k.aim.bones)) {
       const name = names.find(n => n.endsWith(suffix))
-      if (!name) throw new Error(`anim: the glb of ${k.model} has no joint ending ${suffix}`)
+      if (!name) throw new Error(`anim: the glb of ${bodyName(k)} has no joint ending ${suffix}`)
       const parent = sk.bones[name].parent
       const turn = new Quaternion()
       if (parent !== null) world().get(parent)!.decompose(new Vector3(), turn, new Vector3())
@@ -920,8 +1004,19 @@ export function posed(from: W | Wire, me: Row): Map<string, Matrix4> {
       b.q.premultiply(new Quaternion().setFromAxisAngle(right.clone().applyQuaternion(turn.invert()), share * pitch))
     }
   }
+  // Each bent joint turned about itself in the body's frame, taken into its parent's frame, parents first.
+  for (const [name, v] of bentJoints(sk, names, bends, bodyName(k))) {
+    const angle = math.hypot(v[0], v[1], v[2])
+    if (!(angle > 0)) continue
+    const parent = sk.bones[name].parent
+    const turn = new Quaternion()
+    if (parent !== null) world().get(parent)!.decompose(new Vector3(), turn, new Vector3())
+    else sk.root.decompose(new Vector3(), turn, new Vector3())
+    const axis = new Vector3(v[0] / angle, v[1] / angle, v[2] / angle).applyQuaternion(turn.invert())
+    local.get(name)!.q.premultiply(new Quaternion().setFromAxisAngle(axis, angle))
+  }
   const bones = world()
-  lastPose.set(me, { sk, clips: rig.clips, table: rig.table, mask: rig.mask, moves: a.moves, turns: a.turns, shares: shares && { ...shares }, pitch: aimed, parts, bones })
+  lastPose.set(me, { sk, clips: rig.clips, table: rig.table, mask: rig.mask, moves: a.moves, turns: a.turns, shares: shares && { ...shares }, pitch: aimed, parts, bends, bones })
   return bones
 }
 

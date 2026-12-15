@@ -57,6 +57,13 @@
 //   /item3d              the item3d workshop, `item3d.html` (`item3d.ts`): a game's own scene run in the page,
 //                        each body of its bodies sheet looked at with what it holds, what it wears and its
 //                        capsules drawn over it, each number tuned live and saved.
+//   /guns3d              the guns3d workshop, `guns3d.html` (`guns3d.ts`): a game's guns held by its holders,
+//                        every gun in every carry, standing, walking and running, measured against the body and
+//                        the hands, each green or red; it writes nothing.
+//   /fight3d             the fight3d workshop, `fight3d.html` (`fight3d.ts`): a game's own scene run in the page,
+//                        each strike of a motion3d body played on it against what it fights, its time, its
+//                        speed ramp, its blow, its warp and fight3d's numbers of it (`world.fight3d.kinds`),
+//                        and the numbers of the bodies it strikes, tuned live and saved.
 //   /tools/workshop/…    the workshop's own files by their repo path, `.ts` with its types stripped: the
 //                        hair and grass workshops' pages and the plugins beside them (`plugins/subjects/`,
 //                        `plugins/grounds/`).
@@ -121,6 +128,10 @@
 //   GET  /api/poses            the pose lab's clips, each FBX of the packs folder's `poses` pack:
 //                              `{ name, fbx, poses }`, its name, its path under the packs folder, and
 //                              its sidecar's `poses` (`<name>.poses.json` beside it), frame to name.
+//   GET  /api/poses/<game>     the pose lab on a game: each motion3d kind of its scenes whose rig holds a clip of
+//                              the `poses` pack, `{ kind, rig, body, clips: [{ clip, name }] }`: the rig's file, the
+//                              body its `model` names (a path under the library) and each such clip's rig name and
+//                              its file's name under `poses/`.
 //   POST /api/poses            `{ name, body, rest, poses: [{ name, bones, hips }] }`: the lab's poses
 //                              written as one clip, `poses/<name>.fbx` in the packs folder, by Blender
 //                              (`poses.export.py`, whose header says what `body`, `rest` and each pose
@@ -164,6 +175,20 @@
 //   POST /api/item3d/<game>    `{ file, lists, fabrics }`: a body's `holds`, `capsules` and `wears` set in the
 //                              bodies sheet, and a fabric's `pins` and numbers in the fabrics file, each
 //                              checked by its own plugin's `check` before either is written (`itemSaving`).
+//   GET  /api/guns3d/<game>    the game's guns sheet as the guns3d workshop measures it (`gunsSummary`): the
+//                              sheet, every move its guns name, and what the stage is built from.
+//   POST /api/guns3d/<game>    `{ edits: [{ file, path, value }] }`: how a gun is held, each value set in place,
+//                              the layout kept (`gunsSaving`): a gun's point's `at` or `turn` in the sheet, or a
+//                              cue's `at` or `turn` of a move's `gun`; checked by guns3d's own checks first.
+//   GET  /api/fight3d/<game>   the game's strikers as the fight3d workshop opens them (`fightSummary`): each
+//                              motion3d kind of a scene listing motion3d, melee3d and giving `world.fight3d`, its
+//                              rig file, its motion3d file and the scene file whose own world gives fight3d, as
+//                              they are on disk, and the fight3d kind its row is.
+//   POST /api/fight3d/<game>   `{ edits: [{ file, path, value? }] }`: each value set in place in one of those
+//                              files (in a scene file, only under `world.fight3d.kinds`), or with no value the key
+//                              taken out, the layout kept; every rig clip read by motion3d's `clipOf`, every
+//                              motion's clips found in its rig, and every fight3d number checked before any is
+//                              written (`fightSaving`). Hands back `written`.
 //   GET  /api/puppet3d/<game>  the game's puppet3d bodies as the puppet3d workshop draws them
 //                              (`puppetSummary`): each scene whose world lists puppet3d kinds, its kinds,
 //                              its definitions file and the url of it, its loader catalogue, its solvers'
@@ -185,6 +210,8 @@
 // `start({ port, root, packs, library })` runs it on any port against any root, which is how its test
 // runs it.
 
+import { check as gunsCheck } from '#plugins/guns3d/guns3d.sheet.ts'
+import { check as moveCheck } from '#plugins/guns3d/guns3d.moves.ts'
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -203,7 +230,8 @@ import { prepare } from '../../addons/scenemanager/scenemanager.addon.ts'
 import { instanced } from '../../scripts/instance.ts'
 import { readPoints, writePoints, type Point } from './glb.ts'
 import { besideOf, readBeside, setBeside } from './beside.ts'
-import { catalogue, fit, listed, points, poses, rows, set, type Hold } from './scenes.ts'
+import { catalogue, fit, listed, points, poses, rows, set, unset, type Hold } from './scenes.ts'
+import { clipOf } from '../../plugins/motion3d/motion3d.play.ts'
 import { check as bodiesCheck } from '../../plugins/item3d/item3d.bodies.ts'
 import { behaviorsOf as fabricWords, check as fabricCheck } from '../../plugins/fabric3d/fabric3d.plugin.ts'
 import { framesOf, setFrames, solid } from './solids.ts'
@@ -1027,6 +1055,215 @@ export function start({ port, root, packs: packsGiven, library, effects: effects
     return { written }
   }
 
+  // ---- the fight3d workshop ----
+
+  // The game's strikers as the fight3d workshop opens them (`fight3d.ts`): each motion3d kind of a scene that
+  // lists motion3d and melee3d and gives `world.fight3d`, once a rig file, from the first such scene.
+  //   scene, scenes   that first scene, which the page boots, and every scene that draws the kind with that rig
+  //   kind            the motion3d kind (`world.motion3d.kinds.<kind>`)
+  //   rig, motion     `{ file, url, text }`: its rig file and its motion3d file, each its repo path, which a save
+  //                   writes, its catalogue url, and the file as it is on disk
+  //   measured        the catalogue url of what its bake measured, laid over the rig as motion3d lays it
+  //   fight3d         `{ file, text }`: the first of that scene's own file, its partial and the manager whose own
+  //                   `world` gives `fight3d` (a child's `world.fight3d` is the whole of it, over the manager's),
+  //                   its repo path and the file as it is on disk: fight3d's numbers, `world.fight3d.kinds`
+  //   striker         the fight3d kind the body's row is: the kind of `world.fight3d.kinds` that gives `strikes`
+  //                   whose prefab is drawn as the motion3d kind (its `as`, else its name); absent when none is
+  function fightSummary(game: string) {
+    const manager = path.join(gamesDir, game, `${game}.scene.json`)
+    const repo = (f: string) => path.relative(root, f).split(path.sep).join('/')
+    const bodies = new Map<string, Json>()
+    const onDisk = (s: Loaded, key: unknown, what: string) => {
+      const url = s.scene.world?.loader?.assets?.[key as string]?.url
+      if (typeof url !== 'string') throw new Error(`${s.name} names the ${what} ${String(key)}, which is not in its loader catalogue`)
+      const file = fileOf(url)
+      const full = inside(root, file)
+      if (!full || !full.startsWith(gamesDir + path.sep) || !fs.existsSync(full)) throw new Error(`${s.name}'s ${what} ${file} is not a file of games/`)
+      return { file, url, text: fs.readFileSync(full, 'utf8') }
+    }
+    for (const s of scenesOf(game)) {
+      const w = s.scene.world ?? {}
+      const listed = (s.scene.plugins ?? []) as string[]
+      if (!listed.includes('motion3d') || !listed.includes('melee3d') || !w.fight3d) continue
+      const giver = [s.file, s.partial, manager].find(f => f && read(f).world?.fight3d)!
+      const kinds = w.fight3d.kinds ?? {}
+      for (const [kind, k] of Object.entries<Json>(w.motion3d?.kinds ?? {})) {
+        const rig = onDisk(s, k.rig, `rig of ${kind}`)
+        const had = bodies.get(`${kind}\u0000${rig.file}`)
+        if (had) { had.scenes.push(s.name); continue }
+        const striker = Object.keys(kinds).find(f => kinds[f]?.strikes && s.scene.prefabs?.[f] && (s.scene.prefabs[f].as ?? f) === kind)
+        bodies.set(`${kind}\u0000${rig.file}`, {
+          scene: s.name, scenes: [s.name], kind, rig,
+          motion: onDisk(s, k.motion, `motion3d file of ${kind}`),
+          ...(k.measured !== undefined ? { measured: onDisk(s, k.measured, `measured rig of ${kind}`).url } : {}),
+          fight3d: { file: repo(giver), text: fs.readFileSync(giver, 'utf8') },
+          ...(striker ? { striker } : {}),
+        })
+      }
+    }
+    if (!bodies.size) throw new Error(`${game} has no scene that lists motion3d and melee3d and gives world.fight3d`)
+    return { game, bodies: [...bodies.values()] }
+  }
+
+  // fight3d's numbers of a kind, as the fight3d workshop edits them, each a number in its range; a value of
+  // the wrong shape throws naming it. A strike's `{ damage, knock, stop? }`; a kind's `stop`, and `pace`, `drag`,
+  // `large`, `home` and `recover` where it gives them; its `jolt`'s `stiffness`, `damping`, `gain` and `most`
+  // where it gives a jolt; its `knockdown`'s `from`, `knock`, `drag`, `lie` and `stop` (the last where it gives one)
+  // where it gives a knockdown.
+  const FIGHT_KIND: Record<string, [number, number]> = { stop: [0, 0.5], pace: [0, 1], drag: [0.5, 40], large: [0, 100], home: [0, 2], recover: [0, 2] }
+  const FIGHT_JOLT: Record<string, [number, number]> = { stiffness: [10, 600], damping: [0, 60], gain: [0, 2], most: [0, 1.5] }
+  const FIGHT_KNOCKDOWN: Record<string, [number, number]> = { from: [0, 100], knock: [0, 30], drag: [0.5, 40], lie: [0, 10] }
+  const FIGHT_STRIKE: Record<string, [number, number]> = { damage: [0, 100], knock: [0, 20], stop: [0, 0.5] }
+  function fightCheck(file: string, kinds: Json) {
+    const num = (where: string, v: unknown, [lo, hi]: [number, number]) => {
+      if (typeof v !== 'number' || !Number.isFinite(v) || v < lo || v > hi) throw new Error(`${file}: world.fight3d.kinds.${where} is ${JSON.stringify(v)}, not a number from ${lo} to ${hi}`)
+    }
+    if (!kinds || typeof kinds !== 'object') throw new Error(`${file}: world.fight3d.kinds is no object`)
+    for (const [kind, e] of Object.entries<Json>(kinds)) {
+      num(`${kind}.stop`, e?.stop, FIGHT_KIND.stop)
+      for (const k of ['pace', 'drag', 'large', 'home', 'recover']) if (e[k] !== undefined) num(`${kind}.${k}`, e[k], FIGHT_KIND[k])
+      if (e.jolt !== undefined) for (const k of Object.keys(FIGHT_JOLT)) num(`${kind}.jolt.${k}`, e.jolt?.[k], FIGHT_JOLT[k])
+      if (e.knockdown !== undefined) {
+        for (const k of Object.keys(FIGHT_KNOCKDOWN)) num(`${kind}.knockdown.${k}`, e.knockdown?.[k], FIGHT_KNOCKDOWN[k])
+        if (e.knockdown.stop !== undefined) num(`${kind}.knockdown.stop`, e.knockdown.stop, FIGHT_KIND.stop)
+      }
+      for (const [swing, st] of Object.entries<Json>(e.strikes ?? {})) {
+        num(`${kind}.strikes.${swing}.damage`, st?.damage, FIGHT_STRIKE.damage)
+        num(`${kind}.strikes.${swing}.knock`, st?.knock, FIGHT_STRIKE.knock)
+        if (st.stop !== undefined) num(`${kind}.strikes.${swing}.stop`, st.stop, FIGHT_STRIKE.stop)
+      }
+    }
+  }
+
+  // The fight3d workshop's save: `{ edits: [{ file, path, value? }] }`, each `file` the rig file, the motion3d
+  // file or the fight3d scene file of a body the summary names, each value set in place at `path` (`scenes.ts`'s
+  // `set`), or, with no `value`, the key at `path` taken out (`unset`), the rest of each file and its layout kept;
+  // an edit of a scene file reaches only `world.fight3d.kinds`. Before any file is written, each must parse, and
+  // every clip of each rig written is read by motion3d's own `clipOf` over what its bake measured, so a clip given
+  // an `ms` and a number `rate`, an `ms` that is no number above 0, or a ramp or a window motion3d refuses, is
+  // refused; every clip a strike's motion plays is one its rig has; and every fight3d number is in its range
+  // (`fightCheck`). Hands back `written`, the files changed.
+  function fightSaving(game: string, b: { edits?: unknown }): { written: string[] } {
+    const s = fightSummary(game)
+    if (!Array.isArray(b.edits) || !b.edits.length) throw new Error('edits is a list of { file, path, value }')
+    const scenesFiles = new Set(s.bodies.map((x: Json) => x.fight3d.file as string))
+    const allowed = new Set([...s.bodies.flatMap((x: Json) => [x.rig.file, x.motion.file]), ...scenesFiles])
+    const texts = new Map<string, string>()
+    for (const e of b.edits as { file?: unknown; path?: unknown; value?: unknown }[]) {
+      if (typeof e?.file !== 'string' || !allowed.has(e.file)) throw new Error(`${String(e?.file)} is none of ${game}'s rig, motion3d or fight3d scene files: ${[...allowed].join(', ')}`)
+      const p = e.path
+      if (!Array.isArray(p) || !p.length || !p.every(k => typeof k === 'string' || (typeof k === 'number' && Number.isInteger(k) && k >= 0)))
+        throw new Error('an edit\'s path is a list of keys, each a string or a list\'s index')
+      if (scenesFiles.has(e.file) && !(p.length > 4 && p[0] === 'world' && p[1] === 'fight3d' && p[2] === 'kinds'))
+        throw new Error(`${e.file} is written only under world.fight3d.kinds.<kind>: ${p.join('.')} is not`)
+      const was = texts.get(e.file) ?? fs.readFileSync(path.join(root, e.file), 'utf8')
+      texts.set(e.file, e.value === undefined ? unset(was, p as (string | number)[]) : set(was, p as (string | number)[], e.value))
+    }
+    const now = (file: string): Json => {
+      const t = texts.get(file) ?? fs.readFileSync(path.join(root, file), 'utf8')
+      try { return JSON.parse(t) } catch (err) { throw new Error(`${file} would not parse: ${(err as Error).message}`) }
+    }
+    for (const x of s.bodies as Json[]) {
+      const rig = now(x.rig.file)
+      const measured = x.measured ? read(path.join(root, fileOf(x.measured))) : {}
+      const both = { ...rig, ...measured }
+      for (const name of Object.keys(rig.clips ?? {})) if (both.table?.[rig.clips[name]?.mirror ?? name]) clipOf(both, name)
+      const motion = now(x.motion.file)
+      for (const [a, act] of Object.entries<Json>(motion.activities ?? {})) for (const [m, mo] of Object.entries<Json>(act.motions ?? {}))
+        for (const c of mo.clips ?? []) if (!rig.clips?.[c]) throw new Error(`the motion ${a}.${m} plays ${c}, which ${x.rig.file} has no clip of`)
+    }
+    for (const f of scenesFiles) if (texts.has(f)) fightCheck(f, now(f).world?.fight3d?.kinds)
+    const written: string[] = []
+    for (const [file, text] of texts) {
+      const full = path.join(root, file)
+      if (text === fs.readFileSync(full, 'utf8')) continue
+      fs.writeFileSync(full + '.tmp', text)
+      fs.renameSync(full + '.tmp', full)
+      written.push(file)
+    }
+    return { written }
+  }
+
+  // ---- the guns3d workshop ----
+
+  // The game's guns as the guns3d workshop measures them (`guns3d.ts`): the sheet every scene that lists guns3d
+  // names (`world.guns3d.sheet`), and what its stage is built from, from the first of those scenes.
+  //   scene, scenes   that first scene, and every scene that lists guns3d; each names the one sheet
+  //   file, url, key  the sheet's repo path, its url and its catalogue key
+  //   sheet           the sheet as it is on disk
+  //   moves           `{ <entry>: { file, url, move } }`: every move a gun of the sheet names, by its catalogue key
+  //   world, plugins, render3d, dt, home   the first scene's world, its plugins, its render3d prefab, its step,
+  //                   and the game's folder as a scene's `world.scenemanager.home` names it
+  function gunsSummary(game: string) {
+    const scenes = scenesOf(game).filter(s => ((s.scene.plugins ?? []) as string[]).includes('guns3d') && s.scene.world?.guns3d)
+    if (!scenes.length) throw new Error(`${game} has no scene that lists guns3d and gives world.guns3d`)
+    const first = scenes[0]
+    const w = first.scene.world
+    const key = w.guns3d.sheet as string
+    const urlOf = (s: Loaded, k: string, what: string) => {
+      const u = s.scene.world?.loader?.assets?.[k]?.url
+      if (typeof u !== 'string') throw new Error(`${s.name} names the ${what} ${k}, which is not in its loader catalogue`)
+      const f = fileOf(u)
+      const full = inside(root, f)
+      if (!full || !full.startsWith(gamesDir + path.sep) || !fs.existsSync(full)) throw new Error(`${s.name}'s ${what} ${f} is not a file of games/`)
+      return { url: u, file: f, full }
+    }
+    const sheetAt = urlOf(first, key, 'guns sheet')
+    for (const s of scenes.slice(1)) if (urlOf(s, s.scene.world.guns3d.sheet, 'guns sheet').file !== sheetAt.file) throw new Error(`${s.name} names another guns sheet than ${first.name}'s ${sheetAt.file}: a game has one`)
+    const sheet = read(sheetAt.full)
+    const moves: Record<string, { file: string; url: string; move: Json }> = {}
+    for (const g of Object.values<Json>(sheet.guns ?? {})) for (const entry of Object.values<string>(g.moves ?? {})) {
+      if (moves[entry]) continue
+      const m = urlOf(first, entry, 'move')
+      moves[entry] = { file: m.file, url: m.url, move: read(m.full) }
+    }
+    return {
+      game, scene: first.name, scenes: scenes.map(s => s.name), file: sheetAt.file, url: sheetAt.url, key, sheet, moves,
+      world: w, plugins: first.scene.plugins as string[], render3d: first.scene.prefabs?.render3d, dt: first.scene.prefabs?.engine?.dt as number,
+      home: `/games/${game}/`,
+    }
+  }
+
+  // The guns3d workshop's save: `{ edits: [{ file, path, value }] }`, each `file` the sheet or a move the summary
+  // names. In the sheet, `path` is `["guns", <gun>, "points", <point>, "at" | "turn"]`; in a move, `["gun", <cue>, 1
+  // | 2]`, a cue's `at` or `turn`. Each value is a list of three numbers, set in place (`scenes.ts`'s `set`), the rest
+  // of each file and its layout kept. Before any file is written the sheet must pass guns3d's `check` and each move
+  // its moves' `check`. Hands back `written`, the files changed.
+  function gunsSaving(game: string, b: { edits?: unknown }): { written: string[] } {
+    const s = gunsSummary(game)
+    if (!Array.isArray(b.edits) || !b.edits.length) throw new Error('edits is a list of { file, path, value }')
+    const moveFiles = new Map(Object.entries(s.moves).map(([entry, m]) => [m.file, entry]))
+    const texts = new Map<string, string>()
+    for (const e of b.edits as { file?: unknown; path?: unknown; value?: unknown }[]) {
+      const p = e?.path
+      if (!Array.isArray(e?.value) || e.value.length !== 3 || !e.value.every(v => typeof v === 'number' && Number.isFinite(v)))
+        throw new Error(`${JSON.stringify(e?.value)} is no list of three numbers`)
+      if (e.file === s.file) {
+        if (!Array.isArray(p) || p.length !== 5 || p[0] !== 'guns' || !s.sheet.guns?.[p[1]] || p[2] !== 'points' || !s.sheet.guns[p[1]].points?.[p[3]] || (p[4] !== 'at' && p[4] !== 'turn'))
+          throw new Error(`${JSON.stringify(p)} is no gun's point's at or turn in ${s.file}`)
+      } else if (typeof e.file === 'string' && moveFiles.has(e.file)) {
+        const cues = s.moves[moveFiles.get(e.file)!].move.gun
+        if (!Array.isArray(p) || p.length !== 3 || p[0] !== 'gun' || !Number.isInteger(p[1]) || !cues?.[p[1] as number] || (p[2] !== 1 && p[2] !== 2))
+          throw new Error(`${JSON.stringify(p)} is no cue's at or turn of the gun of ${e.file}`)
+      } else throw new Error(`${String(e?.file)} is neither ${game}'s guns sheet nor a move its guns name`)
+      const was = texts.get(e.file as string) ?? fs.readFileSync(path.join(root, e.file as string), 'utf8')
+      texts.set(e.file as string, set(was, p as (string | number)[], e.value))
+    }
+    for (const [file, text] of texts) {
+      const json = JSON.parse(text)
+      if (file === s.file) gunsCheck(json)
+      else moveCheck(json, moveFiles.get(file)!)
+    }
+    const written: string[] = []
+    for (const [file, text] of texts) {
+      const full = path.join(root, file)
+      if (text === fs.readFileSync(full, 'utf8')) continue
+      fs.writeFileSync(full, text)
+      written.push(file)
+    }
+    return { written }
+  }
+
   // ---- the particle workshop ----
 
   // The game's particle effects as the particle workshop draws them (`particles.ts`): each effects file a
@@ -1038,7 +1275,11 @@ export function start({ port, root, packs: packsGiven, library, effects: effects
   //   effects   the file as it is on disk.
   //   world     what the page builds its stage from, the first scene's: `particle3d` its own numbers,
   //             `loader` its catalogue cut to the sheets (the only files an effect draws from) and the
-  //             effects file itself (whose `files` particle3d reads from beside it), and
+  //             effects file itself (whose `files` particle3d reads from beside it), `terrain3d` (its
+  //             `field` and `rings`, the field in the catalogue too) when the scene's particles bounce
+  //             off terrain3d's land (`world.particle3d.mods.solids`), `supershader3d` and `item3d` (its `items`,
+  //             their glbs, sidecars and the looks file in the catalogue too) when the scene lists both, so a
+  //             layer's `item` word is drawn, and
   //             `lights3d` when the scene lists lights3d, which draws an effect's `lamp`, and
   //             `dither3d` when the scene lists dither3d, so the stage draws the frame as the game does.
   //   plugins   the plugins the stage lists, in the scene's order: particle3d, lights3d, dither3d and
@@ -1093,12 +1334,19 @@ export function start({ port, root, packs: packsGiven, library, effects: effects
       }
       const full = inside(root, file)
       if (!full || !full.startsWith(gamesDir + path.sep) || !fs.existsSync(full)) throw new Error(`${s.name}'s effects file ${file} is not a file of games/`)
-      const sheets = Object.fromEntries(Object.entries((w.loader.assets ?? {}) as Record<string, Json>).filter(([k, e]) => e.type === 'sheet' || k === key))
-      const plugins = lists.filter(p => p === 'particle3d' || p === 'instances3d' || p === 'lights3d' || p === 'dither3d' || p === 'skydome3d' || p === 'render3d')
+      // the land, when particles bounce off terrain3d's (`terrain3d.particle3d.ts` reads `world.terrain3d.field`)
+      const landed = ([] as string[]).concat(w.particle3d.mods?.solids ?? []).includes('terrain3d')
+      if (landed && typeof w.terrain3d?.field !== 'string') throw new Error(`${s.name}'s particles bounce off terrain3d, and world.terrain3d gives no field`)
+      // the items, when the scene lists item3d with supershader3d: a layer's `item` word is checked against
+      // `world.item3d.items` and drawn as item3d draws them, in supershader3d's looks
+      const itemed = lists.includes('item3d') && lists.includes('supershader3d') && !!w.item3d?.items && typeof w.supershader3d?.looks === 'string'
+      const itemKeys = new Set<string>(itemed ? [w.supershader3d.looks, ...Object.values(w.item3d.items as Record<string, { glb: string; file: string }>).flatMap(i => [i.glb, i.file])] : [])
+      const sheets = Object.fromEntries(Object.entries((w.loader.assets ?? {}) as Record<string, Json>).filter(([k, e]) => e.type === 'sheet' || k === key || (landed && k === w.terrain3d.field) || itemKeys.has(k)))
+      const plugins = lists.filter(p => p === 'particle3d' || p === 'instances3d' || p === 'lights3d' || p === 'dither3d' || p === 'skydome3d' || p === 'render3d' || (itemed && (p === 'supershader3d' || p === 'item3d')))
       const effects = read(full)
       files.set(file, {
         file, key, scenes: [s.name], effects, listed: listedOf(full, effects),
-        world: { particle3d: w.particle3d, loader: { ...w.loader, assets: sheets }, ...(plugins.includes('instances3d') ? { instances3d: w.instances3d } : {}), ...(plugins.includes('lights3d') ? { lights3d: w.lights3d } : {}), ...(plugins.includes('dither3d') ? { dither3d: w.dither3d } : {}), ...(plugins.includes('skydome3d') ? { skydome3d: w.skydome3d } : {}), ...(w.shipped ? { shipped: w.shipped } : {}) },
+        world: { particle3d: w.particle3d, loader: { ...w.loader, assets: sheets }, ...(landed ? { terrain3d: { field: w.terrain3d.field, rings: w.terrain3d.rings } } : {}), ...(itemed ? { supershader3d: w.supershader3d, item3d: { items: w.item3d.items } } : {}), ...(plugins.includes('instances3d') ? { instances3d: w.instances3d } : {}), ...(plugins.includes('lights3d') ? { lights3d: w.lights3d } : {}), ...(plugins.includes('dither3d') ? { dither3d: w.dither3d } : {}), ...(plugins.includes('skydome3d') ? { skydome3d: w.skydome3d } : {}), ...(w.shipped ? { shipped: w.shipped } : {}) },
         plugins, render3d: s.scene.prefabs?.render3d ?? {}, ...(plugins.includes('skydome3d') ? { sky: s.scene.prefabs?.skydome3d } : {}), dt: s.scene.prefabs?.engine?.dt ?? 1 / 60,
         thrown: read(STAGE).thrown,
         ui3d: ui3d ? [ui3d] : [],
@@ -1347,6 +1595,32 @@ export function start({ port, root, packs: packsGiven, library, effects: effects
   }
   const posesAll = () => (fs.existsSync(posesDir) ? fs.readdirSync(posesDir).filter(n => n.toLowerCase().endsWith('.fbx')).map(n => posesOf(n.slice(0, -4))).sort((a, b) => a.name.localeCompare(b.name)) : [])
   const quat = (v: unknown) => Array.isArray(v) && v.length === 4 && v.every(n => typeof n === 'number' && Number.isFinite(n))
+  // The game's bodies whose rig has pose clips, for the pose lab opened on a game: for each kind of a scene's
+  // `world.motion3d.kinds`, its rig file (the loader entry `rig` names), the body its `model` names in the rig's
+  // `bodies` (a path under the library), and each clip of the rig that is a file of the lab's `poses` pack.
+  function posesOfGame(game: string) {
+    const out: Json[] = []
+    const seen = new Set<string>()
+    for (const s of scenesOf(game)) {
+      const w = s.scene.world ?? {}
+      for (const [kind, k] of Object.entries<Json>(w.motion3d?.kinds ?? {})) {
+        const url = w.loader?.assets?.[k.rig]?.url
+        if (typeof url !== 'string') throw new Error(`${game}'s scene ${s.name}: motion3d kind ${kind} names rig ${k.rig}, which its loader catalogue does not list`)
+        const file = fileOf(url)
+        if (seen.has(`${kind} ${file}`)) continue
+        seen.add(`${kind} ${file}`)
+        const full = inside(root, file)
+        if (!full || !full.startsWith(gamesDir + path.sep) || !fs.existsSync(full)) throw new Error(`${game}'s rig ${file} is no file of games/`)
+        const rig = read(full)
+        const body = rig.bodies?.[k.model] ?? Object.values<string>(rig.bodies ?? {})[0]
+        const clips = Object.entries<Json>(rig.clips ?? {}).filter(([, c]) => typeof c?.file === 'string' && c.file.startsWith('packs/poses/') && c.file.endsWith('.fbx')).map(([clip, c]) => ({ clip, name: c.file.slice('packs/poses/'.length, -4) }))
+        if (clips.length) out.push({ kind, rig: file, body, clips })
+      }
+    }
+    if (!out.length) throw new Error(`${game} has no motion3d kind whose rig holds a clip of the lab's poses pack (packs/poses/<name>.fbx)`)
+    return out
+  }
+
   // The lab's poses written as one clip, by Blender (`poses.export.py`), and its sidecar beside it.
   async function posing(b: { name?: unknown; body?: unknown; rest?: any; poses?: any }) {
     if (typeof b.name !== 'string' || !/^[\w-]+$/.test(b.name)) throw new Error('a clip of poses is named by a word: letters, digits, _ and -')
@@ -1428,6 +1702,8 @@ export function start({ port, root, packs: packsGiven, library, effects: effects
       if (p === '/hair3d') return file(res, path.join(here, 'hair3d.html'))
       if (p === '/grass3d') return file(res, path.join(here, 'grass3d.html'))
       if (p === '/item3d') return file(res, path.join(here, 'item3d.html'))
+      if (p === '/guns3d') return file(res, path.join(here, 'guns3d.html'))
+      if (p === '/fight3d') return file(res, path.join(here, 'fight3d.html'))
       if (p === '/views') return file(res, path.join(here, 'views.html'))
       if (parts[0] === 'library' && parts[1] === 'characters') {
         const full = inside(characters, parts.slice(2).join('/'))
@@ -1712,7 +1988,28 @@ export function start({ port, root, packs: packsGiven, library, effects: effects
             try { return send(res, 200, await itemSaving(parts[2], b)) } catch (e) { return send(res, 400, { error: (e as Error).message }) }
           }
         }
+        if (parts[1] === 'guns3d' && parts.length === 3) {
+          if (req.method === 'GET') {
+            try { return send(res, 200, gunsSummary(parts[2])) } catch (e) { return send(res, 404, { error: (e as Error).message }) }
+          }
+          if (req.method === 'POST') {
+            const b = await body(req)
+            try { return send(res, 200, gunsSaving(parts[2], b)) } catch (e) { return send(res, 400, { error: (e as Error).message }) }
+          }
+        }
+        if (parts[1] === 'fight3d' && parts.length === 3) {
+          if (req.method === 'GET') {
+            try { return send(res, 200, fightSummary(parts[2])) } catch (e) { return send(res, 404, { error: (e as Error).message }) }
+          }
+          if (req.method === 'POST') {
+            const b = await body(req)
+            try { return send(res, 200, fightSaving(parts[2], b)) } catch (e) { return send(res, 400, { error: (e as Error).message }) }
+          }
+        }
         if (parts[1] === 'characters' && parts.length === 2 && req.method === 'GET') return send(res, 200, charactersOf())
+        if (parts[1] === 'poses' && parts.length === 3 && req.method === 'GET') {
+          try { return send(res, 200, posesOfGame(parts[2])) } catch (e) { return send(res, 404, { error: (e as Error).message }) }
+        }
         if (parts[1] === 'poses' && parts.length === 2) {
           if (req.method === 'GET') return send(res, 200, posesAll())
           if (req.method === 'POST') {

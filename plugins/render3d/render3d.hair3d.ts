@@ -7,7 +7,9 @@
 // is handed the mesh. Its `name` is the mesh's and its `key` its geometry's id; its geometry is taken
 // through its bind matrix, in metres by the scale its first bone carries (a Mixamo skin is bound in
 // centimetres); its bones are its skeleton's own bone texture, brought up to date when its pose is asked;
-// it is one copy.
+// it is one copy, and its `bounds` the sphere round its bones as they stand, grown by the farthest any vertex
+// stood from a bone that holds it, in that bone's own frame as bound, times the largest scale a bone carries: a
+// skinned vertex is a blend of where its bones carry it, each within that of its bone.
 import type * as THREE from 'three'
 import type { Plugins } from '#engine/browser.ts'
 import type { Behavior, Frame, Pose, Skinned } from '#plugins/hair3d/hair3d.sim.ts'
@@ -29,7 +31,21 @@ const skinned: Behavior = (plugins: Plugins, mesh: THREE.SkinnedMesh): Skinned =
     bind[12] *= unit; bind[13] *= unit; bind[14] *= unit
     return { name: b.name, bind }
   })
-  const pose: Pose = { bones: undefined as unknown as THREE.Texture, first: -1, copies: 1, bind: new T.Matrix4() }
+  const pose: Pose = { bones: undefined as unknown as THREE.Texture, first: -1, copies: 1, bind: new T.Matrix4(), bounds: new T.Sphere() }
+  // the farthest any vertex stood from a bone that holds it, in that bone's own frame as bound
+  let far = -1
+  const reach = () => {
+    if (far >= 0) return far
+    const g = mesh.geometry, pos = g.getAttribute('position'), si = g.getAttribute('skinIndex'), sw = g.getAttribute('skinWeight')
+    const v = new T.Vector3(), local = new T.Vector3()
+    far = 0
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(mesh.bindMatrix)
+      for (let k = 0; k < 4; k++) if (sw.getComponent(i, k) > 0) far = Math.max(far, local.copy(v).applyMatrix4(sk.boneInverses[si.getComponent(i, k)]).length())
+    }
+    return far
+  }
+  const box = new T.Box3(), at = new T.Vector3()
   const skin: Skinned = {
     name: mesh.name, key: mesh.geometry.uuid, unit, frames,
     skin() {
@@ -57,6 +73,14 @@ const skinned: Behavior = (plugins: Plugins, mesh: THREE.SkinnedMesh): Skinned =
       if (!sk.boneTexture) sk.computeBoneTexture()
       pose.bones = sk.boneTexture!
       pose.bind.multiplyMatrices(mesh.matrixWorld, mesh.bindMatrixInverse)
+      box.makeEmpty()
+      let scale = 0
+      for (const b of sk.bones) {
+        box.expandByPoint(at.setFromMatrixPosition(b.matrixWorld))
+        scale = Math.max(scale, b.matrixWorld.getMaxScaleOnAxis())
+      }
+      box.getBoundingSphere(pose.bounds).radius += reach() * scale
+      if (mesh.bindMode === T.DetachedBindMode) pose.bounds.applyMatrix4(pose.bind)
       return pose
     },
   }

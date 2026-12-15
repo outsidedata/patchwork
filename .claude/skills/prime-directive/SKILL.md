@@ -1,6 +1,6 @@
 ---
 name: prime-directive
-description: Use in core, or any clone of it, when making a game with it, before writing or changing any code, before choosing which folder or file something goes in, before editing anything in engine/, before giving a plugin a new setting, before working around something that is missing, and before asking how something should be built. It holds the frozen engine, the wire, the one home of every new thing, the words core uses, and which skill carries each kind of work: starting a game (starting-a-game), your game's things (designing-a-kind, designing-a-seat, input-and-seats, building-a-level), scenes and flow (scene-flow, session-flow, building-the-hud, building-a-controls-screen, building-a-cutscene-intro), art and assets (bringing-in-art, importing-external-assets, using-mixamo-assets, making-3d-assets-in-blender, asset-workshop), how it looks and feels (writing-the-look, tuning-feel, tuning-particles, guide-to-smooth-gameplay), sound (sound), systems your game shares (building-a-plugin, connecting-plugins-using-mods), checking it (proving-a-game, benchmarking-a-game, experimenting-with-features, using-the-dev-page), whole-game jobs (porting-a-game, auditing-a-game), shipping it (going-multiplayer, persisting-players, committing-a-game, publishing-a-game) and using a plugin (using-terrain3d, using-3d-physics, using-shapes3d, using-audiodaw, using-the-loader, using-lights3d, using-render3d, using-supershader3d, using-ui3d, using-motion3d, using-puppet3d, using-gpgpu3d, using-fabric3d, using-grass3d, using-hair3d). Trigger: /prime-directive.
+description: Use in core, or any clone of it, when making a game with it, before writing or changing any code, before choosing which folder or file something goes in, before editing anything in engine/, before giving a plugin a new setting, before working around something that is missing, and before asking how something should be built. It holds the frozen engine, the wire, the one home of every new thing, the words core uses, and which skill carries each kind of work: starting a game (starting-a-game), your game's things (designing-a-kind, designing-a-seat, input-and-seats, building-a-level), scenes and flow (scene-flow, session-flow, building-the-hud, building-a-controls-screen, building-a-cutscene-intro), art and assets (bringing-in-art, importing-external-assets, using-mixamo-assets, making-3d-assets-in-blender, asset-workshop), how it looks and feels (writing-the-look, tuning-feel, tuning-particles, guide-to-smooth-gameplay), sound (sound), systems your game shares (building-a-plugin, connecting-plugins-using-mods), checking it (proving-a-game, benchmarking-a-game, experimenting-with-features, using-the-dev-page), whole-game jobs (porting-a-game, auditing-a-game), shipping it (going-multiplayer, persisting-players, committing-a-game, publishing-a-game) and using a plugin (using-terrain3d, using-lod3d, using-3d-physics, using-shapes3d, using-audiodaw, using-the-loader, using-lights3d, using-render3d, using-supershader3d, using-ui3d, using-motion3d, using-puppet3d, using-gpgpu3d, using-fabric3d, using-grass3d, using-hair3d). Trigger: /prime-directive.
 ---
 
 # The prime directive
@@ -235,11 +235,6 @@ with the yes of the person you are working for (Core is not touched). Then use i
 - edit the engine;
 - leave a note that it is missing.
 
-## When old code disagrees
-
-Code that breaks this directive is never copied as a pattern. When it is in the way of the job,
-migrating it is part of the job: every file that uses it and every test.
-
 ## When a doc disagrees
 
 The code says what exists; this directive says where things go. A doc that disagrees with the
@@ -360,7 +355,9 @@ Shipping it:
 Using a plugin, the whole of one top-level plugin in one place, `using-<plugin>`:
 
 - `using-terrain3d`: the 3D ground, its field file, its queries, its rings and its mods.
-- `using-3d-physics`: box3d, box3dvehicle, walker, hitscan3d, volley3d, flight3d, ragdoll3d,
+- `using-lod3d`: trees, clumps, rocks and items scattered round the camera by ring: a layer's numbers, getting an item3d
+  item in, choosing what is drawn in each ring (an item's `card`, a model's `lods`), and what makes them solid.
+- `using-3d-physics`: box3d, box3dvehicle, walker, flyer3d, swimmer3d, hitscan3d, volley3d, flight3d, ragdoll3d,
   interact, cover3d, shapes3d and nav3d, and which mods make a thing solid, stood on or hit in each.
 - `using-shapes3d`: what stands in a 3D world, said once: its words, a kind's entry, a shape a rule
   moves and the body it carries, shapes from a file, walking on it as the ground, spaces, points and

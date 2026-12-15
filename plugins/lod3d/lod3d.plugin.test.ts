@@ -30,7 +30,17 @@ const field: Field = {
 }
 written('/lod3d-plugin-test/hills.json', JSON.stringify(field))
 
-const stone = { shape: { detail: 1, lumpy: [0.7, 0.3], squash: 0.7 }, colour: '#777777', shadow: 0, leaf: 0 }
+const stone = { asset: 'stones', shadow: 0, leaf: 0 }
+// The model `stones`: one box for each row, `t` and `f`, at LOD 0.
+const stones = () => {
+  const root = new THREE.Group()
+  for (const row of ['t', 'f']) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial())
+    m.name = `${row}-0`
+    root.add(m)
+  }
+  return root
+}
 const settings: Lod3d = {
   mods: { surfaces: ['terrain3d'], seen: ['terrain3d'], behaviors: ['terrain3d', 'instances3d'] },
   rings: [40, 100], budget: 1000,
@@ -118,7 +128,7 @@ async function page(w: W, workers: boolean) {
   }
   const plugins = {
     render3d: { THREE, scene, camera, dress: (m: THREE.Material) => m },
-    loader: { ready: () => true, load: async () => {}, model: () => undefined },
+    loader: { ready: () => true, load: async () => {}, model: () => ({ scene: stones() }) },
     terrain3d: { ground },
     wire: { scene: { world: w.world, plugins: yard.plugins } },
   } as unknown as Plugins

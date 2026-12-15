@@ -1,7 +1,8 @@
 // lights3d's shader code, every piece the plugin splices into the shaders that light and the layout of the
 // textures it reads: the lights, a cell's lights and both atlases' tiles (`lights3d.plugin.ts` says the whole).
-// Gathered here so every sampler a lit shader is handed by lights3d is seen in one place: the lights, the cells, the
-// list, the still atlas and its tiles, the moving atlas and its tiles, and, with probes, the probes' array.
+// Gathered here so every sampler a lit shader is handed by lights3d is seen in one place: `uLights3dTables`, one
+// array of five layers (`LAYER`: the lights, the cells, the list, the still tiles, the moving tiles), and
+// `uLights3dAtlas`, one array of two layers (the still atlas 0, the moving atlas 1); with probes, the probes' array.
 
 // The width of each texture, in texels: a run of lights, cells or entries wraps to the next row after
 // this many. 1024 is under every WebGL2 renderer's least largest texture, 2048.
@@ -9,7 +10,7 @@ export const ROW = 1024
 // The texels a light takes, one above the other: its place and reach; its colour and fall off; its
 // cone's direction and outer cosine; its penumbra's cosine, first tile, tiles and shadow's far; its
 // shadow's near, bias and normal bias, and its kind (0 a lamp, 1 a rectangle); and a sixth, a rectangle's half
-// height. A rectangle's second texel is its light and its picture's first layer, its third its half width
+// height and, for every light, 1 where it drew a moving tile this frame (`moved`), else 0. A rectangle's second texel is its light and its picture's first layer, its third its half width
 // (`lights3d.lights.ts`, `writeLights`).
 export const TEXELS = 6
 // The texels a tile's matrix takes, one above the other, a column each.
@@ -158,51 +159,65 @@ export function lit(levels?: number): Record<string, string> {
 export const GLSL = {
   common: `
     uniform float uLights3dOn;
-    uniform highp sampler2D uLights3dLights; uniform highp sampler2D uLights3dCells; uniform highp sampler2D uLights3dIndex;
+    // the five tables, a layer each (lights3d.lights.ts's LAYER): the lights' records, the cells' runs, the list four
+    // entries a texel, the still tiles' matrices and the moving tiles'
+    uniform highp sampler2DArray uLights3dTables;
     uniform vec3 uLights3dGrid; uniform vec2 uLights3dScreen; uniform float uLights3dNear; uniform float uLights3dScale;
-    uniform highp sampler2D uLights3dAtlas; uniform highp sampler2D uLights3dTiles; uniform float uLights3dAcross;
-    uniform highp sampler2D uLights3dMoving; uniform highp sampler2D uLights3dMoved;
+    // the atlas, the still tiles in layer 0 and the moving in layer 1
+    uniform highp sampler2DArray uLights3dAtlas; uniform float uLights3dAcross; uniform mat3 uLights3dWorld;
+    // the light map this fragment is drawn by, -1 none: a splice before the lights (world3d's light map) sets it, and a
+    // lamp baked into it (its record's sixth texel's x) is passed over
+    float lights3dLightmap = -1.0;
+    #define LIGHTS3D_LIGHTMAP
     #define LIGHTS3D_ROW ${ROW}
     #define LIGHTS3D_TEXELS ${TEXELS}
     #define LIGHTS3D_MATRIX ${MATRIX}
-    // How much of a light reaches view-space point p, its distance from the light d, by one atlas and the
-    // texture of its tiles' matrices, from (2 r + 1)² texels round its own in the tile that holds it (one
-    // for r of 0, nine for 1): 1 where no tile of the light's holds it.
-    float lights3dShadowIn( highp sampler2D atlas, highp sampler2D tiles, vec3 p, float d, vec4 l3D, vec4 l3E, int r ) {
-      int first = int( l3D.y ), faces = int( l3D.z );
+    // The tile of a light's that holds view-space point p, the light at view-space lamp: a spot's or a rectangle's
+    // one; of a point light's six, the face whose axis (in lights3d.shadows.ts's FACES order, +x −x +y −y +z −z)
+    // the way from the lamp to p, turned into the world by uLights3dWorld, runs most along, so one face is read.
+    int lights3dFace( vec3 p, vec3 lamp, int faces ) {
+      if ( faces < 6 ) return 0;
+      vec3 w = uLights3dWorld * ( p - lamp ), a = abs( w );
+      if ( a.x >= a.y && a.x >= a.z ) return w.x >= 0.0 ? 0 : 1;
+      if ( a.y >= a.z ) return w.y >= 0.0 ? 2 : 3;
+      return w.z >= 0.0 ? 4 : 5;
+    }
+    // How much of a light reaches view-space point p, its distance from the light d, by one layer of the atlas (which:
+    // 0 the still, 1 the moving) and the table of its tiles' matrices, from (2 r + 1)² texels round its own in tile t (one for r of 0, nine
+    // for 1): 1 where the tile does not hold it.
+    float lights3dShadowIn( int which, vec3 p, float d, int t, vec4 l3D, vec4 l3E, int r ) {
       float near = l3E.x, far = l3D.w;
       float mine = ( d - l3E.y - near ) / ( far - near );
       float across = uLights3dAcross;
-      float texel = 1.0 / float( textureSize( atlas, 0 ).x );
-      for ( int f = 0; f < 6; f ++ ) {
-        if ( f >= faces ) break;
-        int t = first + f;
-        ivec2 m = ivec2( t % LIGHTS3D_ROW, ( t / LIGHTS3D_ROW ) * LIGHTS3D_MATRIX );
-        mat4 M = mat4( texelFetch( tiles, m, 0 ), texelFetch( tiles, m + ivec2( 0, 1 ), 0 ), texelFetch( tiles, m + ivec2( 0, 2 ), 0 ), texelFetch( tiles, m + ivec2( 0, 3 ), 0 ) );
-        vec4 clip = M * vec4( p, 1.0 );
-        if ( clip.w <= 0.0 ) continue;
-        vec2 ndc = clip.xy / clip.w;
-        if ( abs( ndc.x ) > 1.0 || abs( ndc.y ) > 1.0 ) continue;
-        vec2 corner = vec2( float( t % int( across ) ), float( t / int( across ) ) ) / across;
-        vec2 uv = corner + ( ndc * 0.5 + 0.5 ) / across;
-        vec2 lo = corner + 0.5 * texel, hi = corner + 1.0 / across - 0.5 * texel;
-        float lit = 0.0;
-        for ( int y = -1; y <= 1; y ++ ) for ( int x = -1; x <= 1; x ++ ) {
-          if ( abs( x ) > r || abs( y ) > r ) continue;
-          float stored = texture( atlas, clamp( uv + vec2( x, y ) * texel, lo, hi ) ).r;
-          lit += mine <= stored ? 1.0 : 0.0;
-        }
-        return lit / float( ( 2 * r + 1 ) * ( 2 * r + 1 ) );
+      float texel = 1.0 / float( textureSize( uLights3dAtlas, 0 ).x );
+      ivec3 m = ivec3( t % LIGHTS3D_ROW, ( t / LIGHTS3D_ROW ) * LIGHTS3D_MATRIX, 3 + which );
+      mat4 M = mat4( texelFetch( uLights3dTables, m, 0 ), texelFetch( uLights3dTables, m + ivec3( 0, 1, 0 ), 0 ), texelFetch( uLights3dTables, m + ivec3( 0, 2, 0 ), 0 ), texelFetch( uLights3dTables, m + ivec3( 0, 3, 0 ), 0 ) );
+      vec4 clip = M * vec4( p, 1.0 );
+      if ( clip.w <= 0.0 ) return 1.0;
+      vec2 ndc = clip.xy / clip.w;
+      if ( abs( ndc.x ) > 1.0 || abs( ndc.y ) > 1.0 ) return 1.0;
+      vec2 corner = vec2( float( t % int( across ) ), float( t / int( across ) ) ) / across;
+      vec2 uv = corner + ( ndc * 0.5 + 0.5 ) / across;
+      vec2 lo = corner + 0.5 * texel, hi = corner + 1.0 / across - 0.5 * texel;
+      float lit = 0.0;
+      for ( int y = -1; y <= 1; y ++ ) for ( int x = -1; x <= 1; x ++ ) {
+        if ( abs( x ) > r || abs( y ) > r ) continue;
+        float stored = texture( uLights3dAtlas, vec3( clamp( uv + vec2( x, y ) * texel, lo, hi ), float( which ) ) ).r;
+        lit += mine <= stored ? 1.0 : 0.0;
       }
-      return 1.0;
+      return lit / float( ( 2 * r + 1 ) * ( 2 * r + 1 ) );
     }
     // The light that reaches p past both: what never moves, drawn once into the still atlas, and what
-    // moves, drawn each frame into the moving one.
-    float lights3dShadowOf( vec3 p, float d, vec4 l3D, vec4 l3E, int r ) {
-      return lights3dShadowIn( uLights3dAtlas, uLights3dTiles, p, d, l3D, l3E, r ) * lights3dShadowIn( uLights3dMoving, uLights3dMoved, p, d, l3D, l3E, r );
+    // moves, drawn each frame into the moving one, read only where the light drew a moving tile this frame
+    // (moved, its sixth texel's w).
+    float lights3dShadowOf( vec3 p, vec3 lamp, float d, vec4 l3D, vec4 l3E, float moved, int r ) {
+      int t = int( l3D.y ) + lights3dFace( p, lamp, int( l3D.z ) );
+      float lit = lights3dShadowIn( 0, p, d, t, l3D, l3E, r );
+      if ( moved > 0.5 ) lit *= lights3dShadowIn( 1, p, d, t, l3D, l3E, r );
+      return lit;
     }
     // a surface's shadow, from nine texels, so its edge is soft
-    float lights3dShadow( vec3 p, float d, vec4 l3D, vec4 l3E ) { return lights3dShadowOf( p, d, l3D, l3E, 1 ); }`,
+    float lights3dShadow( vec3 p, vec3 lamp, float d, vec4 l3D, vec4 l3E, float moved ) { return lights3dShadowOf( p, lamp, d, l3D, l3E, moved, 1 ); }`,
   '?lights_fragment_begin': `
     if ( uLights3dOn > 0.5 ) {
       #if defined( STANDARD ) && !( NUM_SUN_LIGHTS > 0 || NUM_DIR_LIGHTS > 0 || NUM_POINT_LIGHTS > 0 || NUM_SPOT_LIGHTS > 0 )
@@ -212,24 +227,25 @@ export const GLSL = {
       vec3 l3At = vec3( gl_FragCoord.xy / uLights3dScreen * uLights3dGrid.xy, log( l3Depth / uLights3dNear ) * uLights3dScale );
       ivec3 l3Cell = ivec3( clamp( floor( l3At ), vec3( 0.0 ), uLights3dGrid - 1.0 ) );
       int l3C = l3Cell.x + int( uLights3dGrid.x ) * ( l3Cell.y + int( uLights3dGrid.y ) * l3Cell.z );
-      vec2 l3Run = texelFetch( uLights3dCells, ivec2( l3C % LIGHTS3D_ROW, l3C / LIGHTS3D_ROW ), 0 ).xy;
+      vec2 l3Run = texelFetch( uLights3dTables, ivec3( l3C % LIGHTS3D_ROW, l3C / LIGHTS3D_ROW, 1 ), 0 ).xy;
       int l3End = int( l3Run.x + l3Run.y );
       for ( int l3E = int( l3Run.x ); l3E < l3End; l3E ++ ) {
-        int l3K = int( texelFetch( uLights3dIndex, ivec2( l3E % LIGHTS3D_ROW, l3E / LIGHTS3D_ROW ), 0 ).r );
-        ivec2 l3T = ivec2( l3K % LIGHTS3D_ROW, ( l3K / LIGHTS3D_ROW ) * LIGHTS3D_TEXELS );
-        vec4 l3A = texelFetch( uLights3dLights, l3T, 0 );
-        vec4 l3B = texelFetch( uLights3dLights, l3T + ivec2( 0, 1 ), 0 );
-        vec4 l3S = texelFetch( uLights3dLights, l3T + ivec2( 0, 2 ), 0 );
-        vec4 l3P = texelFetch( uLights3dLights, l3T + ivec2( 0, 3 ), 0 );
-        vec4 l3Q = texelFetch( uLights3dLights, l3T + ivec2( 0, 4 ), 0 );
-        if ( l3Q.w < 0.5 ) {
+        int l3K = int( texelFetch( uLights3dTables, ivec3( ( l3E / 4 ) % LIGHTS3D_ROW, l3E / ( 4 * LIGHTS3D_ROW ), 2 ), 0 )[ l3E % 4 ] );
+        ivec3 l3T = ivec3( l3K % LIGHTS3D_ROW, ( l3K / LIGHTS3D_ROW ) * LIGHTS3D_TEXELS, 0 );
+        vec4 l3A = texelFetch( uLights3dTables, l3T, 0 );
+        vec4 l3B = texelFetch( uLights3dTables, l3T + ivec3( 0, 1, 0 ), 0 );
+        vec4 l3S = texelFetch( uLights3dTables, l3T + ivec3( 0, 2, 0 ), 0 );
+        vec4 l3P = texelFetch( uLights3dTables, l3T + ivec3( 0, 3, 0 ), 0 );
+        vec4 l3Q = texelFetch( uLights3dTables, l3T + ivec3( 0, 4, 0 ), 0 );
+        if ( l3Q.w < 0.5 && !( lights3dLightmap >= 0.0 && texelFetch( uLights3dTables, l3T + ivec3( 0, 5, 0 ), 0 ).x == lights3dLightmap ) ) {
           vec3 l3V = l3A.xyz - geometryPosition;
           directLight.direction = normalize( l3V );
           float l3Cone = getSpotAttenuation( l3S.w, l3P.x, dot( directLight.direction, l3S.xyz ) );
           directLight.color = l3B.rgb * l3Cone * getDistanceAttenuation( length( l3V ), l3A.w, l3B.w );
           if ( l3P.z > 0.0 && l3Cone > 0.0 ) {
             vec3 l3Moved = geometryPosition + geometryNormal * l3Q.z;
-            directLight.color *= lights3dShadow( l3Moved, length( l3A.xyz - l3Moved ), l3P, l3Q );
+            float l3Now = texelFetch( uLights3dTables, l3T + ivec3( 0, 5, 0 ), 0 ).w;
+            directLight.color *= lights3dShadow( l3Moved, l3A.xyz, length( l3A.xyz - l3Moved ), l3P, l3Q, l3Now );
           }
           directLight.visible = true;
           RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );

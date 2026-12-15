@@ -5,14 +5,16 @@
 // The place. On its first tick it reads the place's clips and effects (each a preloaded `json` entry) and starts the
 // glb's (`binary`); once the glb has landed and supershader3d's looks file has, it unpacks the glb and assembles it
 // (supershader3d's `supershader3d.glb.ts`), each call drawn by supershader3d's material for it, writes the course table's rows, and adds
-// the mesh to render3d's scene, casting and taking shadows. A call supershader3d has no material for throws, naming
-// it. `close` takes it away and disposes its geometry, its skeleton and its mixer's cache.
+// the mesh to render3d's scene, casting and taking shadows. A call supershader3d has no material for is a warning
+// (`addons/warnings`), naming it, and its triangles are not drawn. A glb that will not load is a warning, and nothing
+// of the place is drawn; light maps that will not read are a warning, and the place is drawn without them. `close` takes it away and disposes its geometry, its skeleton and its mixer's cache.
 //
 // The course table. The wall looks read each row's course feet (its courses' heights off the ground) and its thing's
 // walls' thickness from `csCourses`, a float texture of COURSES + 1 columns, a row for each thing and look that
 // courses it, the row the vertex's slot `s2` names (its fourth number, % 256). `courses(three)` hands out the one
 // table, made on its first call, ROWS rows so every row a vertex can name is there; the place's rows (its glb's extras'
-// `courses`) are written into it as the place is built, and a place of more rows than ROWS throws. supershader3d binds
+// `courses`) are written into it as the place is built, and a place of more rows than ROWS is a warning, the rows past ROWS
+// left without courses. supershader3d binds
 // it as its shared texture `courses` through world3d's mod (`world3d.supershader3d.ts`). `close` disposes it.
 //
 // The clips. Every clip of the place's clips file plays on its one mesh, by one mixer. Each whose `start` is on plays
@@ -20,8 +22,8 @@
 // frame. Each tick the mixer goes on by the page's time since the tick before, or by `advance(seconds)`. A game starts
 // and stops a clip by its thing's and its own name: `clip('tavern/tavern fan', 'spin', true)`, `false` to stop it.
 // Stopped, the thing stands where it was; started again, it goes on from there. A clip asked for before the place is
-// built, or by a name the place has not, throws. `only(clip)` plays that clip of every thing that has it, from its
-// start, whether it starts on or off, and stops every other, its things standing at rest; a clip no thing has throws.
+// built, or by a name the place has not, is a warning, and nothing is played. `only(clip)` plays that clip of every thing that has it, from its
+// start, whether it starts on or off, and stops every other, its things standing at rest; a clip no thing has is a warning, and nothing changes.
 // `clips()` is every clip the place has, `{ thing, clip, start, loop }`,
 // none before it is built. `hold(seconds)` stands every clip playing at that time into it (a clip that does not loop
 // past its end holding its last frame) and the mixer goes on no more, a shot of one moment; `hold()` lets it go on
@@ -29,8 +31,10 @@
 //
 // The joints. The clips file's `joints` are the bones a game turns with no clip (`Joint`, `world3d.place.ts`).
 // `pose(thing, bone, degrees)` turns one that far from rest about its axis, and every joint it drives (its `couple`)
-// `ratio` times as far, each held within its range; from the first pose on, every posed joint stands so after the
-// clips each tick. A joint the place has not, one driven by another, or a turn past its range throws. `joints()` is
+// `ratio` times as far, each held within its range; a joint with `slide` is moved that many metres along its way
+// instead of turned; from the first pose on, every posed joint stands so after the
+// clips each tick. A joint the place has not, one driven by another, or a turn past its range is a warning, and it is not
+// posed. `joints()` is
 // every joint the place has.
 //
 // The hair. A scene listing hair3d grows the hair the place's kit things grow (its `hairs` part, `world3d.sim.ts`) on
@@ -38,37 +42,123 @@
 // render3d's `behaviors`: `wearers()` hands it, once the place is built, with a skin for each part that grows hair,
 // `{ skinned }`, a three SkinnedMesh named `<row> <part>` (which a hair's `on.meshes` matches), drawn by nothing, of
 // that part's triangles of the kit mesh as the glb has them, on the place's own skeleton, so its hair is carried as
-// the clips and the joints move the part. A part with no triangle in the kit mesh throws, naming it. A scene not
-// listing hair3d never reads the part; `wearers()` is none until the place is built.
+// the clips and the joints move the part. A part with no triangle in the kit mesh is a warning, naming it, and grows no hair. A scene not
+// whose place grows no hair hands no wearer; `wearers()` is none until the place is built.
+//
+// The interactive things. The place's `<place>.interactions` is read on the first tick. Every tick,
+// after the mixer goes on, each thing the truth's `world3d` row holds (`things`, `world3d.sim.ts`, Interactions) has
+// its present state's clip held, paused, at the row's `t`, and its other states' clips stopped, so the thing stands as
+// the server says, never on the page's own clock; its walk shapes on the server stand by the same pose.
 //
 // The effects. Each spawn of the place's effects file is emitted through particle3d, at its point along its way, for
 // ever, on the first tick particle3d holds every effect the spawns name. A spawn with a `node` goes with that joint of
 // the place's skin: every tick, once the place is built, its effect's point and way are the spawn's carried by how far
 // the joint stands from its rest (its world matrix times its inverse bind matrix), after the clips and the poses, so a
-// lamp on a folding arm or a drone carried round a conveyor goes with it. A node the skin has not throws, naming it.
+// lamp on a folding arm or a drone carried round a conveyor goes with it. A node the skin has not is a warning, naming it, and its effect stays where it was thrown.
+//
+// The world. Every setting below is the place's world file (`World`, `world3d.sim.ts`), read on the first tick and held;
+// `settings()` hands the held object, which world3d's panel tunes live. A scene with lighting overrides has the
+// preset's `place` keys laid over the world file first (`world3d.scenemanager.ts`).
+//
+// The rooms. The place's rooms are read from its rooms file on the first tick (`world3d.rooms.ts`). `rooms()` is every
+// room, none before; `room()` is the room render3d's camera stands in, or undefined outdoors. In its `afterTick` it
+// draws, of the place's kit, only the rooms `rooms.hops` steps or fewer from the camera's room over `connected`
+// (`within`: 0 the room alone, 1 it and the rooms it is connected to, 2 those and theirs), and the outdoors where one
+// of them fewer than `hops` steps out is `outside`, and outdoors all of it, and in either no room whose box stands
+// further than `rooms.distance` metres from the camera (`world3d.drawn.ts`); the solids, coverings and timber are always
+// drawn; `culled()` is what that drew (`Stats`: the room shown, each run of the kit with its triangles and whether it is
+// drawn, and the triangles and vertices drawn against the place's, and `lamps`, the spawned effects whose lamps shine,
+// those that do not, and those that cast, and `lightmaps`, the rooms drawn by their light maps), undefined before the
+// place is built. `still()` goes up when the place is built and each time what it draws changes (the rooms drawn, the
+// areas kept), which its `still` mod for shadow3d hands on (`world3d.shadow3d.ts`).
+//
+// The lamps, culled apart from the rooms by their own numbers. Each spawn belongs to the room its point stands in
+// (`roomAt`, as a kit thing does by the middle of its box), or to the outdoors in none, and its lamps shine
+// (particle3d's `lit`) by the camera's room, in the same `afterTick`: in a room, a spawn of a room `lamps.hops` steps or
+// fewer from it (as above), or of the outdoors where those steps reach it; outdoors, a spawn of the outdoors alone, so no
+// room's lamp shines from outside, however many rooms are drawn through their doors and windows; and in either never
+// one of a room past `lamps.distance`, nor one of the outdoors whose point is past it. A lamp that does not shine costs
+// lights3d nothing. Its particles fly either way. Of each room's spawns with a lamp that casts a shadow, and the
+// outdoors', only the brightest `lamps.casters` cast (`casting`: the most of their casting lamps' intensity × distance,
+// the first placed on a tie), chosen once as they are placed; the rest shine with no shadow (particle3d's `cast`).
+//
+// The areas. Every place, by its `<place>.areas` (`world3d.areas.ts`), is culled a third time, apart from its rooms
+// and its lamps: in its `afterTick`, the tree of areas searched from its top, an area further than `areas.reach`
+// dropped with everything under it. A dropped area's triangles are not drawn (`keep`, `world3d.drawn.ts`), its effects
+// are stopped and emitted again when it comes back, and its hair's wearer, `world3d <area>`, is not handed to hair3d.
+// `areas()` is every area; `culled().areas` what the last search kept.
+//
+// The light maps. A place whose world file gives `lightmap` has each room lit by the room's own lamps, their shadows
+// and its ambient occlusion baked into a light map of its own (`world3d.lightbake.ts`; the catalogue's
+// `<place>.lightmap` json and `<place>.lightmapbin` side file, which the place waits on with its glb, and room n's
+// picture `<place>.lightmap.<n>.bin` beside the json, each file unpacked in a worker). The place's meshes are split as the bake split them and
+// drawn in supershader3d's `surfaced` materials (`world3d.lightmap.ts`). Each lamp of a room whose light map holds its
+// light carries that light map's number (particle3d's `lightmap`), so lights3d leaves its light off the surfaces its
+// light map draws. In its `afterTick` every room world3d draws (the camera's room and the rooms `rooms.hops` steps out
+// from it, or outdoors every room, none past `rooms.distance`), the camera's first, is handed to the light maps, which
+// hold `lightmap.kept` rooms' pictures on the GPU at once and let go of the room longest undrawn when another needs its
+// place; a room given a place has its picture fetched, and is drawn by it once it lands, its lamps lighting it till
+// then. People and everything that moves are lit by the room's lamps all along. A light map the bake listed that is not
+// there stops the page, from the next afterTick, naming it. `culled().lightmaps` names the rooms drawn by their light
+// maps.
+//
+// The look. In its `afterTick` it lays a look on the frame (`world3d.look.ts`): while the camera is in a room, the
+// room's own look, else the world file's `indoor`; in no room, the world file's `outdoor`. `useGlobalSettings(on?)`, a
+// debug switch, off at the start, that world3d's panel ticks (it sets the switch when handed a value and says whether it
+// is on): on, the world file's `indoor` is laid in every room, passing over the rooms' own looks. The looks are the held
+// world's, read every frame, so the panel's controls over them show on the next frame.
+//
+// The sky's light let in, part of the rooms: `letIn(plugins)`, while the camera stands in a room with a window or a way
+// out to no room (`outside`), is that room's `{ centre, size, turn, shape }`, the world file's `sunbeam.reach`, and the
+// colour of the sky's key light times its strength (`colour`), from the sky the mod `world.world3d.mods.sky` names
+// (skydome3d's, `skydome3d.world3d.ts`), which the scene lists before world3d; undefined anywhere else, or before the
+// sky has drawn. Its `room` mod for shadow3d hands it on (`world3d.shadow3d.ts`): shadow3d's room part fits a box of its
+// map to that room, `reach` back toward the sky, and lights the room alone by it, so the outside light lands where the
+// windows and outside doors let it in and nowhere outside the room.
 import type * as THREE from 'three'
 import type { Plugins } from '#engine/browser.ts'
 import { json } from '#plugins/loader/loader.sim.ts'
 import type { Looks } from '#plugins/supershader3d/supershader3d.plugin.ts'
-import { entry } from './world3d.sim.ts'
+import { AREAS, entry, ROOMS, WORLD, type World } from './world3d.sim.ts'
+import { laid } from './world3d.scenemanager.ts'
+import { warn } from '#addons/warnings/warnings.addon.ts'
+import type { Held, Interactions } from './world3d.interactions.ts'
+import { areas as areasOf, reached, type Area, type Reached } from './world3d.areas.ts'
+import { casting, distance, roomAt, rooms as roomsOf, within, type Room } from './world3d.rooms.ts'
+import { drawn, type Stats } from './world3d.drawn.ts'
+import { looked } from './world3d.look.ts'
+import { ahead, mod } from '#addons/scenemanager/scenemanager.addon.ts'
 import { assemble, unpack, type CourseRow, type Unpacked } from '#plugins/supershader3d/supershader3d.glb.ts'
 import { played, type Clips, type Grow, type Joint, type Played, type Spawn } from './world3d.place.ts'
 import type { Wearer } from '#plugins/hair3d/hair3d.sim.ts'
 import type { Effect } from '#plugins/particle3d/particle3d.plugin.ts'
+import { attributes, lightmaps, read, split, unpacker, versioned, type LightmapFile, type Read } from './world3d.lightmap.ts'
 
 export const COURSES = 256
 export const ROWS = 256
 
+// The sky the mod `world.world3d.mods.sky` names, this frame: the unit way toward the body its key light shines from,
+// that light's colour times its strength, and the light (skydome3d's, `skydome3d.world3d.ts`).
+export type Sky = { key: THREE.Vector3; keyColor: THREE.Color; keyLight: THREE.DirectionalLight }
+// The sky's light let in through the camera's room (`letIn`).
+export type LetIn = { centre: number[]; size: number[]; turn: number; shape: string; reach: number; colour: THREE.Color }
+
 export function world3d() {
   let started = false
+  // the scene's place has no world file in the catalogue: nothing of it is read or drawn
+  let unplaced = false
   let gone = false
   // the place unpacked, waiting for supershader3d's looks file, and its clips
   let waiting: Unpacked | undefined
   let clips: Clips = { things: [] }
+  // the place's interactive things (`world3d.interactions.ts`), each held at its state's clip's time on the `world3d` row
+  let interactions: Interactions | undefined
   let spawns: Spawn[] = []
   // each emitted effect a joint carries: the effect, its spawn's point and way at rest, its node and that node's bone's
   // number in the skeleton once the place is built
   let follows: { fx: Effect; at: number[]; dir?: number[]; node: string; bone?: number }[] = []
+  // each spawn's effect, its point and the room that point stands in, none outdoors
+  let placed: { fx: Effect; at: number[]; room: string | undefined }[] = []
   let mesh: THREE.Mesh | undefined
   let table: THREE.DataTexture | undefined
   let data: Float32Array | undefined
@@ -80,6 +170,7 @@ export function world3d() {
   // each posed joint's degrees, by its number among the skin's joints, and every bone's rest
   const posed = new Map<number, number>()
   let rests: THREE.Quaternion[] = []
+  let restsAt: THREE.Vector3[] = []
   let turn: THREE.Quaternion | undefined
   let axis: THREE.Vector3 | undefined
   // the parts that grow hair, as the hairs file has them, and each a SkinnedMesh of its triangles, made as the place is
@@ -88,12 +179,51 @@ export function world3d() {
   let hairSkins: THREE.SkinnedMesh[] = []
   // the kit mesh's vertices among the place's: its first and how many
   let kit: { first: number; count: number } | undefined
+  // the place's rooms, read on the first tick
+  let rooms: Room[] = []
+  // the place's world file, read on the first tick and held: every setting world3d draws, lights and culls by
+  let settings: World | undefined
+  // the place's triangles drawn for the camera's room and the areas in reach, once the place is built
+  let shown: ReturnType<typeof drawn> | undefined
+  // the place's areas, read on the first tick, and what the last search found
+  let areaList: Area[] = []
+  let found: Reached | undefined
+  // each spawn's effect, its spawn and its area, in a place with areas: `gone` while its area is out of reach; and the
+  // room's lamp entry and joint's entry that hold the same effect, given the new one when it is emitted again
+  let areaFx: { s: Spawn; fx: Effect; area: number; gone: boolean; placed?: { fx: Effect }; follow?: { fx: Effect } }[] = []
+  // each part that grows hair, its area
+  let hairAreas: number[] = []
+  let eyeAt: THREE.Vector3 | undefined
+  // the look laid on the frame
+  let look: ReturnType<typeof looked> | undefined
+  // useGlobalSettings, a debug switch the panel ticks: on, the world's indoor look in every room, never a room's own
+  let global = false
+  // the sky, whose key light the camera's room's windows let in
+  let sky: ((plugins: Plugins) => Sky | undefined) | undefined
+  // `still()`: up when the place is built and each time what it draws changes, the last of which is `drawnAs`
+  let still = 0
+  let drawnAs = ''
+  const drew = (as: string) => {
+    if (as === drawnAs) return
+    drawnAs = as
+    still++
+  }
+  let eye: THREE.Vector3 | undefined
+  // the place's light maps, in a place whose world gives `lightmap`: its files read, and what draws by them
+  let lightmapRead: Read | undefined
+  let unpacking: ReturnType<typeof unpacker> | undefined
+  let lightmap: ReturnType<typeof lightmaps> | undefined
+  // the place's name, and whether each lamp has been given its light map's number
+  let lightmapPlace = ''
+  let lampsMarked = false
 
   // each part that grows hair, its triangles out of the kit mesh's, its vertices numbered afresh, on the place's skeleton
   const grow = (T: typeof THREE, grows: Grow[]) => {
     const sk = (mesh as THREE.SkinnedMesh).skeleton
-    if (!sk) throw new Error('world3d: the place grows hair and its glb has no skin to carry it')
-    if (!kit) throw new Error('world3d: the place grows hair and its glb has no kit mesh')
+    if (!sk || !kit) {
+      warn({ from: 'world3d', at: `world3d's place ${lightmapPlace}`, what: `the place grows hair and its glb has no ${sk ? 'kit mesh' : 'skin to carry it'}, so no hair is grown`, fix: 'bake the place again' })
+      return
+    }
     const g = mesh!.geometry
     const info = g.getAttribute('lookInfo'), pos = g.getAttribute('position'), nor = g.getAttribute('normal')
     const si = g.getAttribute('skinIndex'), sw = g.getAttribute('skinWeight'), index = g.getIndex()!
@@ -112,7 +242,10 @@ export function world3d() {
           tris.push(from.get(v)!)
         }
       }
-      if (!tris.length) throw new Error(`world3d: the hair ${grown.hair} of ${grown.thing} grows on its part ${grown.part}, and the kit mesh has no triangle of it`)
+      if (!tris.length) {
+        warn({ from: 'world3d', at: `world3d's place ${lightmapPlace}`, what: `the hair ${grown.hair} of ${grown.thing} grows on its part ${grown.part}, and the kit mesh has no triangle of it, so it is not grown`, fix: 'bake the place again' })
+        continue
+      }
       const n = from.size
       const p = new Float32Array(n * 3), q = new Float32Array(n * 3), j = new Uint16Array(n * 4), w = new Float32Array(n * 4)
       for (const [v, k] of from) {
@@ -128,6 +261,8 @@ export function world3d() {
       geo.setAttribute('skinWeight', new T.BufferAttribute(w, 4))
       geo.setIndex(tris)
       const part = new T.SkinnedMesh(geo, new T.MeshBasicMaterial())
+      const area = g.getAttribute('area')
+      hairAreas.push(area ? Math.round(area.getX(from.keys().next().value!)) : 0)
       part.name = name
       part.visible = false
       part.frustumCulled = false
@@ -137,9 +272,9 @@ export function world3d() {
     }
   }
 
-  const jointOf = (thing: string, bone: string): Joint => {
+  const jointOf = (thing: string, bone: string): Joint | undefined => {
     const j = clips.joints?.find(x => x.thing === thing && x.bone === bone)
-    if (!j) throw new Error(`world3d: the place has no joint ${bone} of ${thing}; it has ${(clips.joints ?? []).map(x => `${x.bone} of ${x.thing}`).join(', ') || 'none'}`)
+    if (!j) warn({ from: 'world3d', at: `world3d's place ${lightmapPlace}`, what: `the place has no joint ${bone} of ${thing}, so it is not posed`, fix: `pose a joint the place has: ${(clips.joints ?? []).map(x => `${x.bone} of ${x.thing}`).join(', ') || 'none'}` })
     return j
   }
   // every posable joint stood as posed: its own turn, or its driver's times its ratio, within its range
@@ -150,7 +285,12 @@ export function world3d() {
       const degrees = j.couple ? j.couple.ratio * (posed.get(j.couple.joint) ?? 0) : posed.get(j.joint)
       if (degrees === undefined) continue
       const d = Math.min(Math.max(degrees, j.range[0]), j.range[1])
-      axis.set(j.axis[0], j.axis[1], j.axis[2])
+      if (j.slide) {
+        bones[j.joint].position.copy(restsAt[j.joint]).addScaledVector(axis.set(j.slide[0], j.slide[1], j.slide[2]), d)
+        continue
+      }
+      const a = j.axis ?? [1, 0, 0]
+      axis.set(a[0], a[1], a[2])
       bones[j.joint].quaternion.copy(rests[j.joint]).multiply(turn.setFromAxisAngle(axis, (d * Math.PI) / 180))
     }
   }
@@ -167,9 +307,10 @@ export function world3d() {
     for (const f of follows) {
       if (f.bone === undefined) {
         const k = sk.bones.findIndex(b => b.name === f.node)
-        if (k < 0) throw new Error(`world3d: the effect ${f.fx.name} goes with the joint ${f.node}, which the place's skin has not`)
+        if (k < 0) warn({ from: 'world3d', at: `world3d's place ${lightmapPlace}`, what: `the effect ${f.fx.name} goes with the joint ${f.node}, which the place's skin has not, so it stays where it was thrown`, fix: 'bake the place again' })
         f.bone = k
       }
+      if (f.bone < 0) continue
       move.multiplyMatrices(sk.bones[f.bone].matrixWorld, sk.boneInverses[f.bone])
       p.set(f.at[0], f.at[1], f.at[2]).applyMatrix4(move)
       f.fx.at = [p.x, p.y, p.z]
@@ -180,10 +321,32 @@ export function world3d() {
     }
   }
 
+  // every interactive thing stood as the `world3d` row holds it: its state's clip at the row's time into it, never
+  // run on by the page's clock, and its other clips stopped
+  const hold = (plugins: Plugins) => {
+    if (!interactions || !mixer) return
+    const row = plugins.wire.rows.find((r: { kind: string }) => r.kind === 'world3d')
+    const things = row?.data.things as Record<string, Held> | undefined
+    if (!things) return
+    for (const [name, h] of Object.entries(things)) {
+      const thing = interactions.things[name]
+      const present = thing.states[h.state].clip
+      for (const s of Object.values(thing.states)) {
+        const p = actions.get(`${name}\n${s.clip}`)
+        if (!p) continue
+        if (s.clip !== present) { if (p.action.isScheduled()) p.action.stop(); continue }
+        if (!p.action.isScheduled()) p.action.play()
+        p.action.paused = true
+        p.action.time = h.t
+      }
+    }
+    mixer.update(0)
+    stand()
+  }
+
   const find = (thing: string, clip: string) => {
-    if (!mixer) throw new Error(`world3d: no place is animated, so no clip ${clip} of ${thing}`)
-    const p = actions.get(`${thing}\n${clip}`)
-    if (!p) throw new Error(`world3d: the place has no clip ${clip} of ${thing}; it has ${[...actions.values()].map(a => `${a.clip} of ${a.thing}`).join(', ') || 'none'}`)
+    const p = mixer && actions.get(`${thing}\n${clip}`)
+    if (!p) warn({ from: 'world3d', at: `world3d's place ${lightmapPlace}`, what: `the place has no clip ${clip} of ${thing}, so it is not played`, fix: `play a clip the place has: ${[...actions.values()].map(a => `${a.clip} of ${a.thing}`).join(', ') || 'none'}` })
     return p
   }
 
@@ -198,10 +361,10 @@ export function world3d() {
   }
 
   const write = (three: typeof THREE, rows: CourseRow[]) => {
-    if (rows.length > ROWS) throw new Error(`world3d: the place has ${rows.length} course rows, and the course table ${ROWS}`)
+    if (rows.length > ROWS) warn({ from: 'world3d', at: `world3d's place ${lightmapPlace}`, what: `the place has ${rows.length} course rows, and the course table ${ROWS}, so the rows past ${ROWS} have no courses`, fix: 'bake the place with fewer course rows' })
     const t = courses(three)
     const width = COURSES + 1
-    rows.forEach((r, row) => {
+    rows.slice(0, ROWS).forEach((r, row) => {
       for (let c = 0; c < COURSES; c++) data![row * width + c] = c < r.feet.length ? r.feet[c] : 1e4 + c
       data![row * width + COURSES] = r.wallDepth
     })
@@ -212,7 +375,10 @@ export function world3d() {
     mixer = m
     for (const p of made) {
       const key = `${p.thing}\n${p.clip}`
-      if (actions.has(key)) throw new Error(`world3d: the place has the clip ${p.clip} of ${p.thing} twice`)
+      if (actions.has(key)) {
+        warn({ from: 'world3d', at: `world3d's place ${lightmapPlace}`, what: `the place has the clip ${p.clip} of ${p.thing} twice, so the second is not played`, fix: 'bake the place again' })
+        continue
+      }
       actions.set(key, p)
       p.action.setLoop(p.loop ? three.LoopRepeat : three.LoopOnce, Infinity)
       p.action.clampWhenFinished = !p.loop
@@ -224,17 +390,28 @@ export function world3d() {
     const T = plugins.render3d.THREE as typeof THREE
     const looks: Looks = plugins.supershader3d.looks()
     write(T, town.info.courses)
+    if (lightmapRead) split(town, lightmapRead)
     mesh = assemble(T, town, looks, call => {
-      const material = plugins.supershader3d.material(call)
-      if (!material) throw new Error(`world3d: the place draws ${call} triangles, and supershader3d has no ${call} material`)
-      return material
+      const material = lightmap ? plugins.supershader3d.surfaced(call, lightmap.surface) : plugins.supershader3d.material(call)
+      if (material) return material
+      warn({ from: 'world3d', at: `world3d's place ${lightmapPlace}`, what: `the place draws ${call} triangles, and supershader3d has no ${call} material, so they are not drawn`, fix: `give supershader3d the ${call} material through its behaviors` })
+      return new T.MeshBasicMaterial({ visible: false })
     })
     mesh.castShadow = mesh.receiveShadow = true
+    if (lightmapRead) for (const [name, a] of Object.entries(attributes(T, town, lightmapRead))) mesh.geometry.setAttribute(name, a)
     plugins.render3d.scene.add(mesh)
+    still++
     rests = ((mesh as THREE.SkinnedMesh).skeleton?.bones ?? []).map(b => b.quaternion.clone())
+    restsAt = ((mesh as THREE.SkinnedMesh).skeleton?.bones ?? []).map(b => b.position.clone())
     const k = town.info.vertex.meshes.indexOf('kit')
     kit = k < 0 ? undefined : { first: town.meshes.slice(0, k).reduce((n, m) => n + m.count, 0), count: town.meshes[k].count }
     if (grows.length) grow(T, grows)
+    // the areas' culling, apart from the rooms': each vertex's area read once into the index's order, then let go so it
+    // is never uploaded
+    const area = mesh.geometry.getAttribute('area')
+    const byArea = areaList.length && area ? { of: area.array as ArrayLike<number>, count: areaList.length } : undefined
+    if ((rooms.length && kit) || byArea) shown = drawn(mesh.geometry, kit, rooms, byArea)
+    if (area) mesh.geometry.deleteAttribute('area')
     turn = new T.Quaternion()
     axis = new T.Vector3()
     if (clips.things.length) {
@@ -248,7 +425,9 @@ export function world3d() {
   const me = {
     courses,
     clip(thing: string, clip: string, on: boolean) {
-      const { action } = find(thing, clip)
+      const found = find(thing, clip)
+      if (!found) return
+      const { action } = found
       if (!on) { action.paused = true; return }
       if (action.paused) action.paused = false
       if (!action.isRunning()) action.reset().play()
@@ -260,45 +439,141 @@ export function world3d() {
     clips: () => [...actions.values()].map(({ thing, clip, start, loop }) => ({ thing, clip, start, loop })),
     only(clip: string) {
       const of = [...actions.values()].filter(p => p.clip === clip)
-      if (!of.length) throw new Error(`world3d: no thing of the place has a clip ${clip}; the clips: ${[...new Set([...actions.values()].map(p => p.clip))].join(', ') || 'none'}`)
+      if (!of.length) {
+        warn({ from: 'world3d', at: `world3d's place ${lightmapPlace}`, what: `no thing of the place has a clip ${clip}, so nothing is played`, fix: `play one of ${[...new Set([...actions.values()].map(p => p.clip))].join(', ') || 'none'}` })
+        return
+      }
       for (const p of actions.values()) if (p.clip !== clip) p.action.stop()
       for (const p of of) { p.action.paused = false; p.action.reset().play() }
       if (held !== undefined) mixer!.setTime(held)
       stand()
     },
     hold(seconds?: number) {
-      if (seconds !== undefined && !(seconds >= 0)) throw new Error(`world3d: hold is a number of seconds, 0 or more, not ${seconds}`)
+      if (seconds !== undefined && !(seconds >= 0)) {
+        warn({ from: 'world3d', at: `world3d's place ${lightmapPlace}`, what: `hold is handed ${seconds}, so the clips are not held`, fix: 'hand hold a number of seconds, 0 or more, or nothing to let go' })
+        return
+      }
       held = seconds
       if (seconds !== undefined) mixer?.setTime(seconds)
       stand()
     },
     joints: (): readonly Joint[] => clips.joints ?? [],
-    wearers: (): Wearer[] => (hairSkins.length ? [{ id: 'world3d', kind: 'world3d', skins: hairSkins.map(skinned => ({ skinned })) }] : []),
+    rooms: (): readonly Room[] => rooms,
+    // the held world file, whose objects the panel tunes; undefined before the first tick
+    settings: (): World | undefined => settings,
+    // useGlobalSettings: sets the switch when handed a value, and says whether it is on
+    useGlobalSettings(on?: boolean) {
+      if (on !== undefined) global = on
+      return global
+    },
+    culled: (): (Stats & { lamps: { on: number; off: number; casters: number }; lightmaps: string[]; areas: { tested: number; kept: string[]; dropped: string[] } }) | undefined => {
+      if (!shown) return undefined
+      const on = placed.filter(p => p.fx.lit).length
+      const areas = found
+        ? { tested: found.tested, kept: areaList.filter((_, n) => found!.kept[n]).map(a => a.name), dropped: found.dropped.map(n => areaList[n].name) }
+        : { tested: 0, kept: areaList.map(a => a.name), dropped: [] }
+      return { ...shown.stats(), lamps: { on, off: placed.length - on, casters: placed.filter(p => p.fx.cast).length }, lightmaps: lightmap && lightmapRead ? lightmap.shown().map(n => lightmapRead!.file.rooms[n].name) : [], areas }
+    },
+    areas: (): readonly Area[] => areaList,
+    still: () => still,
+    letIn(plugins: Plugins): LetIn | undefined {
+      const room = me.room(plugins)
+      if (!room?.outside || !settings || !sky || !(settings.sunbeam?.reach > 0)) return undefined
+      ahead(plugins.wire.scene, 'world3d', 'sky')
+      const s = sky(plugins)
+      return s && { centre: room.centre, size: room.size, turn: room.turn, shape: room.shape, reach: settings.sunbeam.reach, colour: s.keyColor }
+    },
+    room(plugins: Plugins): Room | undefined {
+      const camera = plugins.render3d.camera as THREE.Camera | undefined
+      if (!camera || !rooms.length) return undefined
+      eye ??= new (plugins.render3d.THREE as typeof THREE).Vector3()
+      camera.getWorldPosition(eye)
+      return roomAt(rooms, [eye.x, eye.y, eye.z])
+    },
+    // with areas, one wearer for each area in reach whose parts grow hair, `world3d <area>`, so an area's hair goes with it
+    wearers: (): Wearer[] => {
+      if (!hairSkins.length) return []
+      if (!areaList.length) return [{ id: 'world3d', kind: 'world3d', skins: hairSkins.map(skinned => ({ skinned })) }]
+      return [...new Set(hairAreas)].filter(a => !found || found.kept[a])
+        .map(a => ({ id: `world3d ${a}`, kind: 'world3d', skins: hairSkins.filter((_, k) => hairAreas[k] === a).map(skinned => ({ skinned })) }))
+    },
     pose(thing: string, bone: string, degrees: number) {
       const j = jointOf(thing, bone)
-      if (j.couple) throw new Error(`world3d: the joint ${bone} of ${thing} is driven by its linkage, not posed alone`)
-      if (!(degrees >= j.range[0] && degrees <= j.range[1])) throw new Error(`world3d: the joint ${bone} of ${thing} turns ${j.range[0]} to ${j.range[1]} degrees, not ${degrees}`)
+      if (!j) return
+      if (j.couple || !(degrees >= j.range[0] && degrees <= j.range[1])) {
+        warn({ from: 'world3d', at: `world3d's place ${lightmapPlace}`, what: j.couple ? `the joint ${bone} of ${thing} is driven by its linkage, so it is not posed alone` : `the joint ${bone} of ${thing} is posed ${degrees}${j.slide ? ' metres' : ' degrees'}, past its ${j.range[0]} to ${j.range[1]}, so it is not posed`, fix: j.couple ? `pose the joint that drives it` : `pose it within ${j.range[0]} to ${j.range[1]}` })
+        return
+      }
       posed.set(j.joint, degrees)
       stand()
     },
     tick(plugins: Plugins) {
+      if (unplaced) return
       if (!started) {
         started = true
         const world = plugins.wire.scene.world ?? {}
+        // a place the catalogue has no world file of draws nothing: world3d's scene mod put the warning on the stack
+        // (`world3d.scenemanager.ts`)
+        if (!world.loader?.assets?.[entry(world, WORLD)]) { unplaced = true; return }
         clips = json(plugins.wire, entry(world, 'clips')) as Clips
-        if (plugins.wire.scene.plugins?.includes('hair3d')) grows = (json(plugins.wire, entry(world, 'hairs')) as { grows: Grow[] }).grows
+        grows = (json(plugins.wire, entry(world, 'hairs')) as { grows: Grow[] }).grows
         spawns = (json(plugins.wire, entry(world, 'effects')) as { spawns: Spawn[] }).spawns
-        plugins.loader.load(entry(world, 'glb')).then(async (glb: { bytes: Uint8Array }) => {
+        interactions = json(plugins.wire, entry(world, 'interactions')) as Interactions
+        settings = laid(json(plugins.wire, entry(world, WORLD)), world.world3d.lit?.place) as World
+        look = looked(plugins.render3d.THREE as typeof THREE, plugins.render3d.scene, (key, effect) => plugins.render3d.pass(key, effect))
+        rooms = roomsOf(json(plugins.wire, entry(world, ROOMS)))
+        sky = mod<(plugins: Plugins) => Sky | undefined>(world, 'world3d', 'sky')
+        if (!(settings.sunbeam?.reach > 0)) warn({ from: 'world3d', at: `world3d's place ${world.world3d.place}`, what: `the world file's sunbeam.reach is ${settings.sunbeam?.reach}, so no room lets the sky in`, fix: 'give the place\'s world file a sunbeam.reach above 0 and bake it again' })
+        areaList = areasOf(json(plugins.wire, entry(world, AREAS)))
+        lightmapPlace = world.world3d.place
+        // with light maps, the place waits on their split too
+        const bin: Promise<{ bytes: Uint8Array } | undefined> = settings.lightmap ? plugins.loader.load(`${world.world3d.place}.lightmapbin`) : Promise.resolve(undefined)
+        Promise.all([plugins.loader.load(entry(world, 'glb')), bin]).then(async ([glb, got]: [{ bytes: Uint8Array }, { bytes: Uint8Array } | undefined]) => {
           const town = await unpack(glb.bytes)
-          if (!gone) waiting = town
+          if (gone) return
+          // light maps that will not read are a warning, and the place is drawn without them
+          if (got) try {
+            const file = json(plugins.wire, `${world.world3d.place}.lightmap`) as LightmapFile
+            // the version first, so an old bake says so, not that its side file will not unpack
+            versioned(file)
+            unpacking = unpacker()
+            const side = new Uint8Array(await unpacking.unpack(got.bytes))
+            if (gone) return
+            lightmapRead = read(file, side)
+            lightmap = lightmaps(plugins.render3d.THREE as typeof THREE, settings!.lightmap!.kept, file.width, file.height)
+          }
+          catch (e) {
+            lightmapRead = undefined
+            lightmap = undefined
+            warn({ from: 'world3d', at: `world3d's place ${lightmapPlace}`, what: `the place's light maps would not read (${(e as Error).message}), so it is drawn without them`, fix: 'bake the place again' })
+          }
+          waiting = town
+        }).catch((e: Error) => {
+          unplaced = true
+          warn({ from: 'world3d', at: `world3d's place ${lightmapPlace}`, what: `the place's glb would not load (${e.message}), so nothing of it is drawn`, fix: 'bake the place again' })
         })
       }
       if (spawns.length && spawns.every(s => plugins.particle3d.has(s.effect))) {
         for (const s of spawns) {
           const fx: Effect = plugins.particle3d.emit(s.effect, s.at, { dir: s.dir, life: Infinity })
           if (s.node) follows.push({ fx, at: [...s.at], dir: s.dir && [...s.dir], node: s.node })
+          // dark until the afterTick says which shine, so no lamp of a room out of sight is given shadow tiles
+          if (rooms.length) {
+            fx.lit = false
+            placed.push({ fx, at: [...s.at], room: roomAt(rooms, s.at)?.name })
+          }
+          if (areaList.length) areaFx.push({ s, fx, area: s.area ?? 0, gone: false, placed: rooms.length ? placed.at(-1) : undefined, follow: s.node ? follows.at(-1) : undefined })
         }
         spawns = []
+        // of each room's lamps, and the outdoors', the brightest `lamps.casters` cast; the rest shine with no shadow
+        if (rooms.length) {
+          const power = (q: (typeof placed)[number]) => {
+            const lamps = plugins.particle3d.lamps(q.fx.name).filter((l: { shadow?: boolean }) => l.shadow)
+            return lamps.length ? Math.max(...lamps.map((l: { intensity: unknown; distance: unknown }) => Number(l.intensity) * Number(l.distance))) : undefined
+          }
+          const cast = casting(placed, settings!.lamps.casters, power)
+          for (const q of placed) q.fx.cast = cast.has(q)
+        }
       }
       if (waiting && plugins.supershader3d.looks()) {
         const town = waiting
@@ -308,7 +583,93 @@ export function world3d() {
       const now = performance.now()
       if (last !== undefined) me.advance((now - last) / 1000)
       last = now
+      hold(plugins)
       carry(plugins.render3d.THREE as typeof THREE)
+    },
+    // the look: in a room its own, else the world's indoor one; in no room the world's outdoor one; with
+    // useGlobalSettings on, the world's indoor one in every room.
+    // Of the place's kit the rooms `rooms.hops` steps out from the camera's room drawn, of its lamps those `lamps.hops`
+    // steps out lit, and of both only the areas in `areas.reach`.
+    afterTick(plugins: Plugins) {
+      if (unplaced) return
+      if (!look) return
+      const world = settings!
+      const room = me.room(plugins)
+      look.lay(plugins.render3d.renderer as THREE.WebGLRenderer | undefined, room ? (!global && room.look) || world.indoor : world.outdoor)
+      // the areas: the tree searched from the place's top, a branch out of reach dropped whole; what it drops is taken
+      // out of the index, and its effects stopped, emitted again when it comes back in reach
+      if (areaList.length) {
+        const camera = plugins.render3d.camera as THREE.Camera | undefined
+        if (camera) {
+          eyeAt ??= new (plugins.render3d.THREE as typeof THREE).Vector3()
+          camera.getWorldPosition(eyeAt)
+          found = reached(areaList, [eyeAt.x, eyeAt.y, eyeAt.z], world.areas.reach)
+          shown?.keep(found.kept)
+          for (const a of areaFx) {
+            const kept = !!found.kept[a.area]
+            if (!kept && !a.gone) {
+              a.fx.lit = false
+              a.fx.life = a.fx.age
+              a.gone = true
+            } else if (kept && a.gone) {
+              const fx: Effect = plugins.particle3d.emit(a.s.effect, a.s.at, { dir: a.s.dir, life: Infinity })
+              fx.cast = a.fx.cast
+              fx.lightmap = a.fx.lightmap
+              if (a.placed) fx.lit = false
+              a.fx = fx
+              if (a.placed) a.placed.fx = fx
+              if (a.follow) a.follow.fx = fx
+              a.gone = false
+            }
+          }
+        }
+      }
+      const kept = found ? found.kept.map(k => (k ? 1 : 0)).join('') : ''
+      if (!rooms.length) {
+        shown?.show(undefined, 0, [])
+        drew(kept)
+        return
+      }
+      const p = [eye!.x, eye!.y, eye!.z]
+      const farOf = (reach: number) => rooms.filter(r => distance(r, p) > reach).map(r => r.name)
+      const farRooms = farOf(world.rooms.distance)
+      shown?.show(room?.name, world.rooms.hops, farRooms)
+      drew(`${kept}|${room?.name}|${world.rooms.hops}|${farRooms.join(',')}`)
+      if (lightmap && lightmapRead) {
+        const file = lightmapRead.file
+        // each lamp of a room whose light map holds its light carries its number, once both the lamps and the light
+        // maps are in
+        if (!lampsMarked && placed.length) {
+          lampsMarked = true
+          for (const q of placed) {
+            const n = q.room === undefined ? -1 : file.rooms.findIndex(r => r.name === q.room)
+            q.fx.lightmap = n >= 0 && file.rooms[n].picture && file.rooms[n].lamps > 0 ? n : -1
+          }
+        }
+        // the rooms drawn, the camera's first, handed to the light maps; each given a place fetched, unpacked and laid
+        const drawnRooms = (room ? within(rooms, room.name, world.rooms.hops).rooms : rooms.map(r => r.name)).filter(n => !farRooms.includes(n))
+        const wanted = drawnRooms.map(n => file.rooms.findIndex(r => r.name === n)).filter(n => n >= 0 && file.rooms[n].picture)
+        for (const n of lightmap.want(wanted)) {
+          const entry = file.rooms[n]
+          plugins.loader.beside(`${lightmapPlace}.lightmap`, entry.picture!).then((bytes: ArrayBuffer | undefined) => {
+            if (!bytes) throw new Error(`its picture ${entry.picture} is not there`)
+            return unpacking!.unpack(bytes)
+          }).then((picture: ArrayBuffer) => {
+            if (gone || !lightmap) return
+            lightmap.show(n, picture, entry.width, entry.height)
+          }).catch((e: Error) => warn({ from: 'world3d', at: `world3d's place ${lightmapPlace}`, what: `the light map of the room ${entry.name} would not load (${e.message}), so the room is drawn without it`, fix: 'bake the place again' }))
+        }
+      }
+      // the lamps, by their own steps and distance
+      const far = farOf(world.lamps.distance)
+      const near = room && within(rooms, room.name, world.lamps.hops)
+      for (const q of placed) {
+        q.fx.lit = q.room === undefined
+          ? (!near || near.outdoors) && Math.hypot(q.at[0] - p[0], q.at[1] - p[1], q.at[2] - p[2]) <= world.lamps.distance
+          : !!near && !far.includes(q.room) && near.rooms.includes(q.room)
+      }
+      // the lamps of an area out of reach shine no more, whatever the rooms say
+      for (const a of areaFx) if (a.gone) a.fx.lit = false
     },
     close(plugins: Plugins) {
       gone = true
@@ -326,14 +687,32 @@ export function world3d() {
       held = undefined
       posed.clear()
       rests = []
+      restsAt = []
       for (const part of hairSkins) part.geometry.dispose()
       hairSkins = []
       grows = []
       kit = undefined
+      shown = undefined
+      areaList = []
+      found = undefined
+      areaFx = []
+      hairAreas = []
       follows = []
+      placed = []
+      rooms = []
+      settings = undefined
+      look?.close()
+      look = undefined
+      sky = undefined
       table?.dispose()
       table = undefined
       data = undefined
+      lightmap?.dispose()
+      lightmap = undefined
+      lightmapRead = undefined
+      unpacking?.dispose()
+      unpacking = undefined
+      lampsMarked = false
     },
   }
   return me

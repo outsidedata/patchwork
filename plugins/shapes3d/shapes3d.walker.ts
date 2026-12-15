@@ -37,52 +37,24 @@
 // it is.
 import type { W } from '#engine/engine.ts'
 import type { Behavior, Ground, Numbers } from '#plugins/walker/walker.sim.ts'
-import { carried, corners, land, moves, shapes, words, type Placed } from './shapes3d.sim.ts'
+import { around, carried, corners, kept, land, words, type Kept } from './shapes3d.sim.ts'
 
 // A top at the body's reach to the rounding of the sums, as walker's own step rule takes it.
 const TOLERANCE = 1e-9
-const SQUARE = 2
 
-// A truth's shapes as walker reads them: `placed`, every one in `shapes`' order; `crown`, the top over
-// the middle of each one that stands in the way; and `squares`, by square, the places in `placed` of the
-// shapes whose footprint's box takes in some of it.
-type Standing = { placed: Placed[]; crown: (number | undefined)[]; squares: Map<number, number[]>; moves: number; movers: number[] }
-const stood = new WeakMap<object, Standing>()
-const squareOf = (i: number, j: number) => (i + 32768) * 65536 + (j + 32768)
+// A truth's shapes as walker reads them: what shapes3d keeps for walker (`kept`), and `crown`, the top
+// over the middle of each one that stands in the way, worked out once for each thing kept.
+type Standing = Kept & { crown: (number | undefined)[] }
+const stood = new WeakMap<Kept, Standing>()
 
 function standing(w: W): Standing {
-  let s = stood.get(w.world)
-  if (s && s.moves === moves(w)) return s
-  const placed = shapes(w)
-  const squares = new Map<number, number[]>()
-  const crown = placed.map((p, n) => {
-    const shape = p.shape[p.word], known = words[p.word]
-    const { x, z, reach } = known.middle(shape)
-    for (let i = Math.floor((x - reach) / SQUARE); i <= Math.floor((x + reach) / SQUARE); i++) {
-      for (let j = Math.floor((z - reach) / SQUARE); j <= Math.floor((z + reach) / SQUARE); j++) {
-        const k = squareOf(i, j)
-        const there = squares.get(k)
-        if (there) there.push(n)
-        else squares.set(k, [n])
-      }
-    }
-    return known.base ? known.top(shape, x, z) : undefined
-  })
-  // The shapes that may move: a kind whose rows move gives `was` in its prefab, and a row with none
-  // was never moved.
-  const movers = placed.flatMap((p, n) => (p.id > 0 && 'was' in w.get(p.id).data ? [n] : []))
-  stood.set(w.world, (s = { placed, crown, squares, moves: moves(w), movers }))
+  const k = kept(w, 'walker')
+  let s = stood.get(k)
+  if (!s) {
+    const crown = k.placed.map((p, n) => (words[p.word].base ? words[p.word].top(p.shape[p.word], k.middles[n].x, k.middles[n].z) : undefined))
+    stood.set(k, (s = { ...k, crown }))
+  }
   return s
-}
-
-// The places in `placed`, in its order, of the shapes of the squares within r of (x, z).
-function around(s: Standing, x: number, z: number, r: number): number[] {
-  const i0 = Math.floor((x - r) / SQUARE), i1 = Math.floor((x + r) / SQUARE)
-  const j0 = Math.floor((z - r) / SQUARE), j1 = Math.floor((z + r) / SQUARE)
-  if (i0 === i1 && j0 === j1) return s.squares.get(squareOf(i0, j0)) ?? []
-  const found = new Set<number>()
-  for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (const n of s.squares.get(squareOf(i, j)) ?? []) found.add(n)
-  return [...found].sort((a, b) => a - b)
 }
 
 // Whether the shape at `n` reaches within r of (x, z), and is no plane.

@@ -110,8 +110,9 @@ whose file is not on disk yet, so baking one scene never stops on another scene'
    Move a wall or change the ground, and bake again.
 3. Ask it from a rule: `route(w, 'yard', [x, y, z], 'kitchen', who)`, and walk the body to each step's
    `at` in turn, along its `course`, doing what the step's way's data says. npc3d does this for its NPCs
-   with `world.npc3d.mods: { route: 'nav3d' }`, over the scene's one graph: a scene whose
-   `world.nav3d.graphs` names none, or more than one, throws.
+   with `world.npc3d.mods: { route: 'nav3d' }`, each NPC over the graph its definition names in
+   `graph`, or, naming none, the scene's one graph; a `graph` the scene has not, or none named in a scene of
+   none or many, throws.
 4. To see the graphs, list `nav3d` before `render3d` and turn on its `graphs` flag in `dev.html`. Each
    way is drawn as a line, a spline along its curve, each place as a point lifted off its ground along
    its up, and a place that gives a `normal` has a short line along it. A graph is drawn again when its

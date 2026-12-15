@@ -6,15 +6,15 @@
 // says its feet are now (`bodyOf`, on npc3d's clock), of its definition's `radius` and `tall` metres.
 import type { W } from '#engine/engine.ts'
 import type { Body } from '#plugins/hitscan3d/hitscan3d.sim.ts'
-import { json } from '#plugins/loader/loader.sim.ts'
+import { defsOf } from '#plugins/loader/loader.sim.ts'
 import { bodyOf, now } from './npc3d.sim.ts'
 
 export function bodies(w: W): Body[] {
-  const defs = json(w, w.world.defs)
+  const defs = defsOf(w)
   const time = now(w)
   return Object.keys(defs).filter(kind => defs[kind].body !== undefined).flatMap(kind => {
     const k = defs[kind]
-    const body = bodyOf(kind, k)
+    const body = bodyOf(w.world, kind, k)
     return w.all(kind).map(r => {
       const pos = body.where(r, time)
       return { id: r.id, kind, pos, shapes: [{ part: kind, cylinder: { pos, radius: k.radius, height: k.tall } }] }

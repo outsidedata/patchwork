@@ -10,6 +10,9 @@
 //           names it.
 //   glowmap { resolution, cells }, or none: the glow the camera sees made each frame into a texture another
 //           plugin lights the scene from (The glowmap, below).
+//   debug   { colour: [r, g, b] linear, alpha }, or none: what `lookDebug` draws every surface in, the
+//           see-through call at `alpha` (The debug look, below). Needed only when `lookDebug` is turned on.
+//   cost    the cost view's numbers (`supershader3d.cost.ts`): needed only when `lookCost` is turned on.
 //   mods    behaviors  the plugins that deliver the shared textures the looks read (The shared
 //                      textures, below).
 //           looks      one: `(world) → name`, the catalogue name of the looks JSON, from the plugin that makes the
@@ -99,12 +102,13 @@
 // the call draws nothing; `surfaced(call, surface)`, a new material of that call dressed with a render3d
 // surface (`render3d.plugin.ts`, `dress`), for a plugin that poses its own copies of a geometry in the
 // vertex shader (crowd3d's held items), undefined as `material` is, and disposed on `close`; `idOf(name)` and `callOf(name)`, a material's number and call by its name,
-// undefined for a name the file does not hold; `looks()`, the file; `glsl()`, the `all` call's
+// undefined for a name the file does not hold; `shadow()`, the see-through call's shadow (The shadow, below),
+// undefined as `material` is; `looks()`, the file; `glsl()`, the `all` call's
 // preamble with the varyings its vertex side declares made plain globals, for a program of another plugin's that has no
 // tagged vertices and sets `vLookUv`, `vLookWorld`, `vLookWN`, `vLookInfo`, `vLookId`, `lookGx` and
 // `lookGy` itself before calling `lookRun` (the ground's, `supershader3d.terrain3d.ts`); `uniforms`,
 // the one set every material and such a program binds, `lookView` (0 shaded, 1 each piece its own
-// colour, 2 the relief, 3 the normal), `lookDebug` (1 draws every material in its flat colour),
+// colour, 2 the relief, 3 the normal), `lookDebug` (1 draws every surface in the debug look, below),
 // `lookTime` (the looks' clock: seconds since the file landed, on by `prefabs.engine.dt` each tick
 // after, which a look that moves reads on either side, the vertex side's declared by the plugin and the fragment
 // side's by the file; the library's `LOOKS.md` says how), `lookPictures`,
@@ -117,13 +121,40 @@
 // (`supershader3d.solids.ts`) and to terrain3d (`supershader3d.terrain3d.ts`). It is listed before
 // every plugin that reads it, which each checks with `ahead`. `close` disposes every material and
 // texture it made.
+//
+// The debug look. `uniforms.lookDebug` set to 1 compiles every material this made, each call's and every
+// `surfaced` one, again as three's plain physical material with none of the looks in it: no `lookRun`, no
+// pictures, no settings table, no look vertex code, no bump, no relief shadow, no glow, no ao, no clear
+// coat, sheen, iridescence, dispersion or transmission, and no cut-out test. It draws
+// `world.supershader3d.debug.colour`, rough and not metal, the see-through call at `.alpha`, still dressed by
+// render3d, so the lights and the shadows fall on it as on the looks. Set back to 0, the materials are
+// compiled with their looks again. The switch is read each tick and changes the same material objects, so
+// every mesh holding one changes with it; three keeps both programs, so each way is compiled once. A
+// program another plugin builds from `glsl()` keeps the looks, which paint each material's flat colour over
+// themselves while `lookDebug` is 1. Turned on with no `world.supershader3d.debug`, it throws naming it.
+//
+// The shadow. three draws an object into a light's shadow map again in a depth material of its own, with none of the
+// looks in it, so a see-through look's vertex side (a wing that beats) and its alpha (a membrane) are lost there and it
+// casts its bare card, solid and still. `shadow()` is the see-through call's depth material with them in: the vertex
+// code of the see-through looks alone (every other look's triangles cast from where they are built, as before), so its
+// shadow moves as it is drawn, and the call's `lookRun` alpha before
+// three's alpha hash, so each pixel casts as much shadow as the look is opaque there. It is made once with the call's
+// material, and only a plugin that hands it to an object that draws see-through triangles (`customDepthMaterial`,
+// item3d's) pays for it; every other object casts in three's own.
+//
+// The cost view. `uniforms.lookCost` (0 off, 1 material cost, 2 overdraw, 3 triangles) paints the frame as heat by
+// what it costs the GPU, each material timed on the page's own GPU the first time it goes above 0; `costs()` is what
+// was measured and `measure()` times them again. `supershader3d.cost.ts` says it whole. It is drawn by the same hook on
+// the scene's outermost draw as the glowmap.
 import type * as THREE from 'three'
 import type { Plugins } from '#engine/browser.ts'
 import type { Splice } from '#plugins/render3d/render3d.plugin.ts'
 import { mod, modsOf, provided } from '#addons/scenemanager/scenemanager.addon.ts'
 import { makeGlowmap, type Glowmap, type GlowSettings } from './supershader3d.glowmap.ts'
+import { checkedCost, makeCost, ranked, type Costs, type CostSettings, type Mode } from './supershader3d.cost.ts'
 
-export type { Glowmap, GlowSettings }
+export type { Glowmap, GlowSettings, Costs, CostSettings }
+export { ranked }
 
 export type Call = 'solid' | 'relief' | 'seeThrough'
 export type Shader = { ids: number[]; fragmentPars: string; features: Record<string, boolean> }
@@ -143,7 +174,8 @@ export type Looks = {
   // catalogue's entry `asset`, the file `file` in the pictures' folder; and each layer's `lookMeans`
   stack?: { asset: string; file: string; means: number[] }
 }
-type Settings = { looks?: string; glowmap?: GlowSettings; mods?: { behaviors?: string | string[]; looks?: string } }
+type Debug = { colour: number[]; alpha: number }
+type Settings = { looks?: string; glowmap?: GlowSettings; debug?: Debug; cost?: CostSettings; mods?: { behaviors?: string | string[]; looks?: string } }
 // A shared texture's maker (The shared textures), and what a mod delivers, by word.
 export type Shared = (plugins: Plugins) => THREE.Texture
 export type Behaviors = (plugins: Plugins) => Record<string, Shared>
@@ -293,6 +325,42 @@ export function patch(shader: { vertexShader: string; fragmentShader: string }, 
     .replace('#include <transmission_fragment>', swaps.transmission)
 }
 
+// The switch of the file's vertexMain that runs each material's own vertex code by its lookId.
+const SWITCH = 'switch (int(lookId + 0.5)) {'
+
+// The see-through call's shadow (The shadow): three's depth material given the see-through looks' vertex code, and the call's alpha
+// tested by three's alpha hash. Its depth vertex shader has no `vViewPosition`, which the looks' vertex side writes and
+// its preamble reads: a plain global on each side.
+export function shadowed(shader: { vertexShader: string; fragmentShader: string }, looks: Looks, part: Shader) {
+  for (const [side, text, at] of [['vertex', shader.vertexShader, '#include <project_vertex>'], ['fragment', shader.fragmentShader, '#include <alphahash_fragment>']] as const) {
+    if (!text.includes(at)) throw new Error(`supershader3d: three's depth ${side} shader has no "${at}"`)
+  }
+  if (!shader.fragmentShader.includes('void main() {')) throw new Error('supershader3d: three\'s depth fragment shader has no "void main() {"')
+  if (!looks.vertexMain.includes(SWITCH)) throw new Error(`supershader3d: the looks file's vertexMain has no "${SWITCH}", which the shadow runs for the see-through looks alone`)
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', `#include <common>\nuniform float lookTime;\nvec3 vViewPosition;\n${looks.vertexPars}\nbool lookThrough(int id) {\n  switch (id) {\n${part.ids.map(id => `    case ${id}:`).join('\n')}\n      return true;\n  }\n  return false;\n}`)
+    .replace('#include <project_vertex>', `#include <project_vertex>\n${looks.vertexMain.replace(SWITCH, `if (lookThrough(int(lookId + 0.5))) ${SWITCH}`)}`)
+  shader.fragmentShader = shader.fragmentShader
+    .replace('void main() {', `vec3 vViewPosition;\n${part.fragmentPars}\nvoid main() {`)
+    .replace('#include <alphahash_fragment>', [
+      'lookGx = dFdx(vLookUv);',
+      'lookGy = dFdy(vLookUv);',
+      'diffuseColor.a *= lookRun(int(vLookId + 0.5)).alpha;',
+      '#include <alphahash_fragment>',
+    ].join('\n'))
+}
+
+// A call's material made the debug look's (The debug look): its colour and alpha, and nothing of the looks.
+export function flat(shader: { fragmentShader: string }, seeThrough: boolean) {
+  if (!shader.fragmentShader.includes('void main() {')) throw new Error('supershader3d: three\'s fragment shader has no "void main() {"')
+  shader.fragmentShader = shader.fragmentShader
+    .replace('void main() {', 'uniform vec3 lookFlat;\nuniform float lookFlatAlpha;\nvoid main() {')
+    .replace('#include <map_fragment>', `#include <map_fragment>\ndiffuseColor.rgb = lookFlat;${seeThrough ? '\ndiffuseColor.a *= lookFlatAlpha;' : ''}`)
+}
+
+// The physical features three compiles in, each zero in the debug look and the call's own otherwise.
+const FEATURES = ['clearcoat', 'sheen', 'iridescence', 'dispersion', 'transmission', 'alphaTest'] as const
+
 export function supershader3d() {
   let looks: Looks | undefined
   let asked: string | undefined
@@ -300,6 +368,8 @@ export function supershader3d() {
   const uniforms: Record<string, THREE.IUniform> = {}
   const materials: Partial<Record<Call, THREE.MeshPhysicalMaterial>> = {}
   const made: THREE.Texture[] = []
+  // the see-through call's shadow (The shadow), once the file lands
+  let shade: THREE.MeshDepthMaterial | undefined
   // each call's material made, set once the file lands, and the ones `surfaced` made, disposed on close
   let build: ((call: Call, surface?: Splice) => THREE.MeshPhysicalMaterial | undefined) | undefined
   const surfaces: THREE.Material[] = []
@@ -313,25 +383,78 @@ export function supershader3d() {
   let glow: ReturnType<typeof makeGlowmap> | undefined
   let hooked: { scene: THREE.Scene; before: THREE.Scene['onBeforeRender']; after: THREE.Scene['onAfterRender'] } | undefined
   let depth = 0
+  // whether the materials are built for the debug look (The debug look), every material made with its own features, and the ones built flat
+  let debugging = false
+  const built = new Map<THREE.MeshPhysicalMaterial, Record<string, number>>()
+  const flatOf = new WeakSet<THREE.Material>()
 
-  // The glowmap made, and drawn by the scene's outermost draw each frame through the camera that draws it.
-  function glowing(plugins: Plugins, file: Looks, s: GlowSettings) {
-    const t = three!
+  // The cost view (The cost view), made the first time `lookCost` goes above 0, and the setting it is on.
+  let cost: ReturnType<typeof makeCost> | undefined
+  let costMode: Mode = 0
+
+  // The scene's outermost draw hooked, once: it draws the glowmap and the cost pass, each where it is made, through
+  // the camera that draws it.
+  function hook(plugins: Plugins) {
+    if (hooked) return
     const scene = plugins.render3d.scene as THREE.Scene
-    const own = new Set<THREE.Material>(Object.values(materials))
-    glow = makeGlowmap(t, s, file, uniforms, own)
-    const g = glow
     const before = scene.onBeforeRender, after = scene.onAfterRender
     hooked = { scene, before, after }
     scene.onBeforeRender = function (renderer, s3, camera, target, material, group) {
       depth++
-      if (depth === 1) g.draw(renderer, scene, camera)
+      if (depth === 1) {
+        glow?.draw(renderer, scene, camera)
+        cost?.draw(renderer, scene, camera, costMode)
+      }
       before.call(this, renderer, s3, camera, target, material, group)
     }
     scene.onAfterRender = function (renderer, s3, camera, geometry, material, group) {
       after.call(this, renderer, s3, camera, geometry, material, group)
       depth--
     }
+  }
+
+  // The glowmap made, and drawn by the scene's outermost draw each frame through the camera that draws it.
+  function glowing(plugins: Plugins, file: Looks, s: GlowSettings) {
+    glow = makeGlowmap(three!, s, file, uniforms, new Set<THREE.Material>(Object.values(materials)))
+    hook(plugins)
+  }
+
+  // `lookCost` read: the cost view made the first time it goes above 0, its heat on while it is.
+  function costing(plugins: Plugins, world: Record<string, any>) {
+    const v = uniforms.lookCost.value
+    if (![0, 1, 2, 3].includes(v)) throw new Error(`supershader3d: lookCost ${v} is not 0 (off), 1 (material cost), 2 (overdraw) or 3 (triangles)`)
+    costMode = v as Mode
+    if (costMode && !cost) {
+      const s = checkedCost((world.supershader3d as Settings).cost)
+      if (!plugins.render3d.scene) throw new Error('supershader3d: lookCost needs render3d\'s scene, which it has not made')
+      cost = makeCost(three!, s, looks!, uniforms, () => new Set<THREE.Material>([...Object.values(materials), ...surfaces]), call => materials[call])
+      plugins.render3d.finish('supershader3d cost', cost.pass)
+      hook(plugins)
+    }
+    if (cost) cost.pass.enabled = costMode > 0
+  }
+
+  // A material built for the debug look or for its looks: its features zero or its own, compiled again.
+  function rebuild(material: THREE.MeshPhysicalMaterial, on: boolean) {
+    const features = built.get(material)!
+    for (const f of FEATURES) material[f] = on ? 0 : features[f]
+    if (on) flatOf.add(material)
+    else flatOf.delete(material)
+    material.needsUpdate = true
+  }
+
+  // `lookDebug` read: every material made built again for the debug look or for its looks, when it changed.
+  function debug(world: Record<string, any>) {
+    const on = uniforms.lookDebug.value > 0.5
+    if (on === debugging) return
+    if (on) {
+      const d = (world.supershader3d as Settings).debug
+      if (!d) throw new Error('supershader3d: lookDebug draws every surface in world.supershader3d.debug\'s colour and alpha, which this scene does not give')
+      ;(uniforms.lookFlat.value as THREE.Color).setRGB(d.colour[0], d.colour[1], d.colour[2])
+      uniforms.lookFlatAlpha.value = d.alpha
+    }
+    debugging = on
+    for (const m of built.keys()) rebuild(m, on)
   }
 
   // A setting's texel written: a float in red, a colour in red, green and blue.
@@ -360,6 +483,10 @@ export function supershader3d() {
     file.materials.forEach((m, id) => ids.set(m.name, id))
     uniforms.lookView = { value: 0 }
     uniforms.lookDebug = { value: 0 }
+    uniforms.lookCost = { value: 0 }
+    // the debug look's colour and alpha, written from world.supershader3d.debug when it is turned on
+    uniforms.lookFlat = { value: new t.Color() }
+    uniforms.lookFlatAlpha = { value: 0 }
     uniforms.lookTime = { value: 0 }
     uniforms.lookPictures = { value: null }
     uniforms.lookMeans = { value: new Array(Math.max(file.pictures.length, 1)).fill(0.2) }
@@ -399,6 +526,9 @@ export function supershader3d() {
     settings = grid
     rows.forEach((row, id) => row.forEach((s, at) => write(id, at, s.value)))
     uniforms.lookSettings = { value: grid }
+    // the samplers the looks write into every material they patch, after render3d dresses it, counted as supershader3d's
+    // in render3d's slots
+    plugins.render3d.samplers('supershader3d', ['lookPictures', 'lookSettings', ...file.needs.map(need => BOUND[need])])
     const swaps = chunks(t)
     // A call's material: three's physical material, dressed by render3d (with `surface`, when it is one a
     // plugin poses its own copies by), then patched with the call's looks.
@@ -416,34 +546,59 @@ export function supershader3d() {
         transparent: seeThrough, depthWrite: !seeThrough,
       })
       material.shadowSide = t.FrontSide
+      // a cut-out look (its k.alpha 0 or 1) writes depth with the solid ones: every pixel under a half is thrown away
+      if (part.features.cutOut) material.alphaTest = 0.5
       material.name = `supershader3d ${call}`
       plugins.render3d.dress(material, surface ? { surface } : {})
       const dressed = material.onBeforeCompile, key = material.customProgramCacheKey
-      const own = `supershader3d ${call} ${hash(part.fragmentPars)}`
+      const mine = `supershader3d ${call} ${hash(part.fragmentPars)}`
+      built.set(material, Object.fromEntries(FEATURES.map(f => [f, material[f]])))
       material.onBeforeCompile = (shader, renderer) => {
         dressed.call(material, shader, renderer)
         Object.assign(shader.uniforms, uniforms)
-        patch(shader, file, part, swaps)
+        if (flatOf.has(material)) flat(shader, seeThrough)
+        else patch(shader, file, part, swaps)
       }
-      material.customProgramCacheKey = () => `${key.call(material)}|${own}`
+      material.customProgramCacheKey = () => `${key.call(material)}|${mine}${flatOf.has(material) ? '|debug' : ''}`
+      if (debugging) rebuild(material, true)
       return material
     }
     for (const call of CALLS) {
       const material = build(call)
       if (material) materials[call] = material
     }
+    const through = file.calls.seeThrough
+    if (through) {
+      shade = new t.MeshDepthMaterial({ depthPacking: t.RGBADepthPacking, alphaHash: true })
+      shade.name = 'supershader3d seeThrough shadow'
+      shade.onBeforeCompile = shader => {
+        Object.assign(shader.uniforms, uniforms)
+        shadowed(shader, file, through)
+      }
+      const mine = `supershader3d shadow ${hash(through.fragmentPars)}`
+      shade.customProgramCacheKey = () => mine
+    }
     pictures(plugins, file)
   }
 
   // The stack the bake wrote as one GPU-compressed KTX2 array (The pictures), bound as the loader hands
   // it over, with the means the bake worked out: nothing drawn, read back or mipmapped on the page.
-  // The texture is the loader's, which keeps it; `close` leaves it.
+  // The texture is the loader's, which keeps it; `close` leaves it. A stack of one picture lands as a plain
+  // texture (basisu writes no array of one) and is bound as an array of one over the same levels.
   function compressed(plugins: Plugins, file: Looks, baked: NonNullable<Looks['stack']>) {
     const it = plugins.loader.catalogued(baked.asset)
     if (it?.type !== 'texture' || !/\.ktx2$/i.test(it.url)) throw new Error(`supershader3d: the looks' pictures are the stack ${baked.asset} (${baked.file}), which is no .ktx2 texture entry of the loader's catalogue`)
-    plugins.loader.load(baked.asset).then((tex: THREE.Texture) => {
+    plugins.loader.load(baked.asset).then((landedTex: THREE.CompressedTexture) => {
       if (looks !== file) return
       const renderer = plugins.render3d.renderer as THREE.WebGLRenderer | undefined
+      // a stack of one picture is written by basisu as a plain texture whatever it is asked: bound as an array
+      // of one, its levels the same bytes, since the looks read `lookPictures` as an array
+      const tex = (landedTex as THREE.CompressedArrayTexture).isCompressedArrayTexture ? landedTex : (() => {
+        const one = new three!.CompressedArrayTexture(landedTex.mipmaps as THREE.CompressedTextureMipmap[], landedTex.image.width, landedTex.image.height, 1, landedTex.format, landedTex.type)
+        one.colorSpace = landedTex.colorSpace
+        one.generateMipmaps = false
+        return one
+      })()
       tex.wrapS = tex.wrapT = three!.RepeatWrapping
       tex.magFilter = three!.LinearFilter
       tex.minFilter = three!.LinearMipmapLinearFilter
@@ -505,6 +660,8 @@ export function supershader3d() {
       // the looks' clock, once they are made: on by the frame's seconds each tick
       if (looks) {
         uniforms.lookTime.value += plugins.wire.scene.prefabs.engine.dt
+        debug(plugins.wire.scene.world!)
+        costing(plugins, plugins.wire.scene.world!)
         return
       }
       const world = plugins.wire.scene.world!
@@ -524,8 +681,16 @@ export function supershader3d() {
     },
     // The glowmap as this frame drew it (The glowmap), or undefined where the scene gives none or before it is drawn.
     glowmap: (): Glowmap | undefined => glow?.map(),
+    // What the cost view has measured (The cost view), or undefined before it is first turned on.
+    costs: (): Costs | undefined => cost?.costs(),
+    // Every material timed again, from the next frame the cost view draws.
+    measure() {
+      if (!cost) throw new Error('supershader3d: measure() times the materials for the cost view, which lookCost has not turned on yet')
+      cost.measure()
+    },
     looks: () => looks,
     material: (call: Call) => materials[call],
+    shadow: () => shade,
     surfaced(call: Call, surface: Splice) {
       const material = build?.(call, surface)
       if (material) surfaces.push(material)
@@ -555,9 +720,17 @@ export function supershader3d() {
       }
       glow?.dispose()
       glow = undefined
+      if (cost) cost.pass.enabled = false
+      cost?.dispose()
+      cost = undefined
+      costMode = 0
       depth = 0
       for (const call of CALLS) { materials[call]?.dispose(); delete materials[call] }
       for (const m of surfaces.splice(0)) m.dispose()
+      shade?.dispose()
+      shade = undefined
+      built.clear()
+      debugging = false
       build = undefined
       for (const t of made) t.dispose()
       made.length = 0

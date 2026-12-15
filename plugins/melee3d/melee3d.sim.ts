@@ -1,15 +1,33 @@
-// melee3d: weapons held in a body's hands, swung through the world by the clips anim plays, and the
+// melee3d: blades held in a body's hands, swung through the world by the clips its body plays, and the
 // limbs and blades they meet. Its server half (this file) knows where each blade and each limb stands
 // on a step and what a swing passed through; its page half (`melee3d.plugin.ts`) draws them.
 //
-// A blade is a rigid weapon a body's rig names in its `blades`: one of the rig's `meshes`, measured
-// by anim's bake into the rig's `grips` for each body as its guard and its tip on the joint that
-// carries it (`anim.export.py`). A body holds a blade while its stance draws it (the rig's `show` for the
-// row's stance lists it, or the rig has no `show`) and while it still has the limb the blade's bone
-// hangs from: a hand cut off takes its sword with it.
+// melee3d does not know how a body is posed. Each kind of row it knows names the word of the plugin that
+// poses it, and that plugin hands melee3d the body's blades, its limbs and its swing through a mod
+// (`addons/scenemanager`'s Mods): `<a>.melee3d.ts` beside the plugin `a`, exporting `behaviors()`, `{ <word>:
+// Body }`, which the scene names in `world.melee3d.mods.behaviors`. anim delivers `anim`
+// (`plugins/anim/anim.melee3d.ts`) and motion3d delivers `motion3d` (`plugins/motion3d/motion3d.melee3d.ts`),
+// so a motion3d hero's blade meets an anim fighter's limbs and the other way round, and two motion3d bodies
+// meet each other, all by the one sweep below. A kind that names a word nothing delivers throws, naming the
+// kind, the word and `world.melee3d.mods.behaviors`.
+//
+// A Body, the contract a word's owner writes, each handed what it is asked from (`w` on the server, the
+// page's `Wire`), the row, and the word's own numbers off the kind's entry:
+//   blades(from, me, numbers)         every blade the body holds now, `{ blade, guard, tip }`, the two ends
+//                                     in the world, metres; none for a body lying limp.
+//   limbs(from, me, numbers, limbs)   every limb the body still has, `{ limb, a, b, radius }`, posed, in the
+//                                     world: `limbs` is `world.melee3d.limbs`, each a capsule between two
+//                                     bones of its skeleton; none for a body lying limp, nor a limb the
+//                                     row's `off` (dismember3d's) lists.
+//   limp(from, me, numbers)           whether the body lies limp, which no swing meets.
+//   swinging(from, me, numbers)       the swing the body is in now, or null: `{ swing, open, strike }`, the
+//                                     swing's name, whether its blade lands blows on this step (its blow
+//                                     is open), and the seconds until its strike (none or less once struck),
+//                                     which a body watching it reads as a telegraph.
 //
 // The fixed numbers of a scene are `world.melee3d`:
-//   kinds    the kinds of body whose blades and limbs it knows, each an anim kind.
+//   kinds    `{ <kind>: { <word>: numbers } }`: the kinds of row whose blades and limbs it knows, each by
+//            the one word of the plugin that poses it and that word's numbers.
 //   limbs    `{ <limb>: { from, to, radius } }`: a body's limbs as a blade meets them, each a capsule
 //            of `radius` metres round the line from the bone `from` to the bone `to` of the posed
 //            skeleton, named as dismember3d names its segments (`head`, `torso`, `armL`, …).
@@ -21,115 +39,109 @@
 //            colour and radius, metres, from its guard to its tip, over everything else; with `limbs`,
 //            a colour, every limb's line from bone to bone, and with `struck` too, a limb a swing in
 //            play has met (a body's `struck`) in that colour; with no `show`, it draws nothing.
+//   mods     `{ behaviors: [<a>, …] }`: the plugins whose words its kinds name.
 //
 // The row of a body that swings carries, written here: `edges`, `{ <blade>: [guard, tip] }`, where
 // each blade stood at the end of its last step; `swing`, the name of the swing it is in, or null; and
 // `struck`, the `<id>:<part>` of every limb and blade the swing has met. A body's prefab starts them
 // `{}`, null and `[]`.
 //
-// `blades(from, me)` is every blade the body `me` holds now, `{ blade, guard, tip }`, the two ends in
-// the world, metres: none for a body lying limp, which no clip poses. The body is posed as anim's
-// browser half draws it from the row's fields (anim's `posed`): every clip it blends, the upper body's
-// gestures and the pinned hips, down the skeleton to the blade's bone, which carries the guard and the
-// tip; then turned by the row's yaw and moved to its feet, as the row's `reads` name them.
-// `limbs(from, me)` is every limb the body still has, `{ limb, a, b, radius }`, posed so, in the world;
-// none for a body lying limp. A limb is lost when the row's `off` (dismember3d's) lists it.
-// `swing(w, me, dt, live)`, each step of the body's rule once anim has posed it: where each blade
-// stands now goes on `edges`. `live` is the name of the swing the rule says the body is in, or null:
-// with none, nothing is met and `struck` is emptied; a name other than `swing` starts a new swing,
-// with nothing struck yet. In a swing, each blade that stood somewhere at the end of the last step is
+// `blades(from, me)`, `limbs(from, me)`, `limp(from, me)` and `swinging(from, me)` are the row's body's,
+// by its kind's word. `known(from)` is every row of `kinds`.
+// `swing(w, me, dt)`, each step of the body's rule once its body is posed: where each blade stands now
+// goes on `edges`. The swing is the body's `swinging`, and lands blows only while it is open: with none
+// open, nothing is met and `struck` is emptied; a name other than `swing` starts a new swing, with
+// nothing struck yet. In a swing, each blade that stood somewhere at the end of the last step is
 // followed from there to where it stands now: points along it, guard to tip, at most `spacing` apart,
 // each moving straight from where it was to where it is. A path that passes within a limb's radius of
-// its line meets that limb of another body of `kinds` that stands (not limp), and one that passes
-// within `clash` of another such body's blade meets that blade, each where on its path it comes
-// nearest, `u` of the way from the step's start to its end, moving at the point's speed, `|path| /
-// dt`, and only at `edge` or faster. Each limb and blade a swing meets is met once: the first path to
-// reach it, the soonest point of it. `swing` hands back what it met, soonest first: `{ what, id, part,
-// point, dir, speed, u, blade }`, `what` `limb` or `blade`, `part` the limb or the other body's blade,
-// `point` where the path came nearest, `dir` the unit way it moved, `blade` the swinging blade's name.
-// `liveOf(me, strikes)` is the swing a body is in now, for a rule to hand `swing`: the clip it plays
-// that `strikes` (`{ <clip>: … }`, the clips that swing a blade) names, on anim's upper channel while a
-// gesture there has weight, else as its act, or null.
+// its line meets that limb of another known body that is not limp, and one that passes within `clash`
+// of another such body's blade meets that blade, each where on its path it comes nearest, `u` of the
+// way from the step's start to its end, moving at the point's speed, `|path| / dt`, and only at `edge`
+// or faster. Each limb and blade a swing meets is met once: the first path to reach it, the soonest
+// point of it. `swing` hands back what it met, soonest first: `{ what, id, part, point, dir, speed, u,
+// blade }`, `what` `limb` or `blade`, `part` the limb or the other body's blade, `point` where the path
+// came nearest, `dir` the unit way it moved, `blade` the swinging blade's name.
+//
+// `Blow` is the one blow every body's `hit` act is handed for a blade's contact, whichever plugin poses
+// the struck body: the limb (`part`), where and which way and how fast the blade met it, the swing's
+// `damage` and `knock`, and the striker's id (`by`). What a blow does to a body is its rule's.
 //
 // melee3d hands npc3d a sword fight through its mod, `melee3d.npc3d.ts`.
 import type { Row, W } from '#engine/engine.ts'
 import type { Wire } from '#engine/browser.ts'
-import { Matrix4, Vector3 } from 'three'
-import { animKind, numbersOf, posed, readsOf, rigOf, skeletonOf, stanceOf, type Skeleton } from '#plugins/anim/anim.sim.ts'
+import { modsOf } from '#addons/scenemanager/scenemanager.addon.ts'
 import * as math from '#plugins/math/math.sim.ts'
 
 export type Blade = { blade: string; guard: number[]; tip: number[] }
 export type Limb = { limb: string; a: number[]; b: number[]; radius: number }
+export type Limbs = Record<string, { from: string; to: string; radius: number }>
+export type Swinging = { swing: string; open: boolean; strike: number }
 export type Contact = { what: 'limb' | 'blade'; id: number; part: string; point: number[]; dir: number[]; speed: number; u: number; blade: string }
+export type Blow = { what: 'blade'; part: string; point: number[]; dir: number[]; speed: number; damage: number; knock: number; by: number }
+export type Body = {
+  blades(from: W | Wire, me: Row, numbers: any): Blade[]
+  limbs(from: W | Wire, me: Row, numbers: any, limbs: Limbs): Limb[]
+  limp(from: W | Wire, me: Row, numbers: any): boolean
+  swinging(from: W | Wire, me: Row, numbers: any): Swinging | null
+}
 type Numbers = {
-  kinds: string[]
-  limbs: Record<string, { from: string; to: string; radius: number }>
+  kinds: Record<string, Record<string, unknown>>
+  limbs: Limbs
   spacing: number
   edge: number
   clash: number
 }
 
-const numbers = (from: W | Wire): Numbers => ('find' in from ? from.world : from.scene.world!).melee3d
+const worldOf = (from: W | Wire): Record<string, any> => ('find' in from ? from.world : from.scene.world!)
+const numbers = (from: W | Wire): Numbers => worldOf(from).melee3d
 
-// A vector in the body's frame turned to the world by `yaw` about y (yaw θ faces (sin θ, cos θ)).
-const turn = (v: Vector3, yaw: number) => {
-  const c = math.cos(yaw), s = math.sin(yaw)
-  return [v.x * c + v.z * s, v.y, -v.x * s + v.z * c]
-}
-
-// A body's posed skeleton, its joints and grips and the place it stands, or undefined for one lying limp.
-function bodyOf(from: W | Wire, me: Row) {
-  const d = me.data
-  const kind = animKind(me)
-  const reads = readsOf(from, kind)
-  if (d[reads.limp]) return undefined
-  const rig = rigOf(from, kind)
-  const pos: number[] = d[reads.pos] ?? [0, 0, 0]
-  const yaw: number = d[reads.yaw] ?? 0
-  const place = (v: Vector3) => {
-    const t = turn(v, yaw)
-    return [pos[0] + t[0], pos[1] + t[1], pos[2] + t[2]]
+// The table of words, every plugin `mods.behaviors` names laid over the last, made once per world.
+const tables = new WeakMap<object, Record<string, Body>>()
+function table(from: W | Wire): Record<string, Body> {
+  const world = worldOf(from)
+  let t = tables.get(world)
+  if (!t) {
+    t = Object.assign({}, ...modsOf<() => Record<string, Body>>(world, 'melee3d', 'behaviors').map(b => b())) as Record<string, Body>
+    tables.set(world, t)
   }
-  const grips = rig.grips?.[numbersOf(from).kinds[kind].model] ?? {}
-  return { rig, sk: skeletonOf(from, kind), grips, place, bones: posed(from, me), off: (d.off ?? []) as string[] }
+  return t
 }
 
-// Whether `bone` is `above` or below it in the skeleton.
-const under = (sk: Skeleton, bone: string, above: string) => {
-  for (let b: string | null = bone; b; b = sk.bones[b].parent) if (b === above) return true
-  return false
+// A row's body by its kind's one word, and that word's numbers.
+function bodyOf(from: W | Wire, me: Row): { body: Body; numbers: unknown } {
+  const entry = numbers(from).kinds[me.kind]
+  if (!entry) throw new Error(`melee3d knows no kind ${me.kind}: world.melee3d.kinds names none`)
+  const words = Object.keys(entry)
+  if (words.length !== 1) throw new Error(`melee3d kinds.${me.kind} names ${words.length ? words.join(', ') : 'no word'}: a kind names the one word of the plugin that poses it`)
+  const body = table(from)[words[0]]
+  if (!body) throw new Error(`melee3d has no behavior for ${me.kind}, of the word ${words[0]}: no plugin world.melee3d.mods.behaviors names delivers it`)
+  return { body, numbers: entry[words[0]] }
 }
 
 export function blades(from: W | Wire, me: Row): Blade[] {
-  const kind = animKind(me)
-  const rig = rigOf(from, kind)
-  const shown = rig.show?.[stanceOf(rig, me.data)]
-  const held = (rig.blades ?? []).filter(b => !shown || shown.includes(b))
-  if (!held.length) return []
-  const body = bodyOf(from, me)
-  if (!body) return []
-  const limbs = numbers(from).limbs
-  const out: Blade[] = []
-  for (const blade of held) {
-    const b = body.grips[blade]
-    if (!b) throw new Error(`melee3d: ${kind}'s rig names the blade ${blade}, and its grips have none; bake it (anim.export.py)`)
-    if (body.off.some(limb => limbs[limb] && under(body.sk, b.bone, limbs[limb].from))) continue
-    const m: Matrix4 = body.bones.get(b.bone)!
-    out.push({ blade, guard: body.place(new Vector3().fromArray(b.guard).applyMatrix4(m)), tip: body.place(new Vector3().fromArray(b.tip).applyMatrix4(m)) })
-  }
-  return out
+  const { body, numbers: n } = bodyOf(from, me)
+  return body.blades(from, me, n)
 }
 
 export function limbs(from: W | Wire, me: Row): Limb[] {
-  const body = bodyOf(from, me)
-  if (!body) return []
-  const at = (bone: string) => {
-    const m = body.bones.get(bone)
-    if (!m) throw new Error(`melee3d: the skeleton of ${animKind(me)} has no joint ${bone}`)
-    return body.place(new Vector3().setFromMatrixPosition(m))
-  }
-  return Object.entries(numbers(from).limbs).filter(([limb]) => !body.off.includes(limb))
-    .map(([limb, l]) => ({ limb, a: at(l.from), b: at(l.to), radius: l.radius }))
+  const { body, numbers: n } = bodyOf(from, me)
+  return body.limbs(from, me, n, numbers(from).limbs)
+}
+
+export function limp(from: W | Wire, me: Row): boolean {
+  const { body, numbers: n } = bodyOf(from, me)
+  return body.limp(from, me, n)
+}
+
+export function swinging(from: W | Wire, me: Row): Swinging | null {
+  const { body, numbers: n } = bodyOf(from, me)
+  return body.swinging(from, me, n)
+}
+
+// Every row of the kinds melee3d knows.
+export function known(from: W | Wire): Row[] {
+  const kinds = Object.keys(numbers(from).kinds)
+  return 'find' in from ? kinds.flatMap(k => from.all(k)) : from.rows.filter(r => kinds.includes(r.kind))
 }
 
 // The nearest points of the segments p0–p1 and q0–q1: `s` along the first and `t` along the second,
@@ -160,21 +172,16 @@ function nearest(p0: number[], p1: number[], q0: number[], q1: number[]) {
   return { s, t, p, distance: math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) }
 }
 
-export function liveOf(me: Row, strikes: Record<string, unknown>): string | null {
-  const d = me.data
-  if (d.upper != null && d.upperW > 0 && strikes[d.upper]) return d.upper
-  if (d.state === 'act' && strikes[d.clip]) return d.clip
-  return null
-}
-
 const lerp = (a: number[], b: number[], s: number) => [a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s, a[2] + (b[2] - a[2]) * s]
 
-export function swing(w: W, me: Row, dt: number, live: string | null): Contact[] {
+export function swing(w: W, me: Row, dt: number): Contact[] {
   const d = me.data
   const n = numbers(w)
   const now = blades(w, me)
   const before: Record<string, number[][]> = d.edges ?? {}
   d.edges = Object.fromEntries(now.map(b => [b.blade, [b.guard, b.tip]]))
+  const playing = swinging(w, me)
+  const live = playing && playing.open ? playing.swing : null
   if (live === null) {
     d.swing = null
     d.struck = []
@@ -185,7 +192,7 @@ export function swing(w: W, me: Row, dt: number, live: string | null): Contact[]
     d.struck = []
   }
   const struck = new Set<string>(d.struck)
-  const others = n.kinds.flatMap(k => w.all(k)).filter(r => r.id !== me.id && !r.data[readsOf(w, animKind(r)).limp])
+  const others = known(w).filter(r => r.id !== me.id && !limp(w, r))
   const found = new Map<string, Contact>()
   for (const b of now) {
     const was = before[b.blade]

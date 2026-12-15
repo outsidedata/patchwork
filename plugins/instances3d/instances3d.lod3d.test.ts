@@ -79,7 +79,8 @@ test('each shell draws its LOD, nothing is on the scene until shown, and a shell
 
 test('leaving keeps a look packed: the last instance takes the slot let go, its matrix and grey with it', () => {
   const p = page()
-  const d = draw({ shape: { detail: 1, lumpy: [0.7, 0.3], squash: 0.7 }, colour: '#777777', lods: [0], shadow: 0, leaf: 0 }, made(p.plugins))!
+  p.come()
+  const d = draw({ asset: 'trees', lods: [0], shadow: 0, leaf: 0 }, made(p.plugins))!
   d.show()
   const a = d.arrive([thing(0, 0.8), thing(1, 0.9)], 0)
   d.arrive([thing(2, 1.1)], 0)
@@ -93,7 +94,8 @@ test('leaving keeps a look packed: the last instance takes the slot let go, its 
 
 test('a look full to its capacity grows, keeping every instance, on the scene in the old one\'s place', () => {
   const p = page()
-  const d = draw({ shape: { detail: 0, lumpy: [1, 0], squash: 1 }, colour: '#777777', lods: [0], shadow: 0, leaf: 0 }, made(p.plugins))!
+  p.come()
+  const d = draw({ asset: 'trees', lods: [0], shadow: 0, leaf: 0 }, made(p.plugins))!
   d.show()
   const before = meshes(p.scene)[0]
   d.arrive(Array.from({ length: 65 }, (_, k) => thing(k)), 0)
@@ -163,15 +165,16 @@ test('a Drawing is stale once world.instances3d\'s cutout, coverage or behaviors
 })
 
 test('the kinds world.instances3d names are drawn by Instances made again when world.instances3d differs, written in place deep inside or not, and kept while it stays the same, a fresh copy of it included', () => {
-  const s = { kinds: { rock: { shape: { detail: 0, lumpy: [1, 0], squash: 1 }, colour: '#777777', lods: [0], shadow: 0, leaf: 0 } } }
+  const s = { kinds: { t: { asset: 'trees', lods: [0], shadow: 0, leaf: 0 } } }
   const world: Record<string, unknown> = { instances3d: s }
   const p = page(world)
+  p.come()
   const tick = () => { p.plugins.instances3d.afterTick(p.plugins); return meshes(p.scene)[0] }
   const first = tick()
   expect(first).toBeDefined()
   expect(tick() === first).toBe(true)
   // One number deep in a look, written in place as a dev page's panel writes a scene.
-  s.kinds.rock.shape.lumpy[1] = 0.2
+  s.kinds.t.shadow = 20
   const again = tick()
   expect([again === first, first.parent === null]).toEqual([false, true])
   expect(tick() === again).toBe(true)
@@ -201,10 +204,9 @@ test('the mesh word checks its numbers against lod3d\'s rings, and draws as many
   const world = {}
   expect(() => mesh.check(ok, [50, 200], 'w', world)).not.toThrow()
   expect(mesh.shells(ok)).toBe(2)
-  expect(() => mesh.check({ ...ok, shape: { detail: 1, lumpy: [1, 0], squash: 1 } }, [50, 200], 'w', world)).toThrow('w gives an asset and a shape: a look draws one')
   expect(() => mesh.check({ lods: [0], shadow: 0, leaf: 0 }, [50], 'w', world)).toThrow('w gives neither an asset, a shape nor a word: a look draws one')
+  expect(() => mesh.check({ shape: { detail: 1, lumpy: [1, 0], squash: 1 }, colour: '#777777', lods: [0], shadow: 0, leaf: 0 }, [50], 'w', world)).toThrow('w gives a shape, and a lod3d layer draws a model or a word')
   expect(() => mesh.check({ glow: {}, colour: '#fff', lods: [0], shadow: 0, leaf: 0 }, [50], 'w', world)).toThrow('w gives glow, which is no field of a look and which no plugin world.instances3d.mods.behaviors names delivers')
-  expect(() => mesh.check({ shape: { detail: 1, lumpy: [1, 0], squash: 1 }, lods: [0], shadow: 0, leaf: 0 }, [50], 'w', world)).toThrow('w has no asset and no colour')
   expect(() => mesh.check(ok, [50], 'w', world)).toThrow('w lods [0,1] are not a LOD for each of up to 1 shells')
   expect(() => mesh.check({ ...ok, leaf: 2 }, [50, 200], 'w', world)).toThrow('w leaf 2 is not a share from 0 to 1')
   expect(() => mesh.check({ ...ok, shadow: -1 }, [50, 200], 'w', world)).toThrow('w shadow -1 is not metres from 0')

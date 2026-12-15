@@ -82,14 +82,17 @@ Three more rules of the table:
 **lod3d is foo, and it draws nothing.** A layer's own fields place (`on`, `rows`, `cell`, `seed`,
 `spacing`, `density`, `size`, ...). Every other field is a word, and its value is that word's numbers.
 `"copse": { ..., "mesh": {...} }` is a mesh layer; `"fireflies": { ..., "emitter": {...} }` is an emitter
-layer; a layer can give both and be drawn twice over the same instances. instances3d owns `mesh` and
-delivers it in `instances3d.lod3d.ts`; particle3d owns `emitter` and delivers it in `particle3d.lod3d.ts`.
+layer; `"juniper": { ..., "item": {...} }` is an item3d item drawn as the item or as its LOD card; a layer can
+give more than one and be drawn twice over the same instances. instances3d owns `mesh` and delivers it in
+`instances3d.lod3d.ts`; particle3d owns `emitter` and delivers it in `particle3d.lod3d.ts`; item3d owns `item`
+and delivers it in `item3d.lod3d.ts`.
 Each word's function is a Drawer (`check`, `shells`, `draw`), and `draw` hands back a Drawing
 (`arrive`, `leave`, `frame`, `show`, `stale`, `dispose`). That is the whole contract lod3d calls. The
 surfaces a layer stands on are the same table: terrain3d delivers `land`, shapes3d delivers `box`,
 `cylinder`, `plane`, `hyperplane`, `point`, `line`, `spline`, each a Behavior (`span`, `spot`). Nothing in
 lod3d knows a mesh from an emitter or land from a box. demo_lod3d's main scene wires it with one list:
-`world.lod3d.mods.behaviors: ["terrain3d", "shapes3d", "instances3d", "particle3d"]`.
+`world.lod3d.mods.behaviors: ["terrain3d", "shapes3d", "instances3d", "particle3d", "item3d"]`. The whole of lod3d
+is `using-lod3d`.
 
 **cutscene is foo, and a cue is the thing.** `{ "do": "open", "who": "gate" }` is played by the step the
 game's plugin delivers for `open` in `games/demo_cutscene/plugins/stagehand/stagehand.cutscene.ts`,
@@ -165,8 +168,9 @@ contract   a word's owner writes a Layer or Behavior or Drawer or Use or Live (e
 refusal    throws when nothing delivers a word ("no behavior for")
 dispatch   no switch and no === '<word>' on a word-like field
 coupling   imports no other plugin for real (type imports, math and loader aside)
-delivered  6 mod file(s) deliver to lod3d:
+delivered  7 mod file(s) deliver to lod3d:
            plugins/instances3d/instances3d.lod3d.ts exports behaviors; behaviors delivers mesh
+           plugins/item3d/item3d.lod3d.ts exports behaviors; behaviors delivers item
            plugins/particle3d/particle3d.lod3d.ts exports behaviors; behaviors delivers emitter
            plugins/terrain3d/terrain3d.lod3d.ts exports surfaces, seen, worker, behaviors; behaviors delivers land
 lod3d is on the model

@@ -1,0 +1,51 @@
+{
+  "bugs": {},
+  "swarms": {
+    "bee": {
+      "move": {
+        "flock": {
+          "speed": 0.9,
+          "turn": 7,
+          "see": 0.12,
+          "apart": 0.035,
+          "keep": 1.6,
+          "with": 0.5,
+          "toward": 0.35,
+          "home": 2,
+          "height": [
+            0.15,
+            1.4
+          ],
+          "clear": 0.006,
+          "pull": 0.9,
+          "settle": 1.2
+        }
+      },
+      "items": {}
+    },
+    "ant": {
+      "move": {
+        "trail": {
+          "speed": 0.06,
+          "turn": 5,
+          "stand": 0.0012,
+          "wander": 2.5,
+          "from": 0.25,
+          "gravity": 9.8,
+          "follow": {
+            "scent": {
+              "drop": 1,
+              "fade": 0.06,
+              "spread": 0.3,
+              "smell": 0.03,
+              "angle": 40,
+              "cell": 0.02,
+              "tall": 0.4
+            }
+          }
+        }
+      },
+      "items": {}
+    }
+  }
+}

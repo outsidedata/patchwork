@@ -3,7 +3,7 @@
 // over: a group named after the model with a `body` mesh in it, and rows written here. Node has no
 // WebGL, and this draws nothing itself: it builds and places three objects, which the test reads by
 // their names.
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import * as THREE from 'three'
 import type { Row } from '#engine/engine.ts'
 import type { Plugins } from '#engine/browser.ts'
@@ -22,6 +22,7 @@ const entry = (model: string): Model => ({
   airframe: sheet,
   gear: { wheels: [], brakeGrip: 0, sink: 3, touch: [[0, -1, 0]], retract: 0, drag: 0 },
   look: { model, spin: 40, airbrake: 0, gear: 0 },
+  engines: [{ name: 'engine', side: 0 }],
 })
 const NAMES = ['biplane', 'monoplane', 'jet']
 const f: Flight = {
@@ -141,4 +142,39 @@ test('a plane is asked of the loader once, and drawn from the frame its model ha
   landed = true
   frame()
   expect(drawn(scene)).toHaveLength(2)
+})
+
+test('a helicopter is drawn from its own model: its disc tilted by the flaps, its rotors turned by the row\'s rotor speed', () => {
+  const heli = new THREE.Group()
+  heli.name = 'heli'
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 4), new THREE.MeshStandardMaterial())
+  body.name = 'body'
+  const disc = new THREE.Group(), rotor = new THREE.Group(), tail = new THREE.Group()
+  disc.name = 'disc'; rotor.name = 'rotor'; tail.name = 'tail_rotor'
+  disc.add(rotor)
+  heli.add(body, disc, tail)
+  const root = new THREE.Group()
+  root.add(heli)
+  models.heli = root
+  f.helicopters = { heli: { look: { model: 'heli' }, tail: { ratio: 5 }, gear: { wheels: [] } } as any }
+  let now = 1000
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => now)
+  try {
+    const row = plane(1, { type: 'heli', rotor: 30, flapFore: 0.1, flapSide: 0.05 })
+    const { scene, frame } = page([row])
+    frame()
+    now += 50 // a twentieth of a second
+    frame()
+    const drawnHeli = drawn(scene)[0]
+    expect(drawnHeli.getObjectByName('heli')).toBeTruthy()
+    const turned = (name: string) => new THREE.Euler().setFromQuaternion(drawnHeli.getObjectByName(name)!.quaternion, 'XYZ')
+    expect(turned('disc').x).toBeCloseTo(0.1, 5)
+    expect(turned('disc').z).toBeCloseTo(-0.05, 5)
+    expect(turned('rotor').y).toBeCloseTo(30 * 0.05, 5)
+    expect(turned('tail_rotor').x).toBeCloseTo(30 * 5 * 0.05 - 2 * Math.PI, 5) // 7.5 rad, a turn and a bit
+  } finally {
+    clock.mockRestore()
+    delete f.helicopters
+    delete models.heli
+  }
 })

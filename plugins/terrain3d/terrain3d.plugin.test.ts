@@ -105,6 +105,8 @@ test('once the field has loaded, three rings stand round the camera on render3d\
     expect(scene.children).toContain(r.mesh)
     expect(Math.abs(r.at[0])).toBeLessThan(r.half)
     expect(Math.abs(r.at[1])).toBeLessThan(r.half)
+    // decal3d's word for the land, which terrain3d.decal3d.ts delivers
+    expect(r.mesh.userData.decal).toBe('land')
   }
   const truth = land(structuredClone(files.place))
   for (let k = 0; k < 3; k++) {

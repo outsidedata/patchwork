@@ -1,6 +1,7 @@
 // A pro-ng glb written here as pro-ng's pack writes one, for the tests that read one (`supershader3d.glb.test.ts`,
 // world3d's `world3d.plugin.test.ts`): a solid triangle; a kit quad skinned to a fan's rotor, which the animation
-// `fan spin` turns once in a third of a second; a sign of two morph targets; and two course rows. `glbOf` writes the
+// `fan spin` turns once in a third of a second; a sign of two morph targets; two course rows; and, asked for, an
+// item's LOD card. `glbOf` writes the
 // glb's bytes from what `made` makes.
 import * as THREE from 'three'
 import type { Looks } from './supershader3d.plugin.ts'
@@ -44,8 +45,10 @@ export const LOOKS = {
 } as unknown as Looks
 
 // The glb: `courses` its course rows, `skinned` whether the kit is skinned to the fan's rotor (else every mesh plain
-// and no animation), `extras` the `pro-ng` node's extras in place of its own.
-export function made({ courses = COURSE_ROWS, skinned = true, extras }: { courses?: CourseRow[]; skinned?: boolean; extras?: unknown } = {}): Made {
+// and no animation), `extras` the `pro-ng` node's extras in place of its own, `card` whether it holds an item's LOD
+// card, the mesh `lod` (the library's pro-ng/lod_card.mjs): a quad upright across x from 0 to 2 and y from 0 to 3 at
+// z = 0, of the material 0.
+export function made({ courses = COURSE_ROWS, skinned = true, extras, card = false }: { courses?: CourseRow[]; skinned?: boolean; extras?: unknown; card?: boolean } = {}): Made {
   const chunks: Uint8Array[] = []
   let length = 0
   const bufferViews: any[] = [], accessors: any[] = []
@@ -91,8 +94,9 @@ export function made({ courses = COURSE_ROWS, skinned = true, extras }: { course
     weights: [0, 0],
     extras: { targetNames: ['out', 'up'] },
   }
+  const lod = { primitives: [{ attributes: { POSITION: f(0, 0, 0, 2, 0, 0, 2, 3, 0, 0, 3, 0), NORMAL: f(0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1), _LOOK: scalars(0, 0, 0, 0) }, indices: index(0, 1, 2, 0, 2, 3) }] }
   const vertex = {
-    meshes: ['solid', 'kit', 'sign'],
+    meshes: ['solid', 'kit', 'sign', ...(card ? ['lod'] : [])],
     attributes: { position: [['POSITION', 0], ['POSITION', 1], ['POSITION', 2]], normal: [['NORMAL', 0], ['NORMAL', 1], ['NORMAL', 2]], lookId: [['_LOOK', 0]], lookInfo: [['_KIT', 0], ['_KIT', 1], ['_KIT', 2]] },
     defaults: { lookId: 0, lookInfo: -1 },
   }
@@ -103,15 +107,20 @@ export function made({ courses = COURSE_ROWS, skinned = true, extras }: { course
     { name: 'sign', mesh: 2 },
   ]
   const gltf: any = { asset: { version: '2.0' }, nodes, meshes: [solid, kit, sign], accessors, bufferViews, buffers: [] }
+  if (card) {
+    gltf.meshes.push(lod)
+    nodes.push({ name: 'lod', mesh: gltf.meshes.length - 1 })
+  }
   if (skinned) {
-    nodes.push({ name: 'kit bones', children: [5] }, { name: 'fan rotor', translation: ROTOR })
+    const bones = nodes.length, rotor = bones + 1
+    nodes.push({ name: 'kit bones', children: [rotor] }, { name: 'fan rotor', translation: ROTOR })
     const inverses = new Float32Array(32)
     new THREE.Matrix4().toArray(inverses, 0)
     new THREE.Matrix4().makeTranslation(-rx, -ry, -rz).toArray(inverses, 16)
-    gltf.skins = [{ joints: [4, 5], inverseBindMatrices: add(inverses, 'MAT4', 5126) }]
+    gltf.skins = [{ joints: [bones, rotor], inverseBindMatrices: add(inverses, 'MAT4', 5126) }]
     const times = scalars(0, 1 / 12, 2 / 12, 3 / 12, 4 / 12)
     const turns = add(new Float32Array([0, 90, 180, 270, 360].flatMap(about)), 'VEC4', 5126)
-    gltf.animations = [{ name: 'fan spin', channels: [{ sampler: 0, target: { node: 5, path: 'rotation' } }], samplers: [{ input: times, output: turns }] }]
+    gltf.animations = [{ name: 'fan spin', channels: [{ sampler: 0, target: { node: rotor, path: 'rotation' } }], samplers: [{ input: times, output: turns }] }]
   }
   const bin = new Uint8Array(length)
   let at = 0

@@ -568,12 +568,6 @@ skill that tells a game to add a guard, keep a layout, or never hand a plugin or
 that it does not break, means the plugin or addon is missing a piece: the piece is built in it, with
 its test, and the line is never written.
 
-## When old code disagrees
-
-A plugin or an addon that breaks these rules (fixed numbers on its row, a field naming the plugin it
-stands on, browser state at the top of its file) is never copied as a pattern. When it is in the way
-of the job, migrating it is part of the job: every file that uses it and every test.
-
 ## Questions never asked
 
 - Should this go in the engine? No.

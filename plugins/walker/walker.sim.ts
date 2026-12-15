@@ -258,8 +258,8 @@
 // law's look direction, and stick-right on (−cos yaw, sin yaw), forward × up, the camera's right,
 // and clamped to length 1. A rule multiplies it by its speed to make `want`.
 //
-// `seek(me, w, target, stop, ground)` sets `want` toward target [x, z] at seekSpeed, never at a
-// speed read off `want`, and returns whether the body has arrived: within `stop` metres, `want` is
+// `seek(me, w, target, stop, ground, speed?)` sets `want` toward target [x, z] at `speed`, its kind's seekSpeed
+// when none is given (animal3d hands the speed of the clip an animal walks on), never at a speed read off `want`, and returns whether the body has arrived: within `stop` metres, `want` is
 // zeroed and it returns true. The solids it asks for lie along the corridor to target: discs
 // radius·√2 across every radius along the way, which hold every footprint that comes within the body's
 // radius of it. While the straight way to target passes through no grown footprint (a solid's
@@ -1387,8 +1387,9 @@ function overlap(a: Grown, b: Grown): boolean {
   return apart(a.pts, b.pts) < a.r + b.r
 }
 
-export function seek(me: Row, w: W, target: number[], stop: number, on: Ground): boolean {
+export function seek(me: Row, w: W, target: number[], stop: number, on: Ground, speed?: number): boolean {
   const k = numbers(me, w)
+  const pace = speed ?? k.seekSpeed
   const b = me.data as Body
   const [px, , pz] = b.pos
   const tx = target[0] - px, tz = target[1] - pz
@@ -1402,7 +1403,7 @@ export function seek(me: Row, w: W, target: number[], stop: number, on: Ground):
   // Read out past target, so the corridor and the groups round it are answered from one list.
   const ground = ready(me, w, k, on, far + k.radius)
   const toward = math.atan2(tx, tz)
-  const heading = (a: number) => [k.seekSpeed * math.sin(a), k.seekSpeed * math.cos(a)]
+  const heading = (a: number) => [pace * math.sin(a), pace * math.cos(a)]
   const ux = tx / far, uz = tz / far
   // A solid's footprint grown by the body's radius, about the body.
   const grow = (s: Footprint): Grown => {

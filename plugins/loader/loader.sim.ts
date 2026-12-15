@@ -66,8 +66,9 @@
 //
 // `json` is a data file: a table of definitions, anything a rule reads that never changes, so no
 // row has to carry it to every seat every step. `json` hands the parsed file. A scene's definitions
-// are one such file, named by the scene's `world.defs`, with an entry per kind: every number of that
-// kind that never changes. `def` reads one. The row keeps what changes, so a row is its state and
+// are one such file, named by the scene's `world.defs`, or a list of them, with an entry per kind:
+// every number of that kind that never changes. `def` reads one, from the first file of the list that
+// holds the kind, and `defsOf` hands every kind of every file. The row keeps what changes, so a row is its state and
 // nothing else, and every knob of a kind is in one place.
 //
 // `pixels` is a PNG read as data, not drawn: a level's heights, a saved city, anything a rule reads
@@ -339,6 +340,14 @@ export async function fetched(url: string): Promise<ArrayBuffer> {
   return own ?? stored(url)
 }
 
+// The bytes of the file at `url` as this process has them: those written to it while the game runs (`written`) or
+// already read, else read (`fetched`). For a plugin that reads a file of the catalogue before any truth or page
+// holds the loader, as world3d's scene mod reads the place's world file.
+export async function fileAt(url: string): Promise<ArrayBuffer> {
+  const had = bytes.get(url)
+  return had ? had.slice(0) : fetched(url)
+}
+
 // The files the page's cover fetched before any of the game's code had come down, by their url
 // (`loader.cover.ts`): each the promise of its bytes, or of undefined when the fetch failed. A file
 // the cover holds is read from its bytes, as a wad's is, so neither half fetches it again; one it
@@ -349,7 +358,9 @@ const covered = (url: string): Promise<ArrayBuffer | undefined> | undefined =>
   ((globalThis as Record<symbol, Map<string, Promise<ArrayBuffer | undefined>> | undefined>)[COVER])?.get(url)
 
 // The bytes of the file at `url` where it is stored: what the page's cover fetched, else fetched in a
-// tab, else read from disk in node.
+// tab, else read from disk in node, a mounted game's from its folder (`scripts/mounts.ts`), as a dev
+// server that mounts it serves it. mounts.ts is named by a string held apart, so no page's bundle
+// takes it in.
 async function stored(url: string): Promise<ArrayBuffer> {
   const had = await covered(url)
   if (had) return had.slice(0)
@@ -358,8 +369,9 @@ async function stored(url: string): Promise<ArrayBuffer> {
     if (!res.ok) throw new Error(`loader could not fetch ${url}: ${res.status}`)
     return res.arrayBuffer()
   }
-  const [fs, path] = await Promise.all([import('node:fs/promises'), import('node:path')])
-  const file = await fs.readFile(path.join(process.cwd(), url)).catch(e => { throw new Error(`loader could not read ${url}: ${e.code}`) })
+  const MOUNTS = '#scripts/mounts.ts'
+  const [fs, { where }] = await Promise.all([import('node:fs/promises'), import(MOUNTS) as Promise<{ where: (root: string, rel: string) => string }>])
+  const file = await fs.readFile(where(process.cwd(), url.replace(/^\//, ''))).catch(e => { throw new Error(`loader could not read ${url}: ${e.code}`) })
   return file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer
 }
 
@@ -1369,13 +1381,31 @@ function objectOf(where: string, o: any, [ux, uy]: number[], [ox, oy]: [number, 
 
 // ---------------------------------------------------------------- definitions
 
-// The definition of a kind: its entry in the json asset the scene's `world.defs` names.
+// The definitions of the scene: the json asset `world.defs` names, or each of a list of them, the first that holds a
+// kind giving its entry. A plugin that fills in a scene with kinds of its own puts its file after the game's, so the
+// game's definition of a kind is the one read (`plugins/world3d/world3d.scene.json`).
+const defsNames = (from: W | Wire): string[] => {
+  const given = ('find' in from ? from.world : from.scene.world)?.defs
+  if (typeof given === 'string') return [given]
+  if (Array.isArray(given) && given.length) return given as string[]
+  throw new Error('the scene\'s world names no defs')
+}
+
+// Every definition of the scene, kind to entry, from every file `world.defs` names, the first file's entry of a kind kept.
+export const defsOf = (from: W | Wire): Record<string, any> => {
+  const out: Record<string, any> = {}
+  for (const name of defsNames(from)) for (const [k, v] of Object.entries(json(from, name) as Record<string, any>)) if (!(k in out)) out[k] = v
+  return out
+}
+
+// The definition of a kind: its entry in the first file `world.defs` names that holds it.
 export const def = (from: W | Wire, kind: string): any => {
-  const name = ('find' in from ? from.world : from.scene.world)?.defs
-  if (typeof name !== 'string') throw new Error('the scene\'s world names no defs')
-  const it = json(from, name)[kind]
-  if (it === undefined) throw new Error(`${name} has no definition of ${kind}`)
-  return it
+  const names = defsNames(from)
+  for (const name of names) {
+    const it = json(from, name)[kind]
+    if (it !== undefined) return it
+  }
+  throw new Error(`${names.join(', ')} has no definition of ${kind}`)
 }
 
 // The names each loader row's rules have asked `load` for: one start each, whatever it comes to.

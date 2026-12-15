@@ -51,6 +51,8 @@
 //                          written beside the file (`tools/workshop/flipbooks.py` says what an entry holds)
 //   scratch(name)          a path in a folder of the bake's own, removed when it ends
 //   library                the library's folder, `PATCHWORK_LIBRARY`
+//   hdri(name, size, out)  a Poly Haven HDRI, `name` its id and `size` its width (`2k`), as a Radiance
+//                          `.hdr` written to `out`, downloaded once into ~/patchwork-cache (`hdri.ts`)
 //   texture(zip)           a cc0-textures set's maps in the library, `{ color, normal, roughness }` of
 //                          those it has, downloaded first when it is not there (`cc0.ts`), for a script
 //                          that draws with them
@@ -84,11 +86,24 @@
 //   items(spec)            kit items of the library's pro-ng, for the item3d plugin (`items.ts` says the whole
 //                          of it): `spec` is `{ sheet, out }`, `sheet` an items sheet (`{ items: { <item>: {
 //                          kind, keys } } }`, each a kit kind and its keys), `out` the folder each is written
-//                          into as `<item>.glb` and its sidecar `<item>.item.json`, which the catalogue lists as
-//                          a `binary` and a `json` entry. It hands back `{ items, materials }`, the materials
+//                          into as `<item>.glb`, its sidecar `<item>.item.json` and its shapes `<item>.shapes3d.json`,
+//                          which the catalogue lists as a `binary` and two `json` entries. It hands back `{ items, materials }`, the materials
 //                          the items are drawn in, for the `looks` tool to compose with the scene's own into
 //                          its one looks file.
+//   plants(spec)           the library's generated pictures of the plants a scene grows, for the plants3d plugin
+//                          (`plants.ts` says the whole of it): `spec` is `{ sheet, plants, page, gutter, out, name }`,
+//                          the game's plant sheet, the plants to bake, the pages' pixels square, the clear pixels round
+//                          each picture, and where and as what the pages are written: one array,
+//                          `<out>/<name>.pages.ktx2`, and where each picture lies, `<out>/<name>.atlas.json`, which the
+//                          catalogue lists as a texture and a `json` entry. It hands back the atlas.
+//   section(name, work)    `work` run as a section of the bake (`section.ts`): `Baking <name>...` before it and
+//                          `...done baking <name> in: <s>s` (or `...failed baking <name> after: <s>s`) after, for a
+//                          bake file's own steps
+//   skip                   the parts of a place `--skip` leaves as they are (`SKIPS`, below), empty with no `--skip`
 // Each throws with the tool's output when it fails, so a bake stops at its first failure.
+// Every tool is a section of its own, named by the tool and the file it writes or reads, and the bake's stages (the
+// health checks, the cc0 maps, the bake file) and the whole bake are each one, so a bake says what runs and how long
+// each piece took.
 import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -101,9 +116,34 @@ import type { Garment } from '#plugins/loader/loader.fabric3d.ts'
 import { packLooks } from './pack-looks.ts'
 import { garment, type GarmentSpec } from './garment.ts'
 import { items, type Items, type ItemsSpec } from './items.ts'
+import { plants, type PlantsSpec } from './plants.ts'
+import { hdri } from './hdri.ts'
+import { section } from './section.ts'
+import type { Atlas } from '#plugins/plants3d/plants3d.sim.ts'
+
+// The parts of a place a bake can leave as they are, `yarn bake <game> [<scene>] --skip <word>,<word>`: `model` the
+// Blender cut and the pack (and the looks and stack made from it), `nav` the ways, `rooms` the rooms and the world,
+// `crowd` the crowd file's clips and bodies, `lightmap` the light bake. world3d's place bake reads them (`tools.skip`,
+// `plugins/world3d/world3d.bake.ts`); every other step of a bake runs whatever is skipped.
+export const SKIPS = ['model', 'nav', 'rooms', 'crowd', 'lightmap'] as const
+export type Skip = (typeof SKIPS)[number]
+
+// the words of `--skip <list>`, the two taken out of `argv`, so a game's bake file finds its scene at `argv[3]` wherever
+// `--skip` stood; an empty set with no `--skip`, and a word not of SKIPS, or no list, throws naming SKIPS
+export function skips(argv: string[]): Set<Skip> {
+  const at = argv.indexOf('--skip')
+  if (at < 0) return new Set()
+  const list = argv[at + 1]
+  argv.splice(at, 2)
+  const words = (list ?? '').split(',').map(w => w.trim()).filter(Boolean)
+  const bad = list === undefined || list.startsWith('--') || !words.length ? 'an empty list' : words.find(w => !(SKIPS as readonly string[]).includes(w))
+  if (bad !== undefined) throw new Error(`--skip takes ${SKIPS.join(', ')}; ${bad} is none of them`)
+  return new Set(words as Skip[])
+}
 
 export type Tools = {
   library: string
+  skip: ReadonlySet<Skip>
   blender: (args: string[]) => Promise<string>
   pack: (raw: string, out: string) => Promise<string>
   webp: (src: string, out: string, size: number) => Promise<string>
@@ -113,14 +153,19 @@ export type Tools = {
   flipbooks: (file: string) => Promise<string>
   scratch: (name: string) => string
   texture: (zip: string) => Promise<Partial<Record<Map, string>>>
+  hdri: (name: string, size: string, out: string) => Promise<string>
   looks: (spec: LooksSpec) => Promise<Looks>
   garment: (spec: GarmentSpec) => Promise<Garment>
   items: (spec: ItemsSpec) => Promise<Items>
+  plants: (spec: PlantsSpec) => Promise<Atlas>
+  section: typeof section
 }
 
-// A material of a looks bake: its look, the settings it gives over the look's own, its flat colour.
-export type Material = { look: string; settings?: Record<string, number | number[]>; colour?: string }
-export type LooksSpec = { materials: Record<string, Material>; out: string; pictures: string }
+// A material of a looks bake: its look, the settings it gives over the look's own, its flat colour, and a picture of
+// its look's it reads from another file (`pictures`, `{ <picture>: { set, file } }`: an item's LOD card, set `card`,
+// its file the card's picture where the items tool wrote it, `scripts/items.ts`).
+export type Material = { look: string; settings?: Record<string, number | number[]>; colour?: string; pictures?: Record<string, { set: string; file: string }> }
+export type LooksSpec = { materials: Record<string, Material>; out: string; pictures: string; picture?: number }
 // What a looks bake writes is the plugin's file (`plugins/supershader3d/supershader3d.plugin.ts`, The file).
 export type { Looks }
 type Call = Shader
@@ -134,12 +179,14 @@ const linear = (hex: string) => [1, 3, 5].map(i => {
 // The shared GLSL chunks every scene's shader may read (`pro-ng/material/looks/shared/`); a look that names
 // another (its `shared`: `ruin`, `heat`) has that one read too.
 const SHARED = ['noise', 'layout', 'random']
-// the picture sets the library grows itself (pro-ng/pictures.mjs) rather than cuts from cc0-textures
-const GROWN = ['feathers', 'feather-atlas']
+// the picture sets the library grows itself (pro-ng/pictures.mjs) rather than cuts from cc0-textures: the feathers,
+// `model`, a rigged model's own pictures (a rigged animal's coat) pulled out of its FBX, and `generated`, a picture a
+// kit kind made on ComfyUI from its Prompt (a bug's wings)
+const GROWN = ['feathers', 'feather-atlas', 'model', 'generated']
 
 // The looks tool: the library's pro-ng composes the materials' looks, the pictures are cut, the JSON
 // written. `texture` and `webp` are the bake's own tools.
-async function composeLooks(library: string, t: Pick<Tools, 'texture' | 'webp' | 'stack'>, { materials, out, pictures }: LooksSpec): Promise<Looks> {
+async function composeLooks(library: string, t: Pick<Tools, 'texture' | 'webp' | 'stack'>, { materials, out, pictures, picture }: LooksSpec): Promise<Looks> {
   const prong = path.join(library, 'pro-ng', 'material')
   const composeFile = path.join(prong, 'compose.js')
   if (!fs.existsSync(composeFile)) throw new Error(`the library at ${library} has no pro-ng/material/compose.js`)
@@ -156,7 +203,7 @@ async function composeLooks(library: string, t: Pick<Tools, 'texture' | 'webp' |
   const names = Object.keys(materials)
   const list = names.map(name => {
     const m = materials[name]
-    return { name, lookName: m.look, look: looks[m.look], settings: m.settings ?? {}, colour: linear(m.colour ?? '#808080') }
+    return { name, lookName: m.look, look: looks[m.look], settings: m.settings ?? {}, colour: linear(m.colour ?? '#808080'), ...(m.pictures && { pictures: m.pictures }) }
   })
   const scene = composeScene(list, shared)
   // every material in one shader, for a program that draws any look (the ground's)
@@ -164,15 +211,28 @@ async function composeLooks(library: string, t: Pick<Tools, 'texture' | 'webp' |
   const cut: Looks['pictures'] = []
   const dirs = new Map<string, string>()
   for (const p of scene.pictures as { set: string; file: string; colour: boolean }[]) {
-    // a feather's picture (`feathers`, `feather-atlas`) is grown by the library's pro-ng/pictures.mjs, not cut from a
-    // cc0-textures set: copied as it is grown (a normal atlas kept lossless, a colour stored times its alpha)
+    // a feather's picture (`feathers`, `feather-atlas`) and a generated one (`generated`) are grown by the library's
+    // pro-ng/pictures.mjs, not cut from a cc0-textures set: copied as it is grown (a normal atlas kept lossless, a colour stored times its alpha). A rigged
+    // model's own picture (`model`, `<folder>/<model>/<picture>.webp`) is pulled out of its FBX by the same file and cut
+    // to WebP, named after its own file, since the folders it lies under are the model's
     if (GROWN.includes(p.set)) {
       const { picture } = await import(pathToFileURL(path.join(library, 'pro-ng', 'pictures.mjs')).href) as { picture: (p: string) => string | null }
       const grown = picture(`${p.set}/${p.file}`)
-      if (!grown) throw new Error(`the looks read ${p.set}/${p.file}, which the library's pro-ng/feathers/ has no file to grow it from`)
+      if (!grown) throw new Error(`the looks read ${p.set}/${p.file}, which the library's pro-ng/pictures.mjs has no file to grow or pull it from`)
       fs.mkdirSync(pictures, { recursive: true })
-      fs.copyFileSync(grown, path.join(pictures, p.file))
-      cut.push({ asset: p.file.replace(/\.[^.]+$/, ''), file: p.file, set: p.set, source: p.file, colour: p.colour })
+      const file = path.basename(p.file)
+      if (p.set === 'model') await t.webp(grown, path.join(pictures, file), PICTURE)
+      else fs.copyFileSync(grown, path.join(pictures, file))
+      cut.push({ asset: file.replace(/\.[^.]+$/, ''), file, set: p.set, source: p.file, colour: p.colour })
+      continue
+    }
+    // an item's LOD card's picture (`card`) is the items tool's, its file where that tool wrote it: copied as it is,
+    // its colour already stored times its alpha
+    if (p.set === 'card') {
+      fs.mkdirSync(pictures, { recursive: true })
+      const file = path.basename(p.file)
+      fs.copyFileSync(p.file, path.join(pictures, file))
+      cut.push({ asset: file.replace(/\.[^.]+$/, ''), file, set: p.set, source: file, colour: p.colour })
       continue
     }
     if (!dirs.has(p.set)) {
@@ -190,7 +250,7 @@ async function composeLooks(library: string, t: Pick<Tools, 'texture' | 'webp' |
   }
   const packed = packLooks({
     about: `the shader of ${path.basename(out)}, put together from its materials' looks by the library's pro-ng/material/compose.js`,
-    picture: PICTURE,
+    picture: picture ?? PICTURE,
     materials: names.map((name, id) => ({ name, look: materials[name].look, call: scene.callOf(id), colour: list[id].colour })),
     vertexPars: scene.vertexPars,
     vertexMain: scene.vertexMain,
@@ -237,12 +297,13 @@ const run = (file: string, args: string[], env: Record<string, string | undefine
 const FLIPBOOKS = fileURLToPath(new URL('../tools/workshop/flipbooks.py', import.meta.url))
 
 // The tools a bake is handed; `bake` runs health's checks first, so each one found here works.
-export const tools = (root: string, shell: Record<string, string | undefined>, work: string): Tools => {
+export const tools = (root: string, shell: Record<string, string | undefined>, work: string, skip: ReadonlySet<Skip> = new Set()): Tools => {
   const { env, blender, library, gltfpack = 'gltfpack', magick = 'magick', basisu = 'basisu' } = resolve(root, shell)
   const carried = { ...env, PATCHWORK_LIBRARY: library }
   const into = (out: string) => fs.mkdirSync(path.dirname(out), { recursive: true })
   const t: Tools = {
     library,
+    skip,
     blender: args => run(blender, ['--background', ...args], carried),
     pack: (raw, out) => (into(out), run(gltfpack, ['-i', raw, '-o', out, '-cc', '-kn', '-km', '-ke', '-vpf', '-tw'], carried)),
     webp: (src, out, size) => (into(out), run(magick, [src, '-resize', `${size}x${size}!`, '-quality', '80', out], carried)),
@@ -269,6 +330,7 @@ export const tools = (root: string, shell: Record<string, string | undefined>, w
     flipbooks: file => run(blender, ['--background', '--python', FLIPBOOKS, '--', file], carried),
     scratch: name => path.join(work, name),
     texture: zip => texture(library, zip),
+    hdri: (name, size, out) => hdri(path.join(os.homedir(), 'patchwork-cache'), name, size, out),
     looks: spec => composeLooks(library, t, spec),
     // a garment's pieces have no material, and gltfpack drops the uv of a mesh with none: `-kv` keeps every
     // attribute. It rounds each mesh's points to a grid of that mesh's own, which parts two pieces at the
@@ -279,32 +341,62 @@ export const tools = (root: string, shell: Record<string, string | undefined>, w
       node: args => run(process.execPath, args, carried),
     }),
     items: spec => items(spec, { library, scratch: t.scratch, blender: t.blender }),
+    plants: spec => plants(spec, { scratch: t.scratch, ktx2: t.ktx2, magick: args => run(magick, args, carried) }),
+    section,
+  }
+  // every tool a section of its own, named by what it writes or reads (`named`); the tools that call others
+  // (`stack`, `looks`) call them through `t`, so theirs stand inside
+  const rel = (p: string) => path.relative(root, p)
+  const named: { [K in keyof Tools]?: (...a: Parameters<Extract<Tools[K], (...a: any[]) => any>>) => string } = {
+    blender: args => `blender ${args.includes('--python') ? path.basename(args[args.indexOf('--python') + 1]) : args.join(' ')}`,
+    pack: (_, out) => `pack ${rel(out)}`,
+    webp: (_, out) => `webp ${rel(out)}`,
+    ktx2: (_, out) => `ktx2 ${rel(out)}`,
+    mean: src => `mean ${rel(src)}`,
+    stack: (_, __, out) => `stack ${rel(out)}`,
+    flipbooks: file => `flipbooks ${rel(file)}`,
+    texture: zip => `texture ${zip}`,
+    hdri: (_, __, out) => `hdri ${rel(out)}`,
+    looks: spec => `looks ${rel(spec.out)}`,
+    garment: spec => `garment ${spec.garment}`,
+    items: spec => `items ${rel(spec.sheet)}`,
+    plants: spec => `plants ${spec.name}`,
+  }
+  for (const [tool, name] of Object.entries(named)) {
+    const raw = (t as any)[tool]
+    ;(t as any)[tool] = (...a: any[]) => section((name as any)(...a), () => raw(...a))
   }
   return t
 }
 
-export const bake = async (game: string, root: string, shell: Record<string, string | undefined>) => {
+// the bake's stages, each a section: the health checks, the cc0 maps, the bake file
+export const bake = async (game: string, root: string, shell: Record<string, string | undefined>, skip: ReadonlySet<Skip> = new Set()) => {
   const file = path.join(root, 'games', game, 'assets', `${game}.bake.ts`)
   const hasFile = fs.existsSync(file)
   const cc0 = config(root, game)
   if (!hasFile && !cc0) throw new Error(`${game} has no bake: no ${path.relative(root, file)} or cc0-textures.json`)
   const needed = checks(root, shell).filter(c => c.for === 'bake' && (hasFile || c.name === 'library' || c.name === 'imagemagick'))
-  const failed = (await Promise.all(needed.map(async c => ({ name: c.name, ...await c.run() })))).filter(r => !r.ok)
-  if (failed.length) throw new Error(failed.map(r => `${r.name}: ${r.detail}${r.fix ? `\n  fix: ${r.fix}` : ''}`).join('\n'))
+  await section('health checks', async () => {
+    const failed = (await Promise.all(needed.map(async c => ({ name: c.name, ...await c.run() })))).filter(r => !r.ok)
+    if (failed.length) throw new Error(failed.map(r => `${r.name}: ${r.detail}${r.fix ? `\n  fix: ${r.fix}` : ''}`).join('\n'))
+  })
   const work = fs.mkdtempSync(path.join(os.tmpdir(), `bake-${game}-`))
   try {
-    const t = tools(root, shell, work)
-    for (const out of await cut(root, game, t)) console.log('wrote', path.relative(root, out))
-    if (hasFile) {
+    const t = tools(root, shell, work, skip)
+    if (cc0) await section('cc0 maps', async () => { for (const out of await cut(root, game, t)) console.log('wrote', path.relative(root, out)) })
+    if (hasFile) await section(path.basename(file), async () => {
       const { default: make } = await import(pathToFileURL(file).href) as { default: (t: Tools) => Promise<void> }
       await make(t)
-    }
+    })
   } finally { fs.rmSync(work, { recursive: true, force: true }) }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
-    await bake(process.argv[2] ?? '', process.cwd(), process.env)
+    // `--skip` read and taken out first, so a word not of SKIPS stops the bake before anything runs
+    const skip = skips(process.argv)
+    // the whole bake a section, its done line the bake's time
+    await section(`bake ${process.argv.slice(2).join(' ')}${skip.size ? ` --skip ${[...skip].join(',')}` : ''}`, () => bake(process.argv[2] ?? '', process.cwd(), process.env, skip))
   } catch (e) {
     console.error((e as Error).message)
     process.exit(1)

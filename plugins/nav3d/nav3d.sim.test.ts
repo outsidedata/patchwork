@@ -18,7 +18,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { boot, type Scene, type W } from '#engine/engine.ts'
+import { boot, type Row, type Scene, type W } from '#engine/engine.ts'
 import { load } from '#addons/scenemanager/scenemanager.addon.ts'
 import { scenemanager } from '#plugins/scenemanager/scenemanager.sim.ts'
 import { written } from '#plugins/loader/loader.sim.ts'
@@ -112,6 +112,9 @@ written(urls.doubled, JSON.stringify(doubled))
 written(urls.bare, JSON.stringify(bare))
 written(urls.spread, JSON.stringify(spread))
 written(urls.unspread, JSON.stringify(unspread))
+// The NPCs npc3d asks routes for: one naming no graph, one naming the curved stair's, one naming a graph there is not.
+written('/nav3d-sim-test/defs.json', JSON.stringify({ any: {}, climber: { graph: 'curved' }, lost: { graph: 'gone' } }))
+const any = { id: 0, kind: 'any', data: {} } as Row, climber = { id: 0, kind: 'climber', data: {} } as Row, lost = { id: 0, kind: 'lost', data: {} } as Row
 
 const BAKE = { area: [-20, -20, 20, 20], clearance: 0.5, around: 8, sample: 1, slope: 0.5, wade: 0.3 }
 const json = (url: string) => ({ type: 'json', url, preload: true })
@@ -119,7 +122,8 @@ const names = Object.keys(urls).filter(k => k !== 'land')
 const yard = {
   world: {
     seed: 7,
-    loader: { assets: Object.fromEntries(Object.entries(urls).map(([k, u]) => [k, json(u)])) },
+    defs: 'defs',
+    loader: { assets: { ...Object.fromEntries(Object.entries(urls).map(([k, u]) => [k, json(u)])), defs: json('/nav3d-sim-test/defs.json') } },
     terrain3d: { field: 'land' },
     shapes3d: { kinds: { wall: { shape: { box: { size: [6, 3, 0.4] } } } } },
     shipped: { plugins: ['gate'] },
@@ -129,7 +133,7 @@ const yard = {
     },
   },
   prefabs: { engine: { dt: DT }, scenemanager: { out: {} }, loader: {}, wall: { pos: [0, 0, 0], yaw: 0 }, lever: { open: false }, probe: {} },
-  actors: [{ is: 'scenemanager' }, { is: 'loader' }, { is: 'wall', pos: [0, 0, 0], yaw: 0 }, { is: 'lever' }, { is: 'probe' }],
+  actors: [{ is: 'scenemanager' }, { is: 'loader' }, { is: 'wall', pos: [0, 0, 0], yaw: 0 }, { is: 'wall', pos: [0, 0, 0], yaw: 0 }, { is: 'lever' }, { is: 'probe' }],
   plugins: ['scenemanager'],
 }
 
@@ -173,7 +177,7 @@ const throughWall = (a: number[], b: number[]) => {
 }
 const fixed = (p: number[]) => p.map(v => +v.toFixed(9))
 
-test('the bake puts a place off each corner of the wall grown by the clearance, and joins them by lines round it and never through it', async () => {
+test('the bake puts a place off each corner of the wall grown by the clearance, one where two walls share it, and joins them by lines round it and never through it', async () => {
   const w = await booted()
   const g = graphOf(w, 'field')
   expect(g.places.map(p => fixed(p.point.at))).toEqual([[-3.5, 0, -0.7], [3.5, 0, -0.7], [3.5, 0, 0.7], [-3.5, 0, 0.7]])
@@ -187,7 +191,8 @@ test('the bake puts a place off each corner of the wall grown by the clearance, 
     const [p, q] = pointsOf(wy)
     expect(wy.data!.nav3d!.cost).toBeCloseTo(Math.hypot(q[0] - p[0], q[2] - p[2]), 9)
   }
-  expect(g.blocks).toEqual([g.places.map(p => [p.point.at[0], p.point.at[2]])])
+  // Two walls stand on one spot: two blocks, and one place at each corner they share.
+  expect(g.blocks).toEqual([0, 1].map(() => g.places.map(p => [p.point.at[0], p.point.at[2]])))
 })
 
 test('a route from one side of the wall to the other goes round its end, and never through it', async () => {
@@ -293,10 +298,14 @@ test('a spline way is routed as any way, costs its length along its curve, carri
   expect(at[at.length - 1]).toBeGreaterThan(5)
   // npc3d's route over the one graph: the stair's step its spline, run the way the route crosses it.
   const only = (name: string) => Object.assign(Object.create(w), { world: { ...w.world, nav3d: { ...w.world.nav3d, graphs: { [name]: w.world.nav3d.graphs[name] } } } }) as W
-  expect(npcRoute(only('curved'), [0, 0, -0.5], [0, 4, 3])).toEqual([[0, 0, 0], { spline: { points: stair } }, [0, 4, 3]])
-  expect(npcRoute(only('curved'), [0, 4, 3.5], [0, 0, 0])).toEqual([[0, 4, 3], { spline: { points: [...stair].reverse() } }, [0, 0, 0]])
+  expect(npcRoute(only('curved'), [0, 0, -0.5], [0, 4, 3], any)).toEqual([[0, 0, 0], { spline: { points: stair } }, [0, 4, 3]])
+  expect(npcRoute(only('curved'), [0, 4, 3.5], [0, 0, 0], any)).toEqual([[0, 4, 3], { spline: { points: [...stair].reverse() } }, [0, 0, 0]])
   // A graph of lines hands npc3d its places.
-  expect(npcRoute(only('levels'), [0, 0, -0.5], [0, 4, 3])).toEqual([[0, 0, 0], [0, 4, 3], [0, 4, 3]])
+  expect(npcRoute(only('levels'), [0, 0, -0.5], [0, 4, 3], any)).toEqual([[0, 0, 0], [0, 4, 3], [0, 4, 3]])
+  // In a scene of many graphs, each NPC walks the one its definition names; one naming none, or one there is not, throws.
+  expect(npcRoute(w, [0, 0, -0.5], [0, 4, 3], climber)).toEqual([[0, 0, 0], { spline: { points: stair } }, [0, 4, 3]])
+  expect(() => npcRoute(w, [0, 0, -0.5], [0, 4, 3], any)).toThrow("npc3d's any names no graph")
+  expect(() => npcRoute(w, [0, 0, -0.5], [0, 4, 3], lost)).toThrow("npc3d's lost walks the graph gone")
 })
 
 test('a graph file of the wrong shape and a graph not named throw, naming them', async () => {
@@ -322,7 +331,7 @@ test('a graph whose places give their ground\'s up carries it on each step, the 
   // A graph whose places give none hands steps with none.
   expect(route(w, 'levels', [0, 4, 0.5], 'hall')!.every(s => !('normal' in s))).toBe(true)
   const only = Object.assign(Object.create(w), { world: { ...w.world, nav3d: { ...w.world.nav3d, graphs: { walls: w.world.nav3d.graphs.walls } } } }) as W
-  expect(npcRoute(only, [1, 0, 0.2], [0, 1.5, 0])).toEqual([
+  expect(npcRoute(only, [1, 0, 0.2], [0, 1.5, 0], any)).toEqual([
     { at: [1, 0, 0], normal: [0, 1, 0] }, { at: [0, 0, 0], normal: [S, S, 0] }, { at: [0, 1, 0], normal: [1, 0, 0] }, { at: [0, 1.5, 0], normal: [1, 0, 0] },
   ])
 })
@@ -355,7 +364,7 @@ test('a place with a moe is gone to at a spot of its own in each route, within m
   expect(spread.places.map(p => p.point.at)).toEqual([[0, 0, 0], [10, 2, 0], [20, 2, 0]])
   // npc3d's legs go to the spots too.
   const only = Object.assign(Object.create(w), { world: { ...w.world, nav3d: { ...w.world.nav3d, graphs: { spread: w.world.nav3d.graphs.spread } } } }) as W
-  const legs = npcRoute(only, [-1, 0, 0], [20, 2, 0])!
+  const legs = npcRoute(only, [-1, 0, 0], [20, 2, 0], any)!
   expect(legs).toHaveLength(4)
   expect(Math.abs((legs[1] as number[])[0] - 10)).toBeLessThanOrEqual(1)
   expect((legs[1] as number[])[1]).toBe(2)

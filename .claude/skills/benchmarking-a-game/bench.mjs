@@ -20,7 +20,7 @@
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { made, runFolder } from './testbed.mjs'
+import { label, made, runFolder } from './testbed.mjs'
 
 const args = process.argv.slice(2)
 const take = f => { const i = args.indexOf(f); if (i >= 0) args.splice(i, 1); return i >= 0 }
@@ -52,23 +52,26 @@ const read = file => { try { return JSON.parse(fs.readFileSync(path.join(out, fi
 
 const index = { ...made('bench', { deep, playtest }), game, scenes: [] }
 const page = [...(playtest ? ['--playtest'] : []), '--settle', '5', '--out', out]
-for (const s of scenes) {
+// A scene with more of the address (`beats?beat=salvage`) has no ticks run: rules-profile.ts boots the
+// scene on node with no page, and only the page reads the rest of the address.
+for (const at of scenes) {
+  const s = label(at), page_only = at.includes('?')
   const ok = {
-    ticks: run(`${s}.ticks.txt`, ['--experimental-strip-types', path.join(here, 'rules-profile.ts'), game, s, '30', '--out', out]),
-    cpu: run(`${s}.cpu.txt`, [path.join(here, 'scene-profile.mjs'), base, game, s, deep ? '20' : '10', ...page]),
-    gpu: run(`${s}.gpu.txt`, [path.join(here, 'gpu-profile.mjs'), base, game, s, ...page, ...(deep ? ['--each', '4', '--runs', '2'] : [])]),
+    ticks: page_only ? false : run(`${s}.ticks.txt`, ['--experimental-strip-types', path.join(here, 'rules-profile.ts'), game, at, '30', '--out', out]),
+    cpu: run(`${s}.cpu.txt`, [path.join(here, 'scene-profile.mjs'), base, game, at, deep ? '20' : '10', ...page]),
+    gpu: run(`${s}.gpu.txt`, [path.join(here, 'gpu-profile.mjs'), base, game, at, ...page, ...(deep ? ['--each', '4', '--runs', '2'] : [])]),
   }
-  index.scenes.push({ scene: s, ok, files: Object.fromEntries(['ticks', 'cpu', 'gpu'].filter(k => fs.existsSync(path.join(out, `${s}.${k}.json`))).map(k => [k, `${s}.${k}.json`])) })
+  index.scenes.push({ scene: s, address: at, ok, files: Object.fromEntries(['ticks', 'cpu', 'gpu'].filter(k => fs.existsSync(path.join(out, `${s}.${k}.json`))).map(k => [k, `${s}.${k}.json`])) })
   fs.writeFileSync(path.join(out, 'run.json'), JSON.stringify(index, null, 1))
 }
 
-const rows = index.scenes.map(({ scene, ok }) => {
+const rows = index.scenes.map(({ scene, address, ok }) => {
   const t = read(`${scene}.ticks.json`), c = read(`${scene}.cpu.json`), g = read(`${scene}.gpu.json`)
   const top = c?.owners.list[0]
   const saved = g?.taken[0]
   return {
     scene,
-    step: t ? `${t.step.mean.toFixed(3)} (95% ${t.step.p95.toFixed(3)}, most ${t.step.most.toFixed(3)})` : ok.ticks ? '?' : 'failed',
+    step: t ? `${t.step.mean.toFixed(3)} (95% ${t.step.p95.toFixed(3)}, most ${t.step.most.toFixed(3)})` : ok.ticks ? '?' : address?.includes('?') ? 'page only' : 'failed',
     work: c ? `${c.work.toFixed(2)} ms, ${top ? `${top.name} ${top.side} ${top.ms.toFixed(2)}` : ''}` : ok.cpu ? '?' : 'failed',
     frame: g ? `${g.asIs.fps.toFixed(1)} a second, ${g.asIs.ms.toFixed(2)} ms` : ok.gpu ? '?' : 'failed',
     costliest: saved ? `${saved.label}: ${saved.saved.toFixed(2)} ms` : '',

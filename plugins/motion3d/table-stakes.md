@@ -79,8 +79,8 @@ while running flinches from the spine up over the run; a hard turn leans the bod
 
 **Before.** A clip was bent onto a point only at a station; an attack went where its clip carried it.
 
-**Now.** A one-shot whose motion gives `warp: { until, reach, turn, accel }`, begun while the row has a
-`target`, turns toward it and goes as much further as its blow falls short, eased in and out over the time
+**Now.** A one-shot whose motion gives `warp: { until, reach, turn, accel, short }`, begun while the row has a
+`target`, turns toward it and goes as much further as its blow falls short of the place `short` metres before it, eased in and out over the time
 to its `until` (`"strike"` for every attack), no more than `reach` metres nor than `accel` allows before it. The demo's player targets the
 nearest dummy within its `lock`; every attack gives a warp.
 

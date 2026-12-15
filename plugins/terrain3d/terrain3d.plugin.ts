@@ -19,8 +19,19 @@
 //   maps         optional: `{ near, reach, step, small }`, full maps only for the layers the ground
 //                near the camera hits and a small copy of every layer (Near maps).
 //   mods         `ready`, the plugins whose share of a prepared place must be done (Prepared
-//                places), and `behaviors`, the plugins that deliver the words a ground layer may be
-//                of beside `map` (Ground layers).
+//                places), `behaviors`, the plugins that deliver the words a ground layer may be
+//                of beside `map` (Ground layers), and `bends`, the plugins that move the ground's drawn
+//                surface (Bends).
+//
+// Bends. Each plugin `world.terrain3d.mods.bends` names exports `bends(plugins)` → a Bend, or undefined
+// while it cannot bend yet: GLSL defining `float <at>(vec2 xz)`, the metres the drawn surface is moved up at
+// ground point xz, the uniforms it reads, bound to the material as they are so the plugin writes their values
+// each frame, and `step`, the metres its slope is read over. Every vertex of every ring is moved up by each
+// bend's height at its ground point, and its normal tipped by each bend's slope there, so the ground's look,
+// its lights and what it is shaded by follow the bent surface. Only what is drawn moves: the land, its
+// height and everything that stands on it are as they were. No material is made while a bend is not ready,
+// and a bend whose GLSL changes makes the material again. Each is listed (`provided`), before or after
+// terrain3d: its uniforms are the same objects every frame, so the ground reads them as they are.
 //
 // Baked rings. With `bake`, the ground's look is rendered into square textures round the camera, its
 // albedo and its normal-mapped normal, from the rings drawn, with the ground's own material, a strip at
@@ -187,14 +198,17 @@
 // ground unlit and unfogged as one of: 0 lit, as it is; 2 the weights, each layer its own hue; 3 the
 // top layer's warp; 4 the top layer's mip, blue 0 to red 8 and past; 5 the albedo; 6 the normal; 7
 // the biomes' shares, each biome its own hue; 8 the slope; 9 and 10 the albedo and the normal as a
-// bake writes them; 11 the baked rings, live ground grey and each ring its own hue, by how much it gives.
+// bake writes them; 11 the baked rings, live ground grey and each ring its own hue, by how much it gives;
+// 12 the bends (Bends), grey by the metres the surface is moved, up or down, black none to white 0.25 m, red
+// by the rise a metre of the bends' slope, none to all at 1.
 // A testbed sets it; no game does. The ground carries every biome's share too, for view 7.
 //
 // It hands out `land`, the client's own, which the brush strokes, made again from each new content
 // with the unsaved strokes the file does not hold yet (`terrain3d.sim.ts`); `rings`, where each ring stands
 // (`at` its middle and `half` its half width in metres, `cell`, and its `mesh`); `building()`, how far
 // the rebuild in hand has got, `{ done, total }` units, or undefined; `shown()`, whether the rings are
-// on the scene; `prepare(x, z)`, `prepared()` and `unprepare()` (Prepared places); `task(url, input)`
+// on the scene; `made()`, how many times the rings on the scene have changed (each swap of built rings, and the rings
+// put on the scene), which its `still` mod for shadow3d hands on (`terrain3d.shadow3d.ts`); `prepare(x, z)`, `prepared()` and `unprepare()` (Prepared places); `task(url, input)`
 // (Workers); `bake(meshes, x, z, cover)` and `baked()` (Baked rings); `focus(x, z)` (Near maps);
 // `carry(list)` (What the ground carries); and `ground`, once there is a land: `{ height, raw, depth, at, cover, drivers, mark, ramp,
 // rules, edits, ray, mix, layers, shown, prepare, prepared, unprepare, task }` over this client's
@@ -203,11 +217,19 @@
 // biome's share there by name, `layers(x, z)` each ground layer's weight there by name, `shown()`,
 // `prepare(x, z)`, `unprepare()` and `task` as above, and
 // `prepared()` the place in hand's `at`, or undefined. `close` takes the rings off the scene and disposes
-// every geometry and the material.
+// every geometry and the material. Each ring's mesh carries `userData.decal = 'land'`, decal3d's word
+// for it, delivered by `terrain3d.decal3d.ts`, so a mark pressed into the land is cut again from the
+// ring's new triangles when the ring is rebuilt, and is never hung from a mesh that swaps its geometry.
 import type * as THREE from 'three'
 import type { Plugins } from '#engine/browser.ts'
 import { ahead, modsOf, provided } from '#addons/scenemanager/scenemanager.addon.ts'
-import { land as landFrom, type Edge, type Field, type Land, type Rule } from './terrain3d.sim.ts'
+import { land as landFrom, type Edge, type Field, type Heights, type Land, type Picture, type Rule } from './terrain3d.sim.ts'
+
+// Whether two lands' heightmaps read the same pictures.
+const sameHeights = (a: Heights, b: Heights) => {
+  const ka = Object.keys(a), kb = Object.keys(b)
+  return ka.length === kb.length && ka.every(k => a[k] === b[k])
+}
 import { biomeNames, build as buildRing, finish, layoutOf, slotsOf, vertexRules, type Arrays, type Build, type Layout, type Slots } from './terrain3d.rings.ts'
 import { glsl, wordOf, type GroundLayer } from './terrain3d.warp.ts'
 import { baker, bakeUniforms, checkBake, type BakeSettings, type Baker } from './terrain3d.bake.ts'
@@ -229,6 +251,10 @@ export type Read = {
 }
 export type LayerWord = (layers: { layer: GroundLayer; k: number }[]) => Read | undefined
 export type Behaviors = (plugins: Plugins) => Record<string, LayerWord>
+// A bend of the ground (Bends): GLSL defining `float <at>(vec2 xz)`, the metres the ground's surface is
+// moved up at ground point xz, and the uniforms it reads; `step` the metres its slope is read over.
+export type Bend = { glsl: string; at: string; step: number; uniforms: Record<string, THREE.IUniform> }
+export type Bends = (plugins: Plugins) => Bend | undefined
 // The signature every layer's read has.
 export const READ = '(vec3 p, vec3 n, vec3 dpx, vec3 dpy, vec3 wv, float wt, out vec3 alb, out vec3 nrm, out float rough, out float ao)'
 
@@ -314,7 +340,7 @@ const NOISE = [
 
 // The ground's look, as a render3d surface (Ground layers), and each word's read of its layers.
 // `uniforms` gets the two texture arrays, their size, each layer's switch and every word's own.
-function look(f: Field, slots: Slots, THREE: typeof import('three'), uniforms: Record<string, THREE.IUniform>, bake: BakeSettings | undefined, maps: Maps | undefined, meshRings: number, words: Record<string, LayerWord>): { uniforms: Record<string, THREE.IUniform>; vertex: Record<string, string>; fragment: Record<string, string>; reads: Read[] } | undefined {
+function look(f: Field, slots: Slots, THREE: typeof import('three'), uniforms: Record<string, THREE.IUniform>, bake: BakeSettings | undefined, maps: Maps | undefined, meshRings: number, words: Record<string, LayerWord>, bends: Bend[]): { uniforms: Record<string, THREE.IUniform>; vertex: Record<string, string>; fragment: Record<string, string>; reads: Read[] } | undefined {
   const n6 = (v: number) => v.toFixed(6)
   const rgb = (c: string) => { const k = new THREE.Color(c); return `vec3(${n6(k.r)}, ${n6(k.g)}, ${n6(k.b)})` }
   const value = (s: number) => `tdVal[${s >> 2}].${'xyzw'[s & 3]}`
@@ -431,9 +457,18 @@ function look(f: Field, slots: Slots, THREE: typeof import('three'), uniforms: R
     '  if (tdVt > 0.0) { float tdCover; tdBC = tdRings(tdP.xz, tdDx, tdDy, tdCover, tdBN, tdRingAt); tdVt *= tdCover; }',
     '}',
   ] : ['float tdVt = 0.0, tdRingAt = -1.0; vec3 tdBC = vec3(0.0), tdBN = tdGeo;']
+  // per pixel, the ground's own normal tipped by every bend's slope at the fragment's ground point, so the
+  // shape a bend gives is drawn at every pixel, however far apart the vertices it moves
+  const bentPixel = bends.length ? [
+    '{ vec2 tdBg = vec2(0.0);',
+    ...bends.map(b => `  { float s = ${n6(b.step)}; tdBg += vec2(${b.at}(tdP.xz + vec2(s, 0.0)) - ${b.at}(tdP.xz - vec2(s, 0.0)), ${b.at}(tdP.xz + vec2(0.0, s)) - ${b.at}(tdP.xz - vec2(0.0, s))) / (2.0 * s); }`),
+    '  tdBentTilt = length(tdBg);',
+    '  tdGeo = normalize(tdGeo / max(tdGeo.y, 1e-4) - vec3(tdBg.x, 0.0, tdBg.y)); }',
+  ] : []
   const colours = [
     'vec3 tdP = vDressWorld;',
     'vec3 tdGeo = inverseTransformDirection(normalize(vNormal), viewMatrix);',
+    ...bentPixel,
     'float tdSlope = 1.0 - tdGeo.y;',
     'vec3 tdDx = dFdx(tdP), tdDy = dFdy(tdP);',
     A ? `vec4 tdVal[${A}]; tdValues(tdP.xz, tdVal);` : '',
@@ -468,6 +503,9 @@ function look(f: Field, slots: Slots, THREE: typeof import('three'), uniforms: R
     // what a bake writes: the albedo as c^(1/2.2), and the normal as n·0.5 + 0.5
     '  else if (tdDebug < 9.5) tdDbg = pow(max(tdC, vec3(0.0)), vec3(1.0 / 2.2));',
     '  else if (tdDebug < 10.5) tdDbg = tdN * 0.5 + 0.5;',
+    // the bends: grey by the metres the surface is moved, up or down, black none to white 0.25 m, red by the
+    // rise a metre of its slope, none to all at 1
+    bends.length ? '  else if (tdDebug > 11.5) { float t = clamp(tdBentTilt, 0.0, 1.0); tdDbg = vec3(clamp(abs(tdBentLift) / 0.25, 0.0, 1.0)) * (1.0 - t) + vec3(t, 0.0, 0.0); }' : '',
     // the rings: live grey, and the finest ring read green, blue, orange, red…, by how much of the
     // fragment the rings give
     `  else { vec3 rc = ${R ? Array.from({ length: R }, (_, i) => `tdRingAt < ${i}.5 ? ${pal(i, R)} : `).join('') : ''}vec3(0.55);`,
@@ -529,10 +567,17 @@ function look(f: Field, slots: Slots, THREE: typeof import('three'), uniforms: R
     'uniform float tdBakeOn; uniform vec4 tdBakeRect;',
   ] : []
   const lines = (list: string[]) => list.filter(Boolean).join('\n')
+  // The bends (Bends): the surface moved up by every bend's height at the vertex's ground point, and its
+  // normal tipped by every bend's slope there, read over its own step.
+  for (const b of bends) Object.assign(uniforms, b.uniforms)
+  const bent: Record<string, string> = bends.length ? {
+    begin_vertex: lines(['tdBentLift = 0.0;', ...bends.map(b => `tdBentLift += ${b.at}(position.xz);`), 'transformed.y += tdBentLift;']),
+  } : {}
   return {
     uniforms,
     vertex: {
-      common: lines(bakeVertex),
+      common: lines([...bakeVertex, ...(bends.length ? ['varying float tdBentLift;'] : []), ...bends.map(b => b.glsl)]),
+      ...bent,
       ...(R ? { fog_vertex: 'if (tdBakeOn > 0.5) gl_Position = vec4((position.x - tdBakeRect.x) / tdBakeRect.z, (tdBakeRect.y - position.z) / tdBakeRect.w, 0.0, 1.0);' } : {}),
     },
     fragment: {
@@ -541,6 +586,7 @@ function look(f: Field, slots: Slots, THREE: typeof import('three'), uniforms: R
         'uniform highp sampler2DArray tdCol;', 'uniform highp sampler2DArray tdNR;', 'uniform float tdRes;', `uniform float tdOn[${L}];`,
         'uniform highp sampler2DArray tdColS;', 'uniform highp sampler2DArray tdNRS;', `uniform float tdSlot[${L}];`, 'uniform float tdSmallOnly;',
         'vec3 tdN; float tdRough; float tdAO;', 'uniform float tdDebug;', 'vec3 tdDbg = vec3(0.0);',
+        ...(bends.length ? ['varying float tdBentLift; float tdBentTilt = 0.0;', ...bends.map(b => b.glsl)] : []),
         NOISE, glsl(g), read, ...rings,
       ]),
       // each word's own, and every layer's read, after everything three declares
@@ -573,6 +619,8 @@ export function terrain3d() {
   let field: Field | undefined
   let seen: { parts: unknown[]; text: string } | undefined
   let asked: string | undefined
+  // The heightmaps' pictures asked of the loader, so each is asked once.
+  const askedMaps = new Set<string>()
   // The material of the field's look as it now is, what its vertices carry, and the keys it was made
   // for; a material replaced while a ring still draws with it waits in `retired` until none does.
   let material: THREE.MeshStandardMaterial | undefined
@@ -581,6 +629,9 @@ export function terrain3d() {
   let carries = ''
   // each delivered word's read of the material's layers (Ground layers)
   let reads: Read[] = []
+  // the GLSL of the bends the material was made with (Bends)
+  let bentAs = ''
+  const bendsText = (plugins: Plugins) => modsOf<Bends>(plugins.wire.scene.world!, 'terrain3d', 'bends').map(b => b(plugins)?.glsl ?? '').join('\n')
   const wordsReady = () => reads.every(r => r.ready())
   const retired = new Set<THREE.Material>()
   let shown: (Shown | undefined)[] = []
@@ -605,6 +656,9 @@ export function terrain3d() {
   // scene that preloads has its first place done.
   let place: Place | undefined
   let onScene = false
+  // how many times the rings on the scene have changed: each swap of built rings, and the rings put on the scene
+  // (`made()`)
+  let made = 0
   // The workers (Workers): none until the first ring is asked for, and none at all where the page has
   // no `Worker`. Each ring asked of one is in flight under its id, with the worker building it, until
   // its arrays come back; `away` holds every build still in flight. `sent` is the land the workers hold.
@@ -668,6 +722,7 @@ export function terrain3d() {
     rings: [] as { at: number[]; half: number; cell: number; mesh: THREE.Mesh }[],
     building: () => (job ? { done: job.done, total: job.total } : undefined),
     shown: () => onScene,
+    made: () => made,
     prepare(x: number, z: number) {
       if (place) abandon(place.builds)
       place = { at: [x, z], land: undefined, versions: [], centres: [], builds: [], arrived: false, swapped: false, done: false }
@@ -769,13 +824,23 @@ export function terrain3d() {
         if (asked !== s.field) { asked = s.field; plugins.loader.load(s.field) }
         return
       }
+      // Every picture the field's heightmaps name, before the land is made from it.
+      const names = (f.heightmaps ?? []).map(h => h.map)
+      const pictures = names.map(n => plugins.loader.get(n) as Picture | undefined)
+      if (pictures.some(p => !p)) {
+        names.forEach((n, i) => { if (!pictures[i] && !askedMaps.has(n)) { askedMaps.add(n); plugins.loader.load(n) } })
+        return
+      }
+      const heights: Heights = Object.fromEntries(names.map((n, i) => [n, pictures[i]!]))
+      const repainted = !!me.land && !sameHeights(me.land.heights, heights)
       const { THREE: three, scene: on, camera } = plugins.render3d as { THREE: typeof import('three'); scene: THREE.Scene; camera?: THREE.PerspectiveCamera }
       scene = on
       prepare = o => plugins.render3d.prepare(o)
       const prior = seen?.text
-      if (changed(f) || (material && !looksAs(looks, f, baking))) remake(f, prior === undefined ? undefined : JSON.parse(prior), three, plugins)
-      // a word a layer is of was not ready when the land was made: the material is tried again
-      if (!material) clothe(f, three, plugins)
+      if (changed(f) || repainted || (material && !looksAs(looks, f, baking))) remake(f, prior === undefined || repainted ? undefined : JSON.parse(prior), heights, three, plugins)
+      // a word a layer is of, or a bend, was not ready when the land was made: the material is tried again;
+      // and a bend whose GLSL changed makes it again
+      if (!material || bentAs !== bendsText(plugins)) clothe(f, three, plugins)
       if (!material || !camera) return
       const x = s.static ? 0 : camera.position.x, z = s.static ? 0 : camera.position.z
       // A scene that preloads prepares the camera's own place first, and shows nothing until it is
@@ -953,7 +1018,7 @@ export function terrain3d() {
     if (sent && sent.land === l && current(sent.versions, l)) return
     sent = { land: l, versions: versionsOf(l) }
     const unsaved = (l.field.layers ?? []).map((_, k) => l.unsaved(k))
-    for (const p of pool!) p.worker.postMessage({ type: 'land', field: l.field, unsaved })
+    for (const p of pool!) p.worker.postMessage({ type: 'land', field: l.field, unsaved, heights: l.heights })
   }
 
   // A ring's arrays back from a worker, filled into its build if it is still wanted.
@@ -978,6 +1043,7 @@ export function terrain3d() {
     if (!onScene) {
       onScene = true
       for (const b of shown) if (b) scene?.add(b.mesh)
+      made++
     }
     place = undefined
   }
@@ -986,9 +1052,9 @@ export function terrain3d() {
   // layers reach when nothing but layers, or what of the look no vertex carries, changed; every ring
   // otherwise. A ring that stays is the new land's as it stands. A new look makes a new material,
   // which the rings draw with at once when they carry what it reads, and from the swap otherwise.
-  function remake(f: Field, prior: Field | undefined, three: typeof import('three'), plugins: Plugins) {
+  function remake(f: Field, prior: Field | undefined, heights: Heights, three: typeof import('three'), plugins: Plugins) {
     const was = me.land
-    const l = landFrom(f, was)
+    const l = landFrom(f, was, heights)
     me.land = l
     if (job) abandon(job.builds)
     job = undefined
@@ -1032,7 +1098,12 @@ export function terrain3d() {
     ahead(plugins.wire.scene, 'terrain3d', 'behaviors')
     const words: Record<string, LayerWord> = {}
     for (const b of modsOf<Behaviors>(plugins.wire.scene.world!, 'terrain3d', 'behaviors')) Object.assign(words, b(plugins))
-    const dressed = look(f, s, three, uniforms, bakeSettings, maps, layout!.rings.length, words)
+    // the bends: none made while any is not ready
+    provided(plugins.wire.scene, 'terrain3d', 'bends')
+    const bends = modsOf<Bends>(plugins.wire.scene.world!, 'terrain3d', 'bends').map(b => b(plugins))
+    if (bends.some(b => !b)) return
+    bentAs = bendsText(plugins)
+    const dressed = look(f, s, three, uniforms, bakeSettings, maps, layout!.rings.length, words, bends as Bend[])
     if (!dressed) return
     const { reads: got, ...surface } = dressed
     const made = plugins.render3d.dress(new three.MeshStandardMaterial({ roughness: f.ground.roughness ?? 0.9, metalness: 0 }), { surface }) as THREE.MeshStandardMaterial
@@ -1336,6 +1407,8 @@ export function terrain3d() {
       } else {
         mesh = new three.Mesh(g, material)
         mesh.receiveShadow = true
+        // decal3d's word for it, which `terrain3d.decal3d.ts` delivers: a mark on the land outlives a ring's rebuild
+        mesh.userData.decal = 'land'
         // Off the scene until a preloading scene's first place is done; `settle` puts it on with the rest.
         if (onScene) scene!.add(mesh)
       }
@@ -1346,6 +1419,7 @@ export function terrain3d() {
     me.carry(shown.flatMap((b, k) => (b ? [{ k, C: b.C, grid: grids.get(k) }] : [])))
     if (j.from) j.from.swapped = true
     job = undefined
+    made++
     me.rings = shown.map((b, k) => ({ at: [b!.C[0] * c0, b!.C[1] * c0], half: rings[k].H * c0, cell: rings[k].m * c0, mesh: b!.mesh }))
     retire()
   }

@@ -202,6 +202,34 @@ test('a body held to a point of a space is drawn on it as the page draws the spa
   close(held(root, prop), grip)
 })
 
+test('a tilted body is drawn at its row\'s tilt every frame, a tilt that follows none at the same yaw included, and the afterTick tilts it no further', async () => {
+  const { p, root } = await page()
+  const rider = { pos: [1, 2, 3], yaw: 0.6, activity: 'ride', motion: 'sit', state: 'act', clip: 'sit', clipT: 0.5, rate: 1, blend: 1, from: null, fromT: 0, tilt: [0, 0, 0, 1] }
+  p.wire.rows = [{ id: 2, kind: 'rider', data: rider }]
+  const yaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.6)
+  const drawn = () => root.getWorldQuaternion(new THREE.Quaternion())
+  const m = motion3d()
+  m.tick(p)
+  m.afterTick(p)
+  expect(Math.abs(drawn().dot(yaw))).toBeCloseTo(1, 9)
+  // Leaned 30° about x, the yaw as it was.
+  const lean = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 6)
+  rider.tilt = lean.toArray()
+  const want = lean.clone().multiply(yaw)
+  for (let i = 0; i < 2; i++) {
+    m.tick(p)
+    expect(Math.abs(drawn().dot(want))).toBeCloseTo(1, 9)
+    m.afterTick(p)
+    expect(Math.abs(drawn().dot(want))).toBeCloseTo(1, 9)
+  }
+  // Upright again.
+  rider.tilt = [0, 0, 0, 1]
+  m.tick(p)
+  m.afterTick(p)
+  expect(Math.abs(drawn().dot(yaw))).toBeCloseTo(1, 9)
+  close(root.getWorldPosition(new THREE.Vector3()).toArray(), [1, 2, 3])
+})
+
 test('an additive layer is laid on the pose the mixer leaves, by its clip\'s turn from its first frame at its weight, the same every frame', async () => {
   const { p, root } = await page()
   stage(p)

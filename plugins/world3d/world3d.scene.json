@@ -1,0 +1,959 @@
+{
+  "about": "world3d's defaults. A scene that lists world3d is handed to world3d's scene mod (world3d.scenemanager.ts) before it boots, and the mod lays `always` and then each block the place's world file names in `holds`, but those the scene's world.world3d.off names, under the scene: a value the scene gives stands, lists of mods are joined, a plugin is listed before or after the plugin it names when the scene does not list it, an actor is added when the scene has none of its `is`, `defs` becomes a list with the game's file first. `kinds` names a kind of the scene for a rule a plugin of world.scenemanager.mods.kinds hands out. `place` takes keys of the place's world file into the scene's world: { <world file key>: <scene world key> }. Every block is written out whole. `parts` names a field of the scene's world that holds a catalogue entry of the place: { \"<plugin>.<key>\": <part> } sets world.<plugin>.<key> to the place's entry of that part (`entry`, world3d.sim.ts). `ocean3d` is the sea of a place whose solver's terrain3d field gives one (its `ocean3d`, the sea's numbers, carried into the world file); it is laid before `terrain3d`, so its `seabed: true` stands, and lists terrain3d ahead of ocean3d.",
+  "always": {
+    "plugins": [
+      {
+        "name": "supershader3d",
+        "before": "world3d"
+      },
+      {
+        "name": "particle3d",
+        "before": "world3d"
+      },
+      {
+        "name": "shadow3d",
+        "after": "world3d"
+      },
+      {
+        "name": "render3d",
+        "after": "shadow3d"
+      }
+    ],
+    "world": {
+      "supershader3d": {
+        "mods": {
+          "looks": "world3d",
+          "behaviors": [
+            "world3d"
+          ]
+        }
+      },
+      "shapes3d": {
+        "mods": {
+          "shapes": [
+            "world3d"
+          ]
+        }
+      },
+      "nav3d": {
+        "mods": {
+          "graphs": [
+            "world3d"
+          ]
+        }
+      },
+      "lod3d": {
+        "mods": {
+          "hollows": [
+            "world3d"
+          ]
+        }
+      },
+      "shadow3d": {
+        "map": 4096,
+        "parts": {
+          "near": {
+            "at": [
+              0,
+              0
+            ],
+            "texels": 2048,
+            "half": 30,
+            "near": 1,
+            "far": 200,
+            "bias": -0.0003,
+            "normalBias": 0.03,
+            "blend": 4
+          },
+          "far": {
+            "at": [
+              2048,
+              0
+            ],
+            "texels": 2048,
+            "half": 60,
+            "near": 1,
+            "far": 200,
+            "bias": -0.0003,
+            "normalBias": 0.03,
+            "step": 10,
+            "turn": 0.02
+          },
+          "room": {
+            "at": [
+              1024,
+              2048
+            ],
+            "texels": 1024,
+            "near": 0,
+            "bias": -0.0003,
+            "normalBias": 0.03
+          }
+        },
+        "mods": {
+          "room": "world3d",
+          "still": [
+            "world3d"
+          ]
+        }
+      },
+      "scenemanager": {
+        "mods": {
+          "kinds": [
+            "particle3d"
+          ]
+        }
+      },
+      "particle3d": {
+        "effects": "world3d.effects"
+      },
+      "loader": {
+        "assets": {
+          "world3d.effects": {
+            "type": "json",
+            "url": "/plugins/world3d/world3d.effects.json",
+            "preload": true
+          }
+        }
+      }
+    },
+    "prefabs": {
+      "particle3d": {
+        "next": 1,
+        "live": []
+      },
+      "render3d": {
+        "camera": {
+          "fov": 50,
+          "near": 0.05,
+          "far": 2000,
+          "at": [
+            10,
+            7,
+            12
+          ],
+          "look": [
+            0,
+            1,
+            0
+          ]
+        },
+        "pixelRatio": 1,
+        "tone": "neutral",
+        "exposure": 1,
+        "shadows": "soft",
+        "ssr": {
+          "steps": 32,
+          "distance": 6,
+          "thickness": 0.3,
+          "roughness": 0.4
+        }
+      },
+      "start": {
+        "slot": 0
+      }
+    },
+    "actors": [
+      {
+        "is": "particle3d"
+      },
+      {
+        "is": "start",
+        "slot": 0
+      }
+    ],
+    "kinds": {
+      "particle3d": "particle3d"
+    }
+  },
+  "people": {
+    "plugins": [
+      {
+        "name": "crowd3d",
+        "before": "world3d"
+      },
+      {
+        "name": "anim",
+        "before": "world3d"
+      },
+      {
+        "name": "npc3d",
+        "before": "world3d"
+      },
+      {
+        "name": "nav3d",
+        "before": "world3d"
+      }
+    ],
+    "world": {
+      "npc3d": {
+        "mods": {
+          "route": "nav3d",
+          "behaviors": [
+            "world3d"
+          ]
+        }
+      },
+      "crowd3d": {
+        "rate": 30,
+        "kinds": [
+          "person"
+        ]
+      },
+      "world3d": {
+        "people": "person"
+      },
+      "scenemanager": {
+        "mods": {
+          "kinds": [
+            "npc3d",
+            "world3d"
+          ]
+        }
+      },
+      "defs": [
+        "world3d.kinds"
+      ],
+      "loader": {
+        "assets": {
+          "world3d.kinds": {
+            "type": "json",
+            "url": "/plugins/world3d/world3d.kinds.json",
+            "preload": true
+          }
+        }
+      }
+    },
+    "place": {
+      "crowd3d": "crowd3d"
+    },
+    "kinds": {
+      "person": "npc",
+      "npc3d": "npc3d",
+      "world3d": "world3d"
+    },
+    "prefabs": {
+      "npc3d": {
+        "time": 0,
+        "sounds": [],
+        "next": 1
+      },
+      "person": {
+        "pos": [
+          0,
+          0,
+          0
+        ],
+        "to": [
+          0,
+          0,
+          0
+        ],
+        "yaw": 0,
+        "speed": 0,
+        "since": 0,
+        "body": "castle_walker",
+        "clip": "idle",
+        "holding": {},
+        "look": 0,
+        "gaze": null,
+        "seen": [],
+        "noticing": {},
+        "facts": [],
+        "doing": "",
+        "until": 0,
+        "wake": 0,
+        "arrived": false,
+        "told": null,
+        "route": null,
+        "chains": [],
+        "activities": {},
+        "at": "",
+        "going": "",
+        "transfer": ""
+      },
+      "world3d": {
+        "peopled": false
+      }
+    },
+    "actors": [
+      {
+        "is": "npc3d"
+      },
+      {
+        "is": "world3d"
+      }
+    ]
+  },
+  "animals": {
+    "plugins": [
+      {
+        "name": "anim",
+        "before": "world3d"
+      },
+      {
+        "name": "animal3d",
+        "before": "world3d"
+      },
+      {
+        "name": "npc3d",
+        "before": "world3d"
+      },
+      {
+        "name": "nav3d",
+        "before": "world3d"
+      }
+    ],
+    "world": {
+      "npc3d": {
+        "mods": {
+          "route": "nav3d",
+          "behaviors": [
+            "world3d"
+          ],
+          "bodies": [
+            "animal3d"
+          ]
+        }
+      },
+      "world3d": {
+        "animals": {
+          "bear": "bear",
+          "bird": "bird",
+          "dog": "dog"
+        }
+      },
+      "walker": {
+        "kinds": {
+          "bear": {
+            "radius": 0.5,
+            "height": 1.4,
+            "accel": 6,
+            "turnRate": 5,
+            "turnMax": 5,
+            "gravity": 9.8,
+            "jumpH": 0,
+            "step": 0.5,
+            "maxSlope": 0.8,
+            "slopeBand": 0.1,
+            "slide": 2,
+            "wade": 0.8,
+            "span": 0.4,
+            "probe": 0.6,
+            "seekSpeed": 1
+          },
+          "bird": {
+            "radius": 0.15,
+            "height": 0.25,
+            "accel": 6,
+            "turnRate": 8,
+            "turnMax": 8,
+            "gravity": 9.8,
+            "jumpH": 0,
+            "step": 0.15,
+            "maxSlope": 0.8,
+            "slopeBand": 0.1,
+            "slide": 2,
+            "wade": 0.1,
+            "span": 0.1,
+            "probe": 0.2,
+            "seekSpeed": 1
+          },
+          "dog": {
+            "radius": 0.3,
+            "height": 0.8,
+            "accel": 6,
+            "turnRate": 6,
+            "turnMax": 6,
+            "gravity": 9.8,
+            "jumpH": 0,
+            "step": 0.3,
+            "maxSlope": 0.8,
+            "slopeBand": 0.1,
+            "slide": 2,
+            "wade": 0.5,
+            "span": 0.2,
+            "probe": 0.4,
+            "seekSpeed": 1
+          }
+        }
+      },
+      "anim": {
+        "kinds": {
+          "bear": {
+            "rig": "brown_bear-rig",
+            "item": "brown_bear",
+            "fade": 0.3,
+            "reads": {
+              "pos": "pos",
+              "yaw": "yaw",
+              "vel": "vel",
+              "grounded": "grounded",
+              "limp": "limp"
+            },
+            "measured": "brown_bear-table"
+          },
+          "bird": {
+            "rig": "crow-rig",
+            "item": "crow",
+            "fade": 0.2,
+            "reads": {
+              "pos": "pos",
+              "yaw": "yaw",
+              "vel": "vel",
+              "grounded": "grounded",
+              "limp": "limp"
+            },
+            "measured": "crow-table"
+          },
+          "dog": {
+            "rig": "labrador-rig",
+            "item": "labrador",
+            "fade": 0.25,
+            "reads": {
+              "pos": "pos",
+              "yaw": "yaw",
+              "vel": "vel",
+              "grounded": "grounded",
+              "limp": "limp"
+            },
+            "measured": "labrador-table"
+          }
+        }
+      },
+      "flyer3d": {
+        "kinds": {
+          "bird": {
+            "radius": 0.15,
+            "accel": 4,
+            "turnRate": 4,
+            "turnMax": 3,
+            "climb": 3,
+            "dive": 3,
+            "clearance": 2,
+            "ceiling": 8,
+            "bank": 0.5,
+            "bankMax": 0.7,
+            "pitch": 0.08,
+            "pitchMax": 0.4,
+            "lean": 4,
+            "perch": 0.4,
+            "seekSpeed": 5
+          }
+        },
+        "mods": {
+          "height": "terrain3d"
+        }
+      },
+      "scenemanager": {
+        "mods": {
+          "kinds": [
+            "animal3d",
+            "npc3d",
+            "world3d"
+          ]
+        }
+      },
+      "defs": [
+        "world3d.kinds"
+      ],
+      "loader": {
+        "assets": {
+          "world3d.kinds": {
+            "type": "json",
+            "url": "/plugins/world3d/world3d.kinds.json",
+            "preload": true
+          }
+        }
+      }
+    },
+    "kinds": {
+      "bear": "animal",
+      "dog": "animal",
+      "bird": "npc",
+      "npc3d": "npc3d",
+      "world3d": "world3d"
+    },
+    "prefabs": {
+      "npc3d": {
+        "time": 0,
+        "sounds": [],
+        "next": 1
+      },
+      "bear": {
+        "pos": [
+          0,
+          0,
+          0
+        ],
+        "to": [
+          0,
+          0,
+          0
+        ],
+        "yaw": 0,
+        "vel": [
+          0,
+          0,
+          0
+        ],
+        "grounded": true,
+        "sliding": false,
+        "speed": 0,
+        "want": [
+          0,
+          0
+        ],
+        "face": null,
+        "jump": false,
+        "side": 0,
+        "turned": 0,
+        "rig": "land",
+        "limp": false,
+        "rest": null,
+        "goal": null,
+        "stalled": 0,
+        "gap": null,
+        "pitch": 0,
+        "roll": 0,
+        "look": 0,
+        "gaze": null,
+        "seen": [],
+        "noticing": {},
+        "facts": [],
+        "doing": "",
+        "until": 0,
+        "wake": 0,
+        "arrived": false,
+        "told": null,
+        "route": null,
+        "since": 0,
+        "body": "brown_bear",
+        "clip": "Idle_Breathing_01",
+        "chains": [],
+        "activities": {},
+        "at": "",
+        "going": "",
+        "transfer": "",
+        "pace": 0,
+        "clips": {}
+      },
+      "bird": {
+        "pos": [
+          0,
+          0,
+          0
+        ],
+        "to": [
+          0,
+          0,
+          0
+        ],
+        "yaw": 0,
+        "vel": [
+          0,
+          0,
+          0
+        ],
+        "grounded": true,
+        "sliding": false,
+        "speed": 0,
+        "want": [
+          0,
+          0,
+          0
+        ],
+        "face": null,
+        "jump": false,
+        "side": 0,
+        "turned": 0,
+        "rig": "ground",
+        "limp": false,
+        "rest": null,
+        "goal": null,
+        "stalled": 0,
+        "gap": null,
+        "pitch": 0,
+        "roll": 0,
+        "look": 0,
+        "gaze": null,
+        "seen": [],
+        "noticing": {},
+        "facts": [],
+        "doing": "",
+        "until": 0,
+        "wake": 0,
+        "arrived": false,
+        "told": null,
+        "route": null,
+        "since": 0,
+        "body": "crow",
+        "clip": "Look",
+        "chains": [],
+        "activities": {},
+        "at": "",
+        "going": "",
+        "transfer": "",
+        "pace": 0,
+        "clips": {},
+        "walking": false
+      },
+      "dog": {
+        "pos": [
+          0,
+          0,
+          0
+        ],
+        "to": [
+          0,
+          0,
+          0
+        ],
+        "yaw": 0,
+        "vel": [
+          0,
+          0,
+          0
+        ],
+        "grounded": true,
+        "sliding": false,
+        "speed": 0,
+        "want": [
+          0,
+          0
+        ],
+        "face": null,
+        "jump": false,
+        "side": 0,
+        "turned": 0,
+        "rig": "land",
+        "limp": false,
+        "rest": null,
+        "goal": null,
+        "stalled": 0,
+        "gap": null,
+        "pitch": 0,
+        "roll": 0,
+        "look": 0,
+        "gaze": null,
+        "seen": [],
+        "noticing": {},
+        "facts": [],
+        "doing": "",
+        "until": 0,
+        "wake": 0,
+        "arrived": false,
+        "told": null,
+        "route": null,
+        "since": 0,
+        "body": "labrador",
+        "clip": "Idle",
+        "chains": [],
+        "activities": {},
+        "at": "",
+        "going": "",
+        "transfer": "",
+        "pace": 0,
+        "clips": {}
+      },
+      "world3d": {
+        "peopled": false
+      }
+    },
+    "actors": [
+      {
+        "is": "npc3d"
+      },
+      {
+        "is": "world3d"
+      }
+    ]
+  },
+  "bugs": {
+    "plugins": [
+      {
+        "name": "bugs3d",
+        "before": "world3d"
+      }
+    ],
+    "world": {
+      "bugs3d": {
+        "sheet": "bugs",
+        "blind": false,
+        "kinds": [
+          "bug"
+        ],
+        "swarms": [],
+        "scare": [
+          "player"
+        ],
+        "cut": 0.5,
+        "mods": {
+          "perches": [
+            "shapes3d"
+          ],
+          "behaviors": [
+            "shapes3d"
+          ],
+          "items": "item3d"
+        },
+        "webs": [],
+        "still": [
+          "caught"
+        ]
+      },
+      "world3d": {
+        "bugs": "bug"
+      },
+      "scenemanager": {
+        "mods": {
+          "kinds": [
+            "bugs3d",
+            "world3d"
+          ]
+        }
+      },
+      "defs": [
+        "world3d.kinds"
+      ],
+      "loader": {
+        "assets": {
+          "world3d.kinds": {
+            "type": "json",
+            "url": "/plugins/world3d/world3d.kinds.json",
+            "preload": true
+          }
+        }
+      }
+    },
+    "kinds": {
+      "bug": "bug",
+      "world3d": "world3d"
+    },
+    "prefabs": {
+      "bug": {
+        "bug": "",
+        "home": [
+          0,
+          0,
+          0
+        ],
+        "pos": [
+          0,
+          0,
+          0
+        ],
+        "head": [
+          0,
+          0,
+          1
+        ],
+        "up": [
+          0,
+          1,
+          0
+        ],
+        "state": "fly",
+        "aim": null,
+        "spot": null,
+        "tired": null,
+        "rest": 0,
+        "t": 0,
+        "phase": null,
+        "on": null,
+        "hover": 0,
+        "haunt": null
+      },
+      "world3d": {
+        "peopled": false
+      }
+    },
+    "actors": [
+      {
+        "is": "world3d"
+      }
+    ]
+  },
+  "things": {
+    "plugins": [
+      {
+        "name": "ui",
+        "after": "world3d"
+      }
+    ],
+    "world": {
+      "ui": {
+        "panels": {
+          "interaction": {
+            "anchor": "top-left",
+            "interaction": {
+              "style": "interaction",
+              "key": "E"
+            }
+          }
+        },
+        "styles": {
+          "interaction": {
+            "fontFamily": "Arial, sans-serif",
+            "fontSize": 20,
+            "fontWeight": "bold",
+            "fill": 16777215,
+            "stroke": {
+              "color": 0,
+              "width": 4,
+              "join": "round"
+            }
+          }
+        },
+        "mods": {
+          "behaviors": [
+            "world3d"
+          ]
+        }
+      },
+      "shapes3d": {
+        "mods": {
+          "carry": [
+            "world3d"
+          ]
+        }
+      },
+      "scenemanager": {
+        "mods": {
+          "kinds": [
+            "world3d"
+          ]
+        }
+      }
+    },
+    "actors": [
+      {
+        "is": "world3d"
+      }
+    ],
+    "kinds": {
+      "world3d": "world3d"
+    },
+    "prefabs": {
+      "world3d": {
+        "peopled": false
+      }
+    }
+  },
+  "hair": {
+    "plugins": [
+      {
+        "name": "gpgpu3d",
+        "after": "shadow3d"
+      },
+      {
+        "name": "hair3d",
+        "after": "gpgpu3d"
+      }
+    ],
+    "world": {
+      "gpgpu3d": {
+        "reach": 60
+      },
+      "hair3d": {
+        "mods": {
+          "skins": [
+            "world3d"
+          ],
+          "behaviors": [
+            "render3d"
+          ],
+          "keeper": "gpgpu3d",
+          "solids": "gpgpu3d"
+        }
+      }
+    },
+    "parts": {
+      "hair3d.hairs": "hairs"
+    }
+  },
+  "lights3d": {
+    "plugins": [
+      {
+        "name": "lights3d",
+        "after": "render3d"
+      }
+    ],
+    "place": {
+      "lights3d": "lights3d"
+    }
+  },
+  "terrain3d": {
+    "plugins": [
+      {
+        "name": "terrain3d",
+        "before": "render3d"
+      }
+    ],
+    "world": {
+      "terrain3d": {
+        "rings": [
+          {
+            "reach": 128,
+            "seg": 256
+          },
+          {
+            "reach": 512,
+            "seg": 256
+          },
+          {
+            "reach": 2048,
+            "seg": 256
+          },
+          {
+            "reach": 9000,
+            "seg": 180
+          }
+        ],
+        "shadowReach": 512,
+        "budget": 8,
+        "seabed": false
+      }
+    },
+    "parts": {
+      "terrain3d.field": "terrain3d"
+    }
+  },
+  "ocean3d": {
+    "plugins": [
+      {
+        "name": "terrain3d",
+        "before": "render3d"
+      },
+      {
+        "name": "ocean3d",
+        "before": "render3d"
+      }
+    ],
+    "world": {
+      "ocean3d": {
+        "mods": {
+          "land": "terrain3d",
+          "light": "skydome3d",
+          "wind": "skydome3d"
+        }
+      },
+      "terrain3d": {
+        "seabed": true
+      }
+    },
+    "prefabs": {
+      "ocean3d": {
+        "t": 0
+      }
+    },
+    "actors": [
+      {
+        "is": "ocean3d"
+      }
+    ],
+    "place": {
+      "ocean3d": "ocean3d"
+    }
+  }
+}

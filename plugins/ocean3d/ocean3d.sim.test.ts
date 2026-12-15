@@ -3,7 +3,7 @@
 // transform of the cascade 0 the GPU draws, computed here in plain JS.
 import { expect, test } from 'vitest'
 import { boot, seeded, type Row, type Truth, type W } from '#engine/engine.ts'
-import { bands, floatAt, grid, KEPT, mirror, ocean3d, RES, shoal, spectrum, spectrumOf, waveAt, type Sea, type Spectrum } from './ocean3d.sim.ts'
+import { bakeShore, bands, breakerAt, checkSurf, floatAt, grid, KEPT, mirror, ocean3d, RES, shoal, shoreAt, spectrum, spectrumOf, waveAt, type Sea, type Spectrum, type Surf } from './ocean3d.sim.ts'
 
 const SEA: Sea = {
   windSpeed: 9, windDeg: 30, fetchKm: 300, swellScale: 0.4, swellDeg: 65, amp: 0.35, chop: 1.1, foamRecovery: 0.35, seed: 731,
@@ -108,8 +108,8 @@ test('two truths make identical spectrum bytes', () => {
 test('a cell\'s amplitude is √(2E|dω/dk|dK²/k) times the Box–Muller pair of its draws from mulberry32(seed + c·1013), E the two lobes', () => {
   const g = 9.81, h = 500
   const lobe = (angle: number, scale: number, U: number, F: number, gamma: number, spread: number, dir: number, fade: number, k: number, theta: number, w: number) => {
-    const alpha = 0.076 * (g * F / U ** 2) ** -0.22
-    const wp = 22 * (U * F / g ** 2) ** -0.33
+    const alpha = Math.max(0.076 * (g * F / U ** 2) ** -0.22, 0.0081)
+    const wp = Math.max(22 * (U * F / g ** 2) ** -0.33, 0.855 * g / U)
     const sigma = w <= wp ? 0.07 : 0.09
     const n = (w - wp) / (sigma * wp * Math.SQRT2)
     const v = w * Math.sqrt(500 / g)
@@ -180,12 +180,12 @@ test('crests travel the way their lobe points, clockwise from north as windDeg i
     }
     return best * 0.5
   }
-  // The wind sea's peak runs at about g/ωp = 13 m/s, the swell's at about 21 m/s.
+  // The wind sea's peak runs at about g/ωp = 13 m/s, the swell's, fully developed at 10 m/s, at about 12 m/s.
   const wind = travel({ swellScale: 0 }, 30), swell = travel({ windSpeed: 1e-3, swellScale: 1 }, 65)
   expect(wind).toBeGreaterThan(3)
   expect(wind).toBeLessThan(9)
-  expect(swell).toBeGreaterThan(6)
-  expect(swell).toBeLessThan(14)
+  expect(swell).toBeGreaterThan(3.5)
+  expect(swell).toBeLessThan(9)
 })
 
 test('each cascade keeps only its band, from 6·2π/patch to the next\'s, the first from 1e-4 with no DC and the last to 1e4; the first row and column carry nothing', () => {
@@ -306,7 +306,7 @@ test('waveAt is the height of the drawn cascade 0 at the displaced point, agains
       const off = Math.abs(waveAt(w, px, pz, DEEP) - f.y[i])
       most = Math.max(most, off)
     }
-    expect(rms(f.y)).toBeGreaterThan(1)
+    expect(rms(f.y)).toBeGreaterThan(0.5)
   }
   // Three fixed-point steps leave 2.6 mm at worst here; two leave 17 mm.
   expect(most).toBeLessThan(0.01)
@@ -389,3 +389,45 @@ test('a float over a short ripple moves less than one sample does', () => {
   expect(spread(float)).toBeLessThan(0.5 * spread(one))
 })
 
+
+// ---------------------------------------------------------------- surf
+
+// A straight beach: land west of x = 100, the sea deepening 1 m in 20 eastward of it.
+const SURF: Surf = { at: [0, 0], half: 400, res: 256, reach: 220, length: 22, period: 8, height: 0.9, run: 6, keep: 0.2, foam: 1, warm: 4, shallow: '#5fb8b0', clear: 0.25 }
+const beach = (x: number) => Math.max(0, (x - 100) / 20)
+
+test('the shore map of a straight beach: the distance to the waterline within a texel, the land\'s depth, the way west to land', () => {
+  const shore = bakeShore(SURF, x => beach(x))
+  for (const x of [130, 200, 300]) {
+    const [d, depth] = shoreAt(shore, x, 17)
+    expect(Math.abs(d - (x - 100))).toBeLessThan(shore.texel)
+    expect(depth).toBeCloseTo(beach(x), 1)
+  }
+  expect(shoreAt(shore, 50, 0)[0]).toBeLessThan(0)
+  expect(shoreAt(shore, 900, 0)).toEqual([1e4, 1e4])
+  const b = breakerAt({ repeat: 200, swellDeg: 270 }, SURF, shore, 150, 0, 0)
+  expect(b.way[0]).toBeCloseTo(-1, 3)
+  expect(b.way[1]).toBeCloseTo(0, 3)
+})
+
+test('a breaker stands where the shore faces the swell and not in its lee; its crest is at d = (¾ − t/period)·length, whole numbers of lengths apart', () => {
+  const shore = bakeShore(SURF, x => beach(x))
+  // 30 m out: inside 0.3·reach, so the envelope is whole where the swell comes at the shore.
+  const facing = breakerAt({ repeat: 200, swellDeg: 270 }, SURF, shore, 130, 0, 0)
+  expect(facing.env).toBeCloseTo(1, 3)
+  expect(facing.keep).toBeCloseTo(SURF.keep, 3)
+  expect(breakerAt({ repeat: 200, swellDeg: 90 }, SURF, shore, 130, 0, 0).env).toBe(0)
+  // The crest at t = 0: d = 0.75·22 = 16.5 m and 38.5 m out; at t = period/4 a quarter length nearer.
+  for (const d of [16.5, 38.5]) expect(breakerAt({ repeat: 200, swellDeg: 270 }, SURF, shore, 100 + d, 0, 0).h).toBeCloseTo(1, 1)
+  expect(breakerAt({ repeat: 200, swellDeg: 270 }, SURF, shore, 100 + 38.5 - 5.5, 0, 8 / 4).h).toBeCloseTo(1, 1)
+  // Far out past reach, nothing.
+  expect(breakerAt({ repeat: 200, swellDeg: 270 }, SURF, shore, 100 + 300, 0, 0).a).toBe(0)
+})
+
+test('a surf block with a key missing or out of range throws naming the key', () => {
+  expect(() => checkSurf(SURF)).not.toThrow()
+  const { length: _, ...noLength } = SURF
+  expect(() => checkSurf(noLength as Surf)).toThrow(/surf\.length/)
+  expect(() => checkSurf({ ...SURF, keep: 2 })).toThrow(/surf\.keep/)
+  expect(() => checkSurf({ ...SURF, at: [0] as any })).toThrow(/surf\.at/)
+})

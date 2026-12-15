@@ -40,7 +40,7 @@
 // an M1 it read 204 ms of GPU a frame on a page making 27 frames a second, and 35 ms for one line.
 //   node gpu-profile.mjs <server base url> <game> <scene> [--each <s>] [--runs <n>] [--press <key>]…
 //        [--settle <s>] [--loading] [--ready <page expression>] [--after <steps>] [--still] [--out <folder>]
-import { made, open, runFolder, testbedFlags, usage, write } from './testbed.mjs'
+import { label, made, open, runFolder, testbedFlags, usage, write } from './testbed.mjs'
 
 const args = process.argv.slice(2)
 const testbed = testbedFlags(args, 'gpu-profile')
@@ -228,9 +228,9 @@ done(0)
 // run, and each thing taken away with its median, least and most saved, and how often the page threw.
 function save() {
   const ms = median(asIs.map(a => a.ms))
-  write(testbed.out, `${sceneName}.gpu.json`, {
+  write(testbed.out, `${label(sceneName)}.gpu.json`, {
     ...made('gpu', { each, runs, presses: testbed.presses, settle: testbed.settle, ready: testbed.ready, after: testbed.after, dpr: testbed.dpr, loading: testbed.loading, still: testbed.still, playtest: testbed.playtest }),
-    game, scene: sceneName, drawn, others, drawing, meshes,
+    game, scene: label(sceneName), address: sceneName, drawn, others, drawing, meshes,
     asIs: { ms, fps: 1000 / ms, runs: asIs },
     taken: [...rows].map(([label, r]) => ({
       label, kind: label.startsWith('every') ? 'every' : label.split(' ')[0],

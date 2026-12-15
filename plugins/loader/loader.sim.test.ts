@@ -8,7 +8,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { boot, type Scene } from '#engine/engine.ts'
-import { asset, def, json, loader, ready } from './loader.sim.ts'
+import { asset, def, defsOf, json, loader, ready } from './loader.sim.ts'
 
 const DT = 1 / 60
 
@@ -153,6 +153,26 @@ test('def is a kind\'s entry in the file the scene\'s world.defs names', async (
 test('def of a kind the file has no entry for, or in a scene naming no defs, throws', async () => {
   await expect(defined({ defs: 'monsters' }, 'cyberdemon')).rejects.toThrow('monsters has no definition of cyberdemon')
   await expect(defined({}, 'imp')).rejects.toThrow('the scene\'s world names no defs')
+})
+
+const moreDefs = { imp: { health: 1 }, cacodemon: { health: 400 } }
+const more = write('more.json', JSON.stringify(moreDefs))
+
+test('world.defs as a list: def is the entry of the first file that holds the kind, and defsOf every kind of every file, the first file\'s kept', async () => {
+  const twoFiles = async (read: (w: any) => any) => {
+    let got: any
+    const truth = boot({
+      world: { defs: ['monsters', 'more'], loader: { assets: { monsters: { type: 'json', url: defs, preload: true }, more: { type: 'json', url: more, preload: true } } } },
+      prefabs: { loader: {}, reader: {} },
+      actors: [{ is: 'loader' }, { is: 'reader' }],
+    }, { loader, reader: { tick(_me: any, _dt: number, w: any) { got = read(w) } } })
+    await loader.prepare(truth.rows.find(r => r.kind === 'loader')!, truth.world)
+    truth.step(DT)
+    return got
+  }
+  expect(await twoFiles(w => def(w, 'imp'))).toEqual(monsterDefs.imp)
+  expect(await twoFiles(w => def(w, 'cacodemon'))).toEqual(moreDefs.cacodemon)
+  expect(await twoFiles(w => defsOf(w))).toEqual({ ...monsterDefs, cacodemon: moreDefs.cacodemon })
 })
 
 test('an actor reads the same definition from its page\'s wire, once the loader row is prepared', async () => {

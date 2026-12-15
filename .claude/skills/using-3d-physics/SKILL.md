@@ -1,11 +1,11 @@
 ---
 name: using-3d-physics
-description: Use in core, or any clone of it, whenever a 3D thing moves, stands, falls, collides, is shot, drives, flies, goes limp or is stood in the way of — box3d bodies, box3dvehicle cars, walker bodies, hitscan3d shots, volley3d rounds, ragdoll3d, flight3d, interact, cover3d, shapes3d's walls, crates and posts, nav3d's routes round them — and whenever something clips through a floor, falls through the ground, walks through a wall, is not hit by a shot, or a structure, prop or building has to be solid or stood on. Also on "physics", "collision", "collider", "rigid body", "kinematic", "ground", "floor", "heightfield", "static", "solids", "bodies", "mods.ground", "mods.height", "mods.solids", "mods.props", "pathfinding", "navigation", "nav graph", "route".
+description: Use in core, or any clone of it, whenever a 3D thing moves, stands, falls, collides, is shot, drives, flies, goes limp or is stood in the way of — box3d bodies, box3dvehicle cars, walker bodies, flyer3d birds, swimmer3d fish and gators, hitscan3d shots, volley3d rounds, ragdoll3d, flight3d, interact, cover3d, shapes3d's walls, crates and posts, nav3d's routes round them — and whenever something clips through a floor, falls through the ground, walks through a wall, is not hit by a shot, or a structure, prop or building has to be solid or stood on. Also on "physics", "collision", "collider", "rigid body", "kinematic", "ground", "floor", "heightfield", "static", "solids", "bodies", "mods.ground", "mods.height", "mods.solids", "mods.props", "pathfinding", "navigation", "nav graph", "route".
 ---
 
 # 3D physics in core
 
-There is no single physics engine in core. Five plugins move or test things in 3D, each with its own
+There is no single physics engine in core. Six plugins move or test things in 3D, each with its own
 model, and each is handed the world it moves in — the ground, what stands in the way, what can be hit —
 through **mods** (`world.<p>.mods`, the Mods header of `addons/scenemanager/scenemanager.addon.ts`). No
 plugin knows another's shapes. A floor, a wall or a tree is solid to a plugin only if some mod hands it
@@ -23,6 +23,8 @@ these plugins is asked for in planning (`building-a-plugin`).
 | `box3dvehicle` (`plugins/box3dvehicle/`) | a car of real box3d rows: chassis, sphere wheels, wheel joints | server | its row + the part rows | cars, trucks, jeeps |
 | `walker` (`plugins/walker/walker.sim.ts`) | kinematic: a footprint stood on a height function, a circle pushed out of solids' footprints | server | the walking row | people, mechs, monsters, anything that walks |
 | `flight3d` (`plugins/flight3d/flight3d.sim.ts`) | stability-derivative airframe, stalling lift polar, gear springs | server | the plane row | planes |
+| `flyer3d` (`plugins/flyer3d/flyer3d.sim.ts`) | kinematic: a body held between a clearance and a ceiling over a height function, easing to the velocity it asks, banking and pitching | server | the flying row | birds, bats, bees, anything that flaps or hovers |
+| `swimmer3d` (`plugins/swimmer3d/swimmer3d.sim.ts`) | kinematic: a body held in the water between the bed's clearance and its draught under the surface, floating up at its buoyancy, riding the swell; `move` walks a row on walker until the water is deeper than its wade | server | the swimming row (`afloat`, `swimming`) | fish, gators, otters, divers, anything that swims or goes from land into water |
 | `ragdoll3d` (`plugins/ragdoll3d/ragdoll3d.plugin.ts`, `ragdoll3d.sim.ts`) | verlet points, sticks, joint limits; or, with `world.ragdoll3d.physics: true`, one box3d body per bone joined at its joints | verlet: **page only**, stepped once per sim step; physics: server, through box3d | verlet: the dying row's fields only; physics: a `bone` row per bone and a `bonejoint` row per joint | a body gone limp, of a kind `world.ragdoll3d.kinds` names |
 
 And four that test lines and places, or find ways between them, moving nothing:
@@ -83,6 +85,11 @@ plugins can contribute to it.
 | hitscan3d | `behaviors` | **many** | `behaviors() => { <word>: (shape, from, dir, far, grow) => {t, normal} \| undefined }` | hitscan3d's own `cylinder`, `capsule` |
 | volley3d | `shoot`, `bodies` | one | hitscan3d's shot; splash's bodies | rounds hit nothing |
 | flight3d | `ground` | one | `(w, x, z) => y` | never touches down, never crashes |
+| flyer3d | `height` | one | `(w, x, z) => y`, the water's surface where there is water | `airOf` throws `…names no world.flyer3d.mods.height` |
+| swimmer3d | `bed` | one | `(w, x, z) => y`, the bed under the water | `waterOf` throws `…names no world.swimmer3d.mods.bed` |
+| swimmer3d | `depth` | one | `(w, x, z) => metres of still water` | dry everywhere: `move` never swims |
+| swimmer3d | `surface` | one | `(w, x, z, span, depth) => { y, normal }` | still water at bed + depth, normal up |
+| swimmer3d | `wade`, `walk` | one each, both or neither | `(w, me) => metres \| undefined`; `(w, me, dt)`, walker's step | `move` is `swim`; one without the other throws |
 | ragdoll3d | `model`, `pose` (`ahead`), `gravity` | one | anim's model and pose; walker's gravity | throws |
 | ragdoll3d | `bodies` (server) | one | hitscan3d's bodies, for the rows not standing anim bodies | none |
 | ragdoll3d | `land`, `solids` | one | page ground; `(plugins, x, z, r) => circles` | no ground, no solids |
@@ -98,6 +105,10 @@ The providers core ships:
 | `plugins/terrain3d/terrain3d.box3d.ts` | `ground`: chunk [i, j] as a height field of `world.box3d.chunk.count`² `heightAt`s, `cell` apart |
 | `plugins/terrain3d/terrain3d.hitscan3d.ts` | `ground` from terrain3d's `ray` |
 | `plugins/terrain3d/terrain3d.flight3d.ts` | `ground` = `heightAt` (the water's surface where it floods) |
+| `plugins/terrain3d/terrain3d.flyer3d.ts` | `height` = `heightAt` (the water's surface where it floods, so a bird flies over a pond, not its bed) |
+| `plugins/terrain3d/terrain3d.swimmer3d.ts` | `bed` = `rawAt`, `depth` = `depthAt` |
+| `plugins/ocean3d/ocean3d.swimmer3d.ts` | `surface` = `floatAt` over the kind's `span`, the drawn sea and its swell |
+| `plugins/walker/walker.swimmer3d.ts` | `wade` = the row's walker kind's `wade`, `walk` = walker's `walk` on `groundOf` |
 | `plugins/terrain3d/terrain3d.nav3d.ts` | `height` = `rawAt`, `link` = whether a straight walk is within the bake's `slope` and `wade`, as a `ground` link costing the metres walked, and `behaviors` delivering `ground` |
 | `plugins/shapes3d/shapes3d.nav3d.ts` | `solids`: each shape in the bake's area as its footprint |
 | `plugins/terrain3d/terrain3d.box3dvehicle.ts` | `land`, `grip` and `drag` off the painted surface |
@@ -110,6 +121,7 @@ The providers core ships:
 | `plugins/shapes3d/shapes3d.hitscan3d.ts` | `solids`: its shapes a line may cross; `behaviors`: `box`, where a line meets it |
 | `plugins/shapes3d/shapes3d.cover3d.ts` | `solids`: its shapes; `behaviors`: `box`, the spot behind it |
 | `plugins/shapes3d/shapes3d.solids.ts` | `models`: a plain model of each of its kinds with a `look` |
+| `plugins/shapes3d/shapes3d.chasecamera3d.ts`, `plugins/terrain3d/terrain3d.chasecamera3d.ts` | `reach` (page): how far a ball the third-person camera's eye is goes along a line before it touches a shape, or the land (`world.chasecamera3d: { radius, step, mods: { reach: ['shapes3d', 'terrain3d'] } }`) |
 | `plugins/shapes3d/shapes3d.particle3d.ts` | `solids` (page): where a line first meets its boxes, planes, hyperplanes and cylinders, which particles of a layer with a `bounce` bounce off |
 | `plugins/shapes3d/shapes3d.box3d.ts` | `fixed`: every box, cylinder and plane as the solid solids draws of it, of its kind's `surface`, named by its row |
 | `plugins/shapes3d/shapes3d.gpgpu3d.ts` | `things` and `behaviors` (page): every box, plane, hyperplane and cylinder within gpgpu3d's reach, where the frame draws it, as things on the GPU of those four words, which gpuparticle3d's particles bounce off, fabric3d's cloths drape on and hair3d's locks are kept out of (`using-gpgpu3d`) |
@@ -305,13 +317,34 @@ the shooter saw them.
 volley3d rounds fly a closed-form arc (`g` per pattern) or turn toward a target by `seek`, and each step
 hand their segment to the `shoot` mod with `grow: radius` and the round's `hurt` (given to `fire`), so
 the body met is hurt; `splash` asks `bodies` and calls `hit` on each body near with the damage scaled by
-its distance, `what: 'splash'`. With hitscan3d as the mod, a round meets what a shot meets.
+its distance, `what: 'splash'`. With hitscan3d as the mod, a round meets what a shot meets. A round fired
+with `wait` sits unflown and undrawn that many seconds before it leaves. A gun of guns3d launches one
+through volley3d's `volley` flight word (`volley3d.guns3d.ts`): the round waits out the gun's own shot
+clip's release and leaves from where that clip hands it on, so the gun's round and the flight are one
+(demo_guns3d's RPG-7).
 
-## flight3d, ragdoll3d, interact, cover3d
+## flight3d, flyer3d, swimmer3d, ragdoll3d, interact, cover3d
 
 - **flight3d**: the airframe is priced from `world.flight3d.materials`; the gear are spring-dampers
   that only push. It crashes on a hard touchdown, a wheel pressed past its radius, a `touch` point under
   the ground or a swept path into it (`sweep` metres apart), all against the `ground` mod.
+- **flyer3d**: no row; a rule calls `fly(me, w, dt, airOf(w))` with `want` [x, y, z] set, or `seek(me,
+  w, goal, arrive, air)` first. `world.flyer3d.kinds.<kind>`: `radius`, `accel` and `turnRate` and
+  `lean` (rates a second), `turnMax` (rad/s), `climb` and `dive` (m/s), `clearance` and `ceiling`
+  (metres over the ground), `bank` (rad per rad/s), `bankMax`, `pitch` (rad per m/s), `pitchMax`,
+  `perch` (metres), `seekSpeed`. Under the clearance it is lifted at `climb`, never snapped; asked down
+  and not across it is not held, and at or under `perch` it settles (`grounded`), staying until asked
+  up or across. It meets no solids: what stands in its way is the ground's `height`.
+- **swimmer3d**: no row; a rule calls `swim(me, w, dt, waterOf(w))` with `want` [x, y, z] (or walker's
+  [x, z], asking nothing up or down) set, or `seek(me, w, goal, arrive, water)` first; a body that also
+  walks calls `move` instead, with `world.swimmer3d.mods: { wade: 'walker', walk: 'walker' }`, and is
+  walked while the water where it is and a `radius` ahead is no deeper than its walker kind's `wade`
+  (its row's `swimming` says which). `world.swimmer3d.kinds.<kind>`: `radius`, `accel`, `turnRate`,
+  `lean` (rates a second), `turnMax`, `rise` and `sink` (m/s), `buoyancy` (m/s up when asking nothing),
+  `float` (its draught under the surface), `clearance` (over the bed), `span` (the square the surface is
+  read over), `bank`, `bankMax`, `pitch`, `pitchMax`, `seekSpeed`. Afloat (`afloat`) and not asking
+  down, it rides the surface and leans with its swell. It meets no solids. npc3d's `swimmer` body
+  switches anim's stance by the definition's `stances: { walk, swim }`.
 - **ragdoll3d**: a rule calls `die(w, me, blow, hits)` on the step a body dies, which writes `limp`,
   `limpFor`, `blow` and `pose` on the dying row; `lie(me)` each step it lies and `rise(w, me)` when it
   stands again. Only rows of the kinds `world.ragdoll3d.kinds` names are its bodies, and a scene with
@@ -346,6 +379,8 @@ For each thing that must stop, carry or be hit, ask each plugin that meets it, o
 | be hit and hurt | hitscan3d | `bodies`, and a `hit(struck)` act on its kind |
 | carry or stop a box3d body or a car | box3d | `static`, `props`, `fixed` (shapes3d's shapes), or a static row |
 | be landed on by a plane | flight3d | `ground` |
+| be flown over and perched on by a bird | flyer3d | `height` |
+| be swum in, floated on and walked out of | swimmer3d | `bed`, `depth`, `surface`, and walker's `wade` and `walk` |
 | catch a limp body | ragdoll3d | `land`, `solids` |
 | hide a bot | cover3d | `solids` |
 | be met by what is moved on the GPU: bounce gpuparticle3d's particles, hold up fabric3d's cloth, keep hair3d's hair out, press grass3d's grass | gpgpu3d | `things` and `behaviors` on the page: shapes3d's shapes, terrain3d's land, each car's body and wheels, each walking body, a body's `capsules` (`using-gpgpu3d`) |
@@ -386,7 +421,10 @@ Beside each file, run one at a time with `yarn vitest run <file>`: `plugins/box3
 `plugins/walker/walker.sim.test.ts`,
 `plugins/box3dvehicle/box3dvehicle.sim.test.ts`, `box3dvehicle.plugin.test.ts`,
 `plugins/hitscan3d/hitscan3d.sim.test.ts`, `plugins/volley3d/volley3d.sim.test.ts`,
-`plugins/flight3d/flight3d.sim.test.ts`, `plugins/interact/interact.sim.test.ts`,
+`plugins/flight3d/flight3d.sim.test.ts`, `plugins/flyer3d/flyer3d.sim.test.ts`,
+`plugins/terrain3d/terrain3d.flyer3d.test.ts`, `plugins/swimmer3d/swimmer3d.sim.test.ts`,
+`plugins/terrain3d/terrain3d.swimmer3d.test.ts`, `plugins/ocean3d/ocean3d.swimmer3d.test.ts`,
+`plugins/walker/walker.swimmer3d.test.ts`, `plugins/interact/interact.sim.test.ts`,
 `addons/rewind/rewind.addon.test.ts`, `plugins/cover3d/cover3d.sim.test.ts`, and shapes3d's
 `shapes3d.hitscan3d.test.ts`, `shapes3d.walker.test.ts`, `shapes3d.cover3d.test.ts`,
 `shapes3d.box3d.test.ts` and `shapes3d.solids.test.ts`. A new mod gets `<a>.<p>.test.ts` beside it, booting a scene that

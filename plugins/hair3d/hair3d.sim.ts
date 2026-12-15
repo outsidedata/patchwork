@@ -157,8 +157,9 @@
 // and `pose()`, asked the moment the scene is drawn: the float texture its bones' matrices stand in, four
 // texels a bone, `first` the row of the texture its first copy's bones are in, or −1 where the texture is
 // three's own of one skeleton, `copies` how many copies of the skin are drawn, each copy's bones the row
-// after the one before, and `bind`, what takes a skinned place into the world. A word's behavior makes
-// one from a thing of its word.
+// after the one before, `bind`, what takes a skinned place into the world, and `bounds`, the sphere of the
+// world every copy of the skin stands in this frame (empty with none). A word's behavior makes one from a
+// thing of its word.
 //
 // Rooting. `rootsOf(hair, name, skin)` rolls where a hair's locks root on a skin: over each triangle,
 // density times its area of them (the part left over rolled), each at a point rolled on the triangle,
@@ -240,7 +241,7 @@ export type Skin = {
   triangles: Uint32Array
   frames: Frame[]
 }
-export type Pose = { bones: THREE.Texture; first: number; copies: number; bind: THREE.Matrix4 }
+export type Pose = { bones: THREE.Texture; first: number; copies: number; bind: THREE.Matrix4; bounds: THREE.Sphere }
 export type Skinned = { name: string; key: string; unit: number; frames(): Frame[]; skin(): Skin; pose(): Pose }
 // A skin as a `skins` mod hands it: what it is under its word, `{ skinned: <a three SkinnedMesh> }`.
 export type Thing = Record<string, unknown>

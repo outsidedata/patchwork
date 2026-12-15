@@ -19,8 +19,10 @@
 //   shoalDepth     metres of water over which the sea grows from shoalFloor of itself to all of it.
 //   repeat         seconds after which the sea is exactly itself again.
 //   weather        { windRef, floor }: how the sea follows the wind its `wind` mod hands it.
-//   mods           { wind, land, light } (`addons/scenemanager`'s mods): `wind` is this half's, the
-//                  others the browser half's (its header).
+//   mods           { wind, depth, land, light } (`addons/scenemanager`'s mods): `wind` and `depth` are
+//                  this half's, the others the browser half's (its header). `depth(w, x, z)` is the
+//                  land's still water, which the surf's shore map is baked from (terrain3d's).
+//   surf           the breakers (the browser half's header, Surf), checked by `checkSurf`.
 // Its other numbers are the browser half's.
 //
 // The weather. `wind(w)`, the mod a scene names in `world.ocean3d.mods.wind` (weather3d's,
@@ -40,7 +42,8 @@
 //          directionality 0.85, shortWaveFade 0.003;
 //   swell  angle swellDeg, scale swellScale, U max(1.3·windSpeed, 10), F 1e6, γ 7, spread 1,
 //          directionality 0.95, shortWaveFade 0.01.
-// Per lobe α = 0.076(gF/U²)^−0.22 and ωp = 22(UF/g²)^−0.33. A cell's ω is √(g·k·tanh(min(500k, 20)))
+// Per lobe α = max(0.076(gF/U²)^−0.22, 0.0081) and ωp = max(22(UF/g²)^−0.33, 0.855g/U): a fetch past a fully
+// developed sea (Pierson-Moskowitz) raises no more. A cell's ω is √(g·k·tanh(min(500k, 20)))
 // put on the nearest whole multiple m of 2π/repeat, so the sea repeats exactly every `repeat`
 // seconds; that one ω is used in S, in the spreading's r and in dω/dk, and a cell whose m is 0
 // carries nothing.
@@ -91,7 +94,9 @@
 //   waveAt(w, x, z, ground)   the height of the drawn surface over (x, z): it reads the depth once, at
 //                             (x, z), inverts the horizontal chop with three fixed-point steps on the
 //                             kept pairs' displacement, p ← (x, z) − shoal·chop·D(p), and returns
-//                             shoal·y(p).
+//                             shoal·y(p). With surf, inside its square: the depth is the shore map's,
+//                             the shoal times the keep share, the lip's move joins the inversion, and
+//                             the breaker's height is added, the trough held at −0.8·depth, as drawn.
 //   floatAt(w, x, z, span, ground)   `{ y, normal }` from waveAt at the four corners of a `span`
 //                             square, as terrain3d's `restsAt` samples: y their mean and the normal the
 //                             plane through them, so a float does not bob on ripples shorter than
@@ -180,8 +185,10 @@ const lobes = (sea: Sea): Lobe[] => [
 
 // One lobe's energy at |k| = k, travelling the way θ, of angular frequency ω.
 function lobeEnergy(l: Lobe, k: number, theta: number, w: number): number {
-  const alpha = 0.076 * math.pow((G * l.F) / (l.U * l.U), -0.22)
-  const wp = 22 * math.pow((l.U * l.F) / (G * G), -0.33)
+  // A fetch past the one that raises a fully developed sea raises no more: α and ωp stop at
+  // Pierson-Moskowitz's, 0.0081 and 0.855·g/U.
+  const alpha = Math.max(0.076 * math.pow((G * l.F) / (l.U * l.U), -0.22), 0.0081)
+  const wp = Math.max(22 * math.pow((l.U * l.F) / (G * G), -0.33), (0.855 * G) / l.U)
   const sigma = w <= wp ? 0.07 : 0.09
   const n = (w - wp) / (sigma * wp * Math.SQRT2)
   const v = w * Math.sqrt(DEPTH / G)
@@ -311,19 +318,191 @@ function surface(terms: ReturnType<typeof evolved>, x: number, z: number): [numb
   return [y, dx, dz]
 }
 
+
+// Surf (the plugin's header, Surf): breakers on every shore facing the swell, in place of the sea's own
+// waves, read off one shore map of the square `at` ± `half` at `res` texels, baked from the land's depth.
+// The page draws from that map and waveAt adds the same breaker from it, so a float rides the crest drawn.
+export type Surf = {
+  at: [number, number]; half: number; res: number
+  reach: number; length: number; period: number; height: number; run: number; keep: number; foam: number; warm: number
+  shallow: string; clear: number
+}
+const SURF: Record<Exclude<keyof Surf, 'at' | 'shallow'>, (v: number) => boolean> = {
+  half: v => v > 0, res: v => Number.isInteger(v) && v >= 16, reach: v => v > 0, length: v => v > 0, period: v => v > 0,
+  height: v => v >= 0, run: v => v >= 0, keep: v => v >= 0 && v <= 1, foam: v => v >= 0, warm: v => v >= 0, clear: v => v >= 0 && v <= 1,
+}
+// A surf block with a key missing or out of its range stops the scene, naming the key.
+export function checkSurf(surf: Surf) {
+  const at = surf.at
+  if (!Array.isArray(at) || at.length !== 2 || !at.every(Number.isFinite)) throw new Error(`ocean3d surf.at ${JSON.stringify(at)} is not [x, z]`)
+  if (typeof surf.shallow !== 'string') throw new Error(`ocean3d surf.shallow ${JSON.stringify(surf.shallow)} is not a colour`)
+  for (const [k, ok] of Object.entries(SURF)) {
+    const v = (surf as any)[k]
+    if (typeof v !== 'number' || !Number.isFinite(v) || !ok(v)) throw new Error(`ocean3d surf.${k} ${JSON.stringify(v)} is out of its range (the plugin's header, Surf)`)
+  }
+}
+
+// The shore map of a res × res grid of depths, `texel` metres apart: per texel [signed distance, depth],
+// the distance + over water and − over land, measured to the shoreline half a texel from the nearest
+// texel across it. Exact Euclidean distances
+// (Felzenszwalb and Huttenlocher), both ways: each wet texel to its nearest dry one, each dry to its
+// nearest wet. A grid with no land is 1e4 everywhere; with no water, −1e4.
+export function shoreMap(depths: Float32Array, res: number, texel: number): Float32Array {
+  const out = new Float32Array(res * res * 2)
+  const near = (site: (i: number) => boolean) => {
+    const INF = 1e20, g = new Float64Array(res * res), ny = new Int32Array(res * res).fill(-1)
+    const f = new Float64Array(res), d = new Float64Array(res), arg = new Int32Array(res)
+    const v = new Int32Array(res), z = new Float64Array(res + 1)
+    // One row of squared distances f, its lower envelope into d and the index of the parabola in arg.
+    const pass = (n: number) => {
+      let k = 0
+      v[0] = 0; z[0] = -INF; z[1] = INF
+      let first = f[0] < INF ? 0 : -1
+      if (first < 0) { for (let q = 0; q < n; q++) if (f[q] < INF) { first = q; break } }
+      if (first < 0) { d.fill(INF, 0, n); arg.fill(-1, 0, n); return }
+      v[0] = first
+      for (let q = first + 1; q < n; q++) {
+        if (f[q] >= INF) continue
+        let sx = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k])
+        while (sx <= z[k]) { k--; sx = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]) }
+        k++; v[k] = q; z[k] = sx; z[k + 1] = INF
+      }
+      k = 0
+      for (let q = 0; q < n; q++) {
+        while (z[k + 1] < q) k++
+        d[q] = (q - v[k]) * (q - v[k]) + f[v[k]]
+        arg[q] = v[k]
+      }
+    }
+    for (let x = 0; x < res; x++) {
+      for (let y = 0; y < res; y++) f[y] = site(y * res + x) ? 0 : INF
+      pass(res)
+      for (let y = 0; y < res; y++) { g[y * res + x] = d[y]; ny[y * res + x] = arg[y] }
+    }
+    const nx = new Int32Array(res * res).fill(-1), dist = new Float64Array(res * res)
+    for (let y = 0; y < res; y++) {
+      for (let x = 0; x < res; x++) f[x] = g[y * res + x]
+      pass(res)
+      for (let x = 0; x < res; x++) { dist[y * res + x] = d[x]; nx[y * res + x] = arg[x] }
+    }
+    // The nearest site of each texel: its column from the row pass, its row from that column's pass.
+    return (i: number): [number, number, number] | undefined => {
+      const x = nx[i]
+      if (x < 0 || dist[i] >= INF) return
+      const y = i - (i % res)
+      return [x, ny[y + x], Math.sqrt(dist[i])]
+    }
+  }
+  const dry = near(i => !(depths[i] > 0)), wet = near(i => depths[i] > 0)
+  for (let i = 0; i < res * res; i++) {
+    const isWet = depths[i] > 0
+    const n = isWet ? dry(i) : wet(i)
+    out[i * 2] = n ? (isWet ? 1 : -1) * Math.max(0, n[2] - 0.5) * texel : isWet ? 1e4 : -1e4
+    out[i * 2 + 1] = depths[i]
+  }
+  return out
+}
+
+export type Shore = { at: [number, number]; half: number; res: number; texel: number; map: Float32Array }
+// The shore map of the surf's square, baked from `depth` at each texel's middle.
+export function bakeShore(surf: Pick<Surf, 'at' | 'half' | 'res'>, depth: (x: number, z: number) => number): Shore {
+  const { at, half, res } = surf, texel = (2 * half) / res
+  const depths = new Float32Array(res * res)
+  for (let j = 0; j < res; j++) for (let i = 0; i < res; i++) depths[j * res + i] = depth(at[0] - half + (i + 0.5) * texel, at[1] - half + (j + 0.5) * texel)
+  return { at, half, res, texel, map: shoreMap(depths, res, texel) }
+}
+// The shore map read at (x, z) between its texels' middles, as the page's linear filter reads it, its
+// edge texels held past the edge: [distance, depth]; open ocean (1e4, 1e4) off the square.
+export function shoreAt(shore: Shore, x: number, z: number): [number, number] {
+  const { at, half, res, texel, map } = shore
+  const u = (x - at[0] + half) / texel - 0.5, v = (z - at[1] + half) / texel - 0.5
+  if (u < -0.5 || v < -0.5 || u > res - 0.5 || v > res - 0.5) return [1e4, 1e4]
+  const i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = v - j
+  const c = (n: number) => Math.min(res - 1, Math.max(0, n))
+  const i0 = c(i), i1 = c(i + 1), j0 = c(j), j1 = c(j + 1)
+  const r = (k: number) => {
+    const a = map[(j0 * res + i0) * 2 + k], b = map[(j0 * res + i1) * 2 + k], d = map[(j1 * res + i0) * 2 + k], e = map[(j1 * res + i1) * 2 + k]
+    return (a * (1 - fu) + b * fu) * (1 - fv) + (d * (1 - fu) + e * fu) * fv
+  }
+  return [r(0), r(1)]
+}
+// The way toward land at (x, z): the distance's falling gradient over one texel either side, unit
+// length, (0, 0) where it is flat.
+export function wayAt(shore: Shore, x: number, z: number): [number, number] {
+  const e = shore.texel
+  const gx = shoreAt(shore, x - e, z)[0] - shoreAt(shore, x + e, z)[0], gz = shoreAt(shore, x, z - e)[0] - shoreAt(shore, x, z + e)[0]
+  const l = math.hypot(gx, gz)
+  return l > 1e-6 ? [gx / l, gz / l] : [0, 0]
+}
+// The breaker's period, put on a whole fraction of `repeat` so it repeats with the sea.
+export const surfPeriod = (sea: Pick<Sea, 'repeat'>, surf: Pick<Surf, 'period'>) => sea.repeat / Math.max(1, Math.round(sea.repeat / surf.period))
+// The breaker at (x, z) and time t, before the lip moves it: its envelope, its height, how far it has
+// broken, the share of the sea's own waves kept, and the way to land (the distance's falling gradient
+// over one texel). The GLSL in the plugin is this, line for line.
+export function breakerAt(sea: Pick<Sea, 'repeat' | 'swellDeg'>, surf: Surf, shore: Shore, x: number, z: number, t: number) {
+  const [d, depth] = shoreAt(shore, x, z), [gx, gz] = wayAt(shore, x, z)
+  const sw = sea.swellDeg * (Math.PI / 180)
+  const exposed = smoothstep(-0.2, 0.6, math.sin(sw) * gx - math.cos(sw) * gz)
+  const env = (1 - smoothstep(0.3 * surf.reach, surf.reach, d)) * smoothstep(-surf.run, 0.5 * surf.run, d) * exposed
+  const a = surf.height * env
+  const breaking = smoothstep(0.5, 0.78, a / Math.max(depth, 0.05))
+  const age = fract(0.25 + d / surf.length + t / surfPeriod(sea, surf))
+  const front = 0.5 + (0.12 - 0.5) * breaking
+  let h: number
+  if (age > 1 - front) { const q = (age - 1 + front) / front; h = -1 + 2 * q * q * (3 - 2 * q) }
+  else { const q = age / (1 - front); h = 1 - 2 * q * q * (3 - 2 * q) }
+  const near = Math.max(0, 1 - Math.min(age, 1 - age) / 0.18)
+  return { env, a, h, depth, breaking, way: [gx, gz] as [number, number], lip: a * 0.6 * breaking * near * near, keep: 1 + (surf.keep - 1) * env }
+}
+// The shore map of the truth's surf, baked once from the `depth` mod (terrain3d's land) and kept per
+// truth; undefined with no surf or no land.
+const shores = new WeakMap<object, Shore | null>()
+// The `depth` mod: the still water's depth at (x, z), the land's own (terrain3d's `depthAt`).
+export type Depth = (w: W, x: number, z: number) => number
+export function shoreOf(w: W): Shore | undefined {
+  const surf = (w.world.ocean3d as Sea & { surf?: Surf }).surf
+  if (!surf) return
+  const key = w.world
+  let shore = shores.get(key)
+  if (shore === undefined) {
+    checkSurf(surf)
+    const depth = mod<Depth>(w.world, 'ocean3d', 'depth')
+    shore = depth ? bakeShore(surf, (x, z) => depth(w, x, z)) : null
+    shores.set(key, shore)
+  }
+  return shore ?? undefined
+}
+
 export function waveAt(w: W, x: number, z: number, ground: Ground): number {
-  const sea = w.world.ocean3d as Sea
-  const terms = evolved(spectrumOf(w), w.find('ocean3d').data.t / sea.repeat)
-  const s = shoal(sea, ground.depth(x, z))
+  const sea = w.world.ocean3d as Sea & { surf?: Surf }
+  const t = w.find('ocean3d').data.t
+  const terms = evolved(spectrumOf(w), t / sea.repeat)
   const amp = ampAt(w)
-  const side = s * sea.chop * amp
+  const shore = sea.surf && shoreOf(w)
+  // The point drawn over (x, z): found by three fixed-point steps back through the sideways moves, the
+  // sea's own and, with surf, the breaker's lip along the way to land. Where the surf's shore map
+  // stands its depth is the one read, as the page reads it.
+  // With no surf the depth is read once, at (x, z), as it always was.
+  const still = shore ? 0 : shoal(sea, ground.depth(x, z))
+  const at = (px: number, pz: number) => {
+    if (!shore) return { s: still, b: undefined }
+    const b = breakerAt(sea, sea.surf!, shore, px, pz, t)
+    const depth = b.depth < 1e4 ? b.depth : ground.depth(px, pz)
+    return { s: shoal(sea, depth) * b.keep, b: { ...b, depth } }
+  }
   let px = x, pz = z
   for (let i = 0; i < 3; i++) {
+    const { s, b } = at(px, pz)
     const [, dx, dz] = surface(terms, px, pz)
-    px = x - side * dx
-    pz = z - side * dz
+    const side = s * sea.chop * amp
+    px = x - side * dx - (b ? b.way[0] * b.lip : 0)
+    pz = z - side * dz - (b ? b.way[1] * b.lip : 0)
   }
-  return s * amp * surface(terms, px, pz)[0]
+  const { s, b } = at(px, pz)
+  const y = s * amp * surface(terms, px, pz)[0]
+  if (!b) return y
+  // A trough draws down no further than most of the water there, as the page draws it.
+  return Math.max(Math.max(y, -0.8 * b.depth) + b.a * b.h, -0.8 * b.depth)
 }
 
 export function floatAt(w: W, x: number, z: number, span: number, ground: Ground): { y: number; normal: [number, number, number] } {

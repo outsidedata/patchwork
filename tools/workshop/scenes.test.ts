@@ -8,7 +8,7 @@
 // manager laid out by JSON.stringify with its points laid by hand, written in place (the same numbers
 // byte for byte), turned, added, and left alone in a file that gives no such look.
 import { expect, test } from 'vitest'
-import { catalogue, fit, listed, points, set, spans } from './scenes.ts'
+import { catalogue, fit, listed, points, set, spans, unset } from './scenes.ts'
 
 const spread = JSON.stringify({
   world: {
@@ -203,4 +203,17 @@ test('set adds a missing key last in the deepest object the path reaches, on one
 test('set refuses a path through a value that is not an object, or past a list', () => {
   expect(() => set(ui, ['world', 'ui', 'styles', 'phase', 'fontSize', 'x'], 1)).toThrow(/fontSize is not an object/)
   expect(() => set(ui, ['world', 'ui', 'panels', 'phase', 'at', 5], 1)).toThrow(/past the end/)
+})
+
+test('unset takes a key out with its comma, first, middle, last or alone, the rest of the file byte for byte', () => {
+  const rig = '{\n "clips": {\n  "jab": {\n   "file": "a.fbx",\n   "ms": 300,\n   "markers": { "blow": ["strike-0.08", "strike+0.08"] }\n  },\n  "kick": { "file": "b.fbx", "rate": [[0, 2], ["100%", 1]] }\n }\n}\n'
+  expect(unset(rig, ['clips', 'jab', 'ms'])).toBe(rig.replace('\n   "ms": 300,', ''))
+  expect(unset(rig, ['clips', 'jab', 'markers'])).toBe(rig.replace(',\n   "markers": { "blow": ["strike-0.08", "strike+0.08"] }', ''))
+  expect(unset(rig, ['clips', 'jab', 'file'])).toBe(rig.replace('"file": "a.fbx",\n   ', ''))
+  expect(unset(rig, ['clips', 'kick', 'rate'])).toBe(rig.replace(', "rate": [[0, 2], ["100%", 1]]', ''))
+  const alone = unset(rig, ['clips', 'jab', 'markers', 'blow'])
+  expect(alone).toBe(rig.replace('{ "blow": ["strike-0.08", "strike+0.08"] }', '{}'))
+  expect(parse(alone).clips.jab.markers).toEqual({})
+  expect(unset(rig, ['clips', 'jab', 'none'])).toBe(rig)
+  expect(unset(rig, ['clips', 'nothing', 'ms'])).toBe(rig)
 })
