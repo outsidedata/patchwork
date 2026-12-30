@@ -11,8 +11,9 @@ import { boot, type Scene, type Truth, type W } from '#engine/engine.ts'
 import { load } from '#addons/scenemanager/scenemanager.addon.ts'
 import { scenemanager } from '#plugins/scenemanager/scenemanager.sim.ts'
 import { written } from '#plugins/loader/loader.sim.ts'
-import { contact, modelOf, rotate, type Flight, type Plane } from '#plugins/flight3d/flight3d.sim.ts'
+import { type Flight, type Plane } from '#plugins/flight3d/flight3d.sim.ts'
 import { heightAt, rawAt, type Field, type Program } from './terrain3d.sim.ts'
+import { land } from './terrain3d.flight3d.ts'
 
 const DT = 1 / 60
 const fieldOf = (program: Partial<Program>): Field => ({
@@ -26,7 +27,7 @@ const fieldOf = (program: Partial<Program>): Field => ({
 written('/terrain3d-flight3d-test/hills.json', JSON.stringify(fieldOf({})))
 written('/terrain3d-flight3d-test/sea.json', JSON.stringify(fieldOf({ sea: 2, flood: true })))
 
-// One plane, a light high-winged single on a nosewheel, and the row it starts as.
+// One plane, a light high-winged single, and the row it starts as.
 const flight: Flight = {
   gravity: 9.81,
   air: { density: 1.225, scaleHeight: 8500, calm: 0.5 },
@@ -43,22 +44,14 @@ const flight: Flight = {
         maxAileron: 0.3, maxElevator: 0.35, maxRudder: 0.35, aileronRate: 2, elevatorRate: 2, rudderRate: 2,
         rGyrRoll: 1.5, rGyrPitch: 1.4, rGyrYaw: 1.8, engineTorque: 474, engineInertia: 3, engineSpin: 283,
       },
-      gear: {
-        wheels: [
-          { at: [0, -1.14, -1.7], radius: 0.18, spring: 45000, damper: 3300, roll: 0.02, grip: 0.8, brake: false, steer: 0.17 },
-          { at: [-1.27, -1.1, 0.35], radius: 0.22, spring: 58000, damper: 6200, roll: 0.02, grip: 0.8, brake: true, steer: 0 },
-          { at: [1.27, -1.1, 0.35], radius: 0.22, spring: 58000, damper: 6200, roll: 0.02, grip: 0.8, brake: true, steer: 0 },
-        ],
-        brakeGrip: 0.5, sink: 3.5, retract: 0, drag: 0,
-        touch: [[-5.5, 0.87, -0.2], [5.5, 0.87, -0.2], [0, -0.965, -2.35], [0, -0.62, 0], [0, -0.35, 5.6]],
-      },
+      gear: { retract: 0 },
       look: { model: 'monoplane', spin: 40, airbrake: -0.52, gear: 0 },
     },
   },
 }
 const prefab: Plane = {
   type: 'monoplane', pos: [0, 0, 0], rot: [0, 0, 0, 1], vel: [0, 0, 0], spin: [0, 0, 0], aileron: 0, elevator: 0, rudder: 0,
-  pitch: 0, roll: 0, yaw: 0, throttle: 0, throttling: 0, airbrake: 0, brake: 0, gear: 1, gearDown: true, press: [], crashed: false, broken: [],
+  pitch: 0, roll: 0, yaw: 0, throttle: 0, throttling: 0, airbrake: 0, gear: 1, gearDown: true, crashed: false, broken: [],
 }
 
 const dir = mkdtempSync(join(tmpdir(), 'terrain3d-flight3d-'))
@@ -105,22 +98,15 @@ async function flown(name: string) {
   return { child, w: (globalThis as { terrain3dFlight3d?: W }).terrain3dFlight3d!, plane: () => child.rows.find(r => r.kind === 'flight3d')!.data }
 }
 
-// How far into the ground `height` gives the plane went: its centre, a touch point or a wheel.
-function into(w: W, p: Plane, height: (x: number, z: number) => number) {
-  const gear = modelOf(w.world.flight3d, p.type).gear
-  return Math.min(
-    p.pos[1] - height(p.pos[0], p.pos[2]),
-    ...gear.touch.map(t => { const at = rotate(p.rot, t).map((c, i) => c + p.pos[i]); return at[1] - height(at[0], at[2]) }),
-    ...contact(p, gear, height).press.map(c => -c),
-  )
-}
+// How far into the ground `height` gives the plane went: its centre.
+const into = (p: Plane, height: (x: number, z: number) => number) => p.pos[1] - height(p.pos[0], p.pos[2])
 
 test('a plane dived onto the hills crashes on the land and stays where it fell', async () => {
   const { child, w, plane } = await flown('hills')
   const p = plane()
   expect(p.crashed).toBe(true)
   const height = (x: number, z: number) => heightAt(w, x, z)
-  expect(into(w, p, height)).toBeLessThanOrEqual(1e-9)
+  expect(into(p, height)).toBeLessThanOrEqual(1e-9)
   expect(p.pos[1]).toBeGreaterThanOrEqual(height(p.pos[0], p.pos[2]) - 1e-9)
   const where = [...p.pos]
   run(child, 60)
@@ -132,7 +118,13 @@ test('a plane dived into a flooded sea crashes on the water\'s surface, far abov
   const p = plane()
   expect(p.crashed).toBe(true)
   expect(heightAt(w, p.pos[0], p.pos[2])).toBe(0)
-  expect(into(w, p, (x, z) => heightAt(w, x, z))).toBeLessThanOrEqual(1e-9)
+  expect(into(p, (x, z) => heightAt(w, x, z))).toBeLessThanOrEqual(1e-9)
   expect(p.pos[1]).toBeGreaterThan(-1)
   expect(rawAt(w, p.pos[0], p.pos[2])).toBeLessThan(-25)
+})
+
+test('the page\'s land is the ground terrain3d\'s browser half has, and undefined before it has come down', () => {
+  const ground = { height: () => 12 }
+  expect(land({ terrain3d: { ground } } as any)).toBe(ground)
+  expect(land({ terrain3d: {} } as any)).toBeUndefined()
 })

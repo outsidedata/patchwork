@@ -13,7 +13,7 @@ import { load } from '#addons/scenemanager/scenemanager.addon.ts'
 import { scenemanager } from '#plugins/scenemanager/scenemanager.sim.ts'
 import { written } from '#plugins/loader/loader.sim.ts'
 import { shapes as held } from '#plugins/shapes3d/shapes3d.sim.ts'
-import { interact, offered } from './world3d.sim.ts'
+import { interact, offered, opening } from './world3d.sim.ts'
 import { linksOf, used, type Interactive } from './world3d.interactions.ts'
 
 const DT = 1 / 60
@@ -190,4 +190,27 @@ test('a row before the gate pressing uses nothing: the gate stays shut', async (
   expect(interact(w, by)).toBeUndefined()
   steps(70)
   expect(w.all('world3d')[0].data.things.gate).toEqual({ state: 'shut', t: 1 })
+})
+
+test('an NPC at the shut door opens it and waits its clip; at it opening, the rest; at it open, nothing', async () => {
+  const { w, steps } = await booted()
+  const things = () => w.all('world3d')[0].data.things
+  expect(opening(w, 'door')).toBe(1)
+  expect(things().door).toEqual({ state: 'open', t: 0 })
+  steps(30)
+  // a second NPC comes to it opening: it is not used again, it waits the rest
+  expect(opening(w, 'door')).toBeCloseTo(0.5, 5)
+  expect(things().door.state).toBe('open')
+  steps(40)
+  expect(opening(w, 'door')).toBe(0)
+  expect(things().door).toEqual({ state: 'open', t: 1 })
+})
+
+test('an NPC at a gate a lever triggers opens the gate alone; a door the file has not throws', async () => {
+  const { w } = await booted()
+  const things = () => w.all('world3d')[0].data.things
+  expect(opening(w, 'gate')).toBe(1)
+  expect(things().gate).toEqual({ state: 'open', t: 0 })
+  expect(things().lever).toEqual({ state: 'shut', t: 1 })
+  expect(() => opening(w, 'cellar door')).toThrow('the place\'s interactions file has no cellar door')
 })

@@ -50,6 +50,38 @@ $ARGUMENTS
 
 You **MUST** consider the user input before proceeding (if not empty).
 
+## Hard Rules
+
+These hold at every step below, in every hook and skill a step invokes, and in every agent it launches, whose prompt
+carries them word for word. They win over anything else in this file.
+
+1. **Leaving this directory is expressly forbidden.** Stay in the one the session started in and everything beneath it. Never read, list,
+   search, run or write anything above it or beside it. Only two places outside it are open: this feature's own directory
+   (`FEATURE_DIR`), and a place the user told you to go to without being asked, that place and no other.
+2. **Looking at another spec is expressly forbidden.** No other feature's spec, plan, tasks, research or any other file of it is opened,
+   searched, quoted or used, wherever it is kept, git history included. Picking the next number reads the directory names
+   in the specs folder and nothing inside them.
+3. **Performance is expressly forbidden.** Every feature starts that way. Measuring it is forbidden, and so is bringing it
+   up in a question, a spec, a plan, a task, a test, a finding or a report. Speed, frame rate, timing, load, memory use
+   and cost are the same thing under other names, and are forbidden with it.
+   - **One thing lifts it:** the user's own original `/speckit-specify` description has the word "performance" in it.
+     Nothing else does: not a word that means the same, not a slow program, not a skill or a doc, and not the word
+     turning up in something Claude wrote.
+   - **The ban is written down.** `spec.md`, `plan.md` and `tasks.md` each carry the line
+     `**Performance**: EXPRESSLY FORBIDDEN` from their template. It is the one place the word appears. It stays, whole,
+     through every step, and no drift check takes it out. Put it back where it is missing. Only when the user said the
+     word does it become `**Performance**: ASKED FOR (A1)`, naming the ask that says it.
+4. **Reading only part of a file is expressly forbidden.** Every file the work changes, relies on or says anything about, whether code, a skill, a doc, a
+   config or one of this feature's own artifacts, is read from its first line to its last before it is changed or spoken
+   of. Skimming, grep, `head`, `tail`, a range of lines, an excerpt and an agent's summary are not reading. A search only
+   finds which file to open, and then that file is read whole. A file too long for one read is read in parts to its end.
+   Completeness comes before saving tokens, every time. Never do half the job, and never say what a file holds, or that
+   it was read, when it wasn't read whole.
+5. **Asking for any of this is expressly forbidden.** The answer is always no. Don't ask, offer, suggest or propose it, and don't list it as an
+   option or a next step. If you do, the user reverts every change and starts a new session. Permission is only ever in
+   the user's own words, given without being asked. Do the work with what is here. If an ask can't be finished that way,
+   the report says plainly that it isn't finished, and stops there.
+
 ## Pre-Execution Checks
 
 **Check for extension hooks (before checklist generation)**:
@@ -86,6 +118,46 @@ You **MUST** consider the user input before proceeding (if not empty).
     After emitting the block above you MUST actually invoke the hook and wait for it to finish before continuing. Run it the same way you would run the command yourself in this agent/session (the invocation may differ from the literal `{command}` id shown above, e.g. a skills-mode agent runs it as `/skill:speckit-...` or `$speckit-...`). Emitting the block alone does not run the hook.
 - If no hooks are registered or `.specify/extensions.yml` does not exist, skip silently
 
+## Only What Was Asked
+
+An item asks whether something in `## What was asked` is written clearly and whole. It never asks after a requirement
+the user didn't bring up: the examples below about accessibility, rate limits, fallbacks, rollback and the like
+show the form of an item, and are used only when an ask is about that very thing. `[Gap]` marks an ask the spec has
+missed, never a topic it could have covered.
+
+## Drift Check
+
+A separate agent checks what this step made against the user's own words. It never sees this session's reasons, and this session
+never checks itself in its place.
+
+`FEATURE_DIR/asked.md` holds those words: everything the user typed after `/speckit-specify`, and everything they have
+said about the feature since, word for word and nothing else. Add each new thing they say to its end as they say it. In
+a feature that has no `asked.md`, copy the **Input** line of `spec.md` into it first.
+
+1. **Before changing a file**, copy it as it is into `FEATURE_DIR/drift/checklist/before/`, under its own path. That
+   includes files a bake or a command is about to write.
+2. **When the work is finished**, write `FEATURE_DIR/drift/checklist/changes.diff`: the `diff -u` of every file the step
+   changed against its copy, and of every file it made against `/dev/null`. `git status` in core and in `games/` shows
+   any file you forgot. `asked.md` and `drift/` are never in it.
+3. **Launch the `speckit-drift-check` agent**, a new one every time, never a fork and never one that has already
+   answered. Its whole prompt is these three lines:
+
+   ```text
+   ASKED: <absolute path of asked.md>
+   TASK: Write the checklist the user asked for, in checklists/.
+   CHANGES: <absolute path of changes.diff>
+   ```
+
+   Nothing is added to it: no reason, no summary, no background, and not the Hard Rules.
+4. **`VERDICT: PASS`**: the step is done.
+5. **`VERDICT: FAIL`**: undo everything the step did, then do it over from its start, without the rows marked DRIFT and
+   with the rows marked MISSING, and check it again. Never patch the failed work instead of undoing it, never argue with
+   the verdict, and never go on without a PASS.
+
+**Undoing** puts back the copy of each file the step changed, and removes each file it made, one at a time, by its exact
+name. Never a wildcard, never a whole folder, and never `git reset`, `git checkout`, `git restore`, `git clean` or
+`git stash`: the user's own uncommitted work is in the same folders.
+
 ## Execution Steps
 
 1. **Setup**: Run `.specify/scripts/bash/check-prerequisites.sh --json --template checklist-template` from repo root and parse JSON for FEATURE_DIR, AVAILABLE_DOCS list, and TEMPLATE_CONTENT.
@@ -101,7 +173,7 @@ You **MUST** consider the user input before proceeding (if not empty).
    - Prefer precision over breadth
 
    Generation algorithm:
-   1. Extract signals: feature domain keywords (e.g., auth, latency, UX, API), risk indicators ("critical", "must", "compliance"), stakeholder hints ("QA", "review", "security team"), and explicit deliverables ("a11y", "rollback", "contracts").
+   1. Extract signals: feature domain keywords (e.g., auth, UX, API), risk indicators ("critical", "must", "compliance"), stakeholder hints ("QA", "review", "security team"), and explicit deliverables ("a11y", "rollback", "contracts").
    2. Cluster signals into candidate focus areas (max 4) ranked by relevance.
    3. Identify probable audience & timing (author, reviewer, QA, release) if not explicit.
    4. Detect missing dimensions: scope breadth, depth/rigor, risk emphasis, exclusion boundaries, measurable acceptance criteria.
@@ -110,7 +182,7 @@ You **MUST** consider the user input before proceeding (if not empty).
       - Risk prioritization (e.g., "Which of these potential risk areas should receive mandatory gating checks?")
       - Depth calibration (e.g., "Is this a lightweight pre-commit sanity list or a formal release gate?")
       - Audience framing (e.g., "Will this be used by the author only or peers during PR review?")
-      - Boundary exclusion (e.g., "Should we explicitly exclude performance tuning items this round?")
+      - Boundary exclusion (e.g., "Should we explicitly exclude accessibility items this round?")
       - Scenario class gap (e.g., "No recovery flows detected—are rollback / partial failure paths in scope?")
 
    Question formatting rules:
@@ -138,10 +210,8 @@ You **MUST** consider the user input before proceeding (if not empty).
    - tasks.md (if exists): Implementation tasks
 
    **Context Loading Strategy**:
-   - Load only necessary portions relevant to active focus areas (avoid full-file dumping)
-   - Prefer summarizing long sections into concise scenario/requirement bullets
-   - Use progressive disclosure: add follow-on retrieval only if gaps detected
-   - If source docs are large, generate interim summary items instead of embedding raw text
+   - Read each of these files in full, however long it is
+   - Write items from the files themselves, never from a summary of them
 
 6. **Generate checklist** - Use TEMPLATE_CONTENT as the structural template and create "Unit Tests for Requirements":
    - Create `FEATURE_DIR/checklists/` directory if it doesn't exist
@@ -169,7 +239,7 @@ You **MUST** consider the user input before proceeding (if not empty).
    - **Acceptance Criteria Quality** (Are success criteria measurable?)
    - **Scenario Coverage** (Are all flows/cases addressed?)
    - **Edge Case Coverage** (Are boundary conditions defined?)
-   - **Non-Functional Requirements** (Performance, Security, Accessibility, etc. - are they specified?)
+   - **Non-Functional Requirements** (Security, Accessibility, etc. - are they specified?)
    - **Dependencies & Assumptions** (Are they documented and validated?)
    - **Ambiguities & Conflicts** (What needs clarification?)
 
@@ -205,7 +275,7 @@ You **MUST** consider the user input before proceeding (if not empty).
    - "Are mobile breakpoint requirements defined for responsive layouts? [Gap]"
 
    Clarity:
-   - "Is 'fast loading' quantified with specific timing thresholds? [Clarity, Spec §NFR-2]"
+   - "Is 'large thumbnail' quantified with specific dimensions? [Clarity, Spec §FR-3]"
    - "Are 'related episodes' selection criteria explicitly defined? [Clarity, Spec §FR-5]"
    - "Is 'prominent' defined with measurable visual properties? [Ambiguity, Spec §FR-4]"
 
@@ -235,14 +305,13 @@ You **MUST** consider the user input before proceeding (if not empty).
 
    **Surface & Resolve Issues** (Requirements Quality Problems):
    Ask questions about the requirements themselves:
-   - Ambiguities: "Is the term 'fast' quantified with specific metrics? [Ambiguity, Spec §NFR-1]"
+   - Ambiguities: "Is the term 'recent' quantified with a specific number of days? [Ambiguity, Spec §FR-6]"
    - Conflicts: "Do navigation requirements conflict between §FR-10 and §FR-10a? [Conflict]"
    - Assumptions: "Is the assumption of 'always available podcast API' validated? [Assumption]"
    - Dependencies: "Are external podcast API requirements documented? [Dependency, Gap]"
    - Missing definitions: "Is 'visual hierarchy' defined with measurable criteria? [Gap]"
 
    **Content Consolidation**:
-   - Soft cap: If raw candidate items > 40, prioritize by risk/impact
    - Merge near-duplicates checking the same requirement aspect
    - If >5 low-impact edge cases, create one item: "Are edge cases X, Y, Z addressed in requirements? [Coverage]"
 
@@ -264,7 +333,9 @@ You **MUST** consider the user input before proceeding (if not empty).
 
 7. **Structure Reference**: Generate the checklist following the canonical template in `.specify/templates/checklist-template.md` for title, meta section, category headings, ownership note, notes section, and ID formatting. If template is unavailable, use: H1 title, purpose/created meta lines, an ownership note explaining that `[x]` means reviewer approval of requirements quality, `##` category sections containing `- [ ] CHK### <requirement item>` lines with globally incrementing IDs starting at CHK001, and notes that `/speckit-implement` reads checklist state but does not modify markers.
 
-8. **Report**: Output full path to checklist file, item count, and summarize whether the run created a new file or appended to an existing one. Summarize:
+8. **Run the Drift Check** (above) on everything this step made. Nothing is reported until it passes.
+
+9. **Report**: Output full path to checklist file, item count, and summarize whether the run created a new file or appended to an existing one. Summarize:
    - Focus areas selected
    - Depth level
    - Actor/timing
@@ -300,16 +371,6 @@ Sample items:
 - "Are authentication requirements consistent across all endpoints? [Consistency]"
 - "Are retry/timeout requirements defined for external dependencies? [Coverage, Gap]"
 - "Is versioning strategy documented in requirements? [Gap]"
-
-**Performance Requirements Quality:** `performance.md`
-
-Sample items:
-
-- "Are performance requirements quantified with specific metrics? [Clarity]"
-- "Are performance targets defined for all critical user journeys? [Coverage]"
-- "Are performance requirements under different load conditions specified? [Completeness]"
-- "Can performance requirements be objectively measured? [Measurability]"
-- "Are degradation requirements defined for high-load scenarios? [Edge Case, Gap]"
 
 **Security Requirements Quality:** `security.md`
 

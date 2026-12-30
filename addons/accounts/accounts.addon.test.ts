@@ -120,7 +120,7 @@ test('register makes an account and logs the connection in; a login on another c
   const a = open(g)
   step(g.truth, 2)
   expect(who(a.link)).toBeUndefined()
-  const made = await register(a.link, 'Bill', SECRET)
+  const made = await register(a.link, 'Ada', SECRET)
   expect(made).toEqual({ account: expect.any(String) })
   const uid = (made as { account: string }).account
   expect(who(a.link)).toBe(uid)
@@ -128,13 +128,13 @@ test('register makes an account and logs the connection in; a login on another c
   // and `account` reads it back off that seat.
   expect(g.logged.map(([u]) => u)).toEqual([uid])
   expect(account(g.logged[0][1] as any)).toBe(uid)
-  const [record] = await g.store.load('account', { name: 'bill' })
+  const [record] = await g.store.load('account', { name: 'ada' })
   expect(Object.keys(record).sort()).toEqual(['N', 'hash', 'keylen', 'name', 'p', 'r', 'salt', 'uid'])
-  expect(record).toMatchObject({ uid, name: 'bill', N: RULES.scrypt.N, keylen: RULES.scrypt.keylen })
+  expect(record).toMatchObject({ uid, name: 'ada', N: RULES.scrypt.N, keylen: RULES.scrypt.keylen })
   expect(record.salt).toHaveLength(RULES.scrypt.salt * 2)
 
   const b = open(g)
-  expect(await login(b.link, 'BILL', SECRET)).toEqual({ account: uid })
+  expect(await login(b.link, 'ADA', SECRET)).toEqual({ account: uid })
   expect(who(b.link)).toBe(uid)
 })
 
@@ -149,19 +149,19 @@ test('each account has a salt of its own, so one secret is two hashes', async ()
 
 test('a wrong secret and an unknown name are one answer, and neither logs in', async () => {
   const g = await start()
-  await register(open(g).link, 'bill', SECRET)
+  await register(open(g).link, 'ada', SECRET)
   const b = open(g)
-  expect(await login(b.link, 'bill', SECRET + 'x')).toEqual({ why: 'wrong' })
+  expect(await login(b.link, 'ada', SECRET + 'x')).toEqual({ why: 'wrong' })
   expect(await login(b.link, 'nobody', SECRET)).toEqual({ why: 'wrong' })
-  expect(await login(b.link, 'bill', 'x'.repeat(RULES.secret.max + 1))).toEqual({ why: 'wrong' })
+  expect(await login(b.link, 'ada', 'x'.repeat(RULES.secret.max + 1))).toEqual({ why: 'wrong' })
   expect(who(b.link)).toBeUndefined()
   expect(g.logged).toHaveLength(1)
 })
 
 test('a name is one account however it is cased, and two registers of it at once make one', async () => {
   const g = await start()
-  await register(open(g).link, 'bill', SECRET)
-  expect(await register(open(g).link, 'Bill', 'another-secret')).toEqual({ why: 'taken' })
+  await register(open(g).link, 'ada', SECRET)
+  expect(await register(open(g).link, 'Ada', 'another-secret')).toEqual({ why: 'taken' })
   const both = await Promise.all([register(open(g).link, 'ann', SECRET), register(open(g).link, 'ANN', SECRET)])
   expect(both.filter(r => 'account' in r)).toHaveLength(1)
   expect(both.filter(r => 'why' in r)).toEqual([{ why: 'taken' }])
@@ -180,42 +180,42 @@ test('a connection may ask limit.connection times a window, whatever it asks, an
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(1_000_000)
   const g = await start()
-  await register(open(g).link, 'bill', SECRET)
+  await register(open(g).link, 'ada', SECRET)
   const a = open(g)
   for (let i = 0; i < RULES.limit.connection; i++) {
     vi.setSystemTime(1_000_000 + i * 1000)
     expect(await login(a.link, `name${i}`, SECRET)).toEqual({ why: 'wrong' })
   }
-  expect(await login(a.link, 'bill', SECRET)).toEqual({ why: 'slow', wait: WINDOW - (RULES.limit.connection - 1) * 1000 })
+  expect(await login(a.link, 'ada', SECRET)).toEqual({ why: 'slow', wait: WINDOW - (RULES.limit.connection - 1) * 1000 })
   // Another connection is not held back by this one.
-  expect(await login(open(g).link, 'bill', SECRET)).toEqual({ account: expect.any(String) })
+  expect(await login(open(g).link, 'ada', SECRET)).toEqual({ account: expect.any(String) })
   // Once the oldest ask leaves the window, one more is let through.
   vi.setSystemTime(1_000_000 + WINDOW + 1)
-  expect(await login(a.link, 'bill', SECRET)).toEqual({ account: expect.any(String) })
+  expect(await login(a.link, 'ada', SECRET)).toEqual({ account: expect.any(String) })
 })
 
 test('a name may fail limit.name times a window from any connections, and a login that succeeds clears it', async () => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(5_000_000)
   const g = await start()
-  await register(open(g).link, 'bill', SECRET)
-  for (let i = 0; i < RULES.limit.name; i++) expect(await login(open(g).link, 'bill', 'wrong-secret')).toEqual({ why: 'wrong' })
+  await register(open(g).link, 'ada', SECRET)
+  for (let i = 0; i < RULES.limit.name; i++) expect(await login(open(g).link, 'ada', 'wrong-secret')).toEqual({ why: 'wrong' })
   // The right secret, on a fresh connection, is held back too: the name is being guessed at.
-  expect(await login(open(g).link, 'Bill', SECRET)).toEqual({ why: 'slow', wait: WINDOW })
+  expect(await login(open(g).link, 'Ada', SECRET)).toEqual({ why: 'slow', wait: WINDOW })
   // Another name is not.
   await register(open(g).link, 'ann', SECRET)
   expect(await login(open(g).link, 'ann', SECRET)).toEqual({ account: expect.any(String) })
   vi.setSystemTime(5_000_000 + WINDOW)
-  expect(await login(open(g).link, 'bill', SECRET)).toEqual({ account: expect.any(String) })
+  expect(await login(open(g).link, 'ada', SECRET)).toEqual({ account: expect.any(String) })
   // Cleared: the full count of failures is allowed again at once.
-  for (let i = 0; i < RULES.limit.name; i++) expect(await login(open(g).link, 'bill', 'wrong-secret')).toEqual({ why: 'wrong' })
-  expect(await login(open(g).link, 'bill', 'wrong-secret')).toEqual({ why: 'slow', wait: WINDOW })
+  for (let i = 0; i < RULES.limit.name; i++) expect(await login(open(g).link, 'ada', 'wrong-secret')).toEqual({ why: 'wrong' })
+  expect(await login(open(g).link, 'ada', 'wrong-secret')).toEqual({ why: 'slow', wait: WINDOW })
 })
 
 test('logins of one name at once from many connections are all counted before any is hashed', async () => {
   const g = await start()
-  await register(open(g).link, 'bill', SECRET)
-  const all = await Promise.all(Array.from({ length: RULES.limit.name + 2 }, () => login(open(g).link, 'bill', 'wrong-secret')))
+  await register(open(g).link, 'ada', SECRET)
+  const all = await Promise.all(Array.from({ length: RULES.limit.name + 2 }, () => login(open(g).link, 'ada', 'wrong-secret')))
   expect(all.filter(r => 'why' in r && r.why === 'wrong')).toHaveLength(RULES.limit.name)
   expect(all.filter(r => 'why' in r && r.why === 'slow')).toHaveLength(2)
 })
@@ -223,7 +223,7 @@ test('logins of one name at once from many connections are all counted before an
 test('a token logs a reloaded page back in once, each login hands a new one, and the store keeps only its hash', async () => {
   const g = await start()
   const keep = kept()
-  const uid = ((await register(open(g, keep).link, 'bill', SECRET)) as { account: string }).account
+  const uid = ((await register(open(g, keep).link, 'ada', SECRET)) as { account: string }).account
   const first = keep.token!
   expect(first).toMatch(/^[A-Za-z0-9_-]{43}$/)
   const sessions = await g.store.load('session', { account: uid })
@@ -251,7 +251,7 @@ test('a token past its ttl is refused and forgotten, and its session dropped', a
   vi.setSystemTime(9_000_000)
   const g = await start()
   const keep = kept()
-  const uid = ((await register(open(g, keep).link, 'bill', SECRET)) as { account: string }).account
+  const uid = ((await register(open(g, keep).link, 'ada', SECRET)) as { account: string }).account
   vi.setSystemTime(9_000_000 + TTL - 1)
   expect(await relogin(open(g, keep).link)).toEqual({ account: uid })
   vi.setSystemTime(9_000_000 + TTL - 1 + TTL)
@@ -267,11 +267,11 @@ test('a new session drops the account\'s expired ones', async () => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(1_000)
   const g = await start()
-  await register(open(g).link, 'bill', SECRET)
-  await login(open(g).link, 'bill', SECRET)
+  await register(open(g).link, 'ada', SECRET)
+  await login(open(g).link, 'ada', SECRET)
   expect(await g.store.load('session')).toHaveLength(2)
   vi.setSystemTime(1_000 + TTL)
-  await login(open(g).link, 'bill', SECRET)
+  await login(open(g).link, 'ada', SECRET)
   expect(await g.store.load('session')).toHaveLength(1)
 })
 
@@ -285,9 +285,9 @@ test('before a login every up the page sends is dropped, and after it they reach
   expect(body(g, a).data.turn).toBe(0)
   // A malformed ask is dropped too, answered with nothing.
   a.link.send({ ask: 9, login: { name: 7, secret: null } } as any)
-  a.link.send({ ask: 10, register: 'bill' } as any)
+  a.link.send({ ask: 10, register: 'ada' } as any)
   a.link.send({ ask: 11, token: 42 } as any)
-  expect(await register(a.link, 'bill', SECRET)).toEqual({ account: expect.any(String) })
+  expect(await register(a.link, 'ada', SECRET)).toEqual({ account: expect.any(String) })
   a.say('player', 'turn', 1)
   step(g.truth, 2)
   expect(body(g, a).data.turn).toBe(1)
@@ -296,20 +296,20 @@ test('before a login every up the page sends is dropped, and after it they reach
 test('one ask at a time, and none once logged in', async () => {
   const g = await start()
   const a = open(g)
-  const [one, two] = await Promise.all([register(a.link, 'bill', SECRET), login(a.link, 'bill', SECRET)])
+  const [one, two] = await Promise.all([register(a.link, 'ada', SECRET), login(a.link, 'ada', SECRET)])
   expect(one).toEqual({ account: expect.any(String) })
   expect(two).toEqual({ why: 'busy' })
-  expect(await login(a.link, 'bill', SECRET)).toEqual({ why: 'signed' })
+  expect(await login(a.link, 'ada', SECRET)).toEqual({ why: 'signed' })
 })
 
 test('an account logged in on a second connection is let go on the first, which may log in again', async () => {
   const g = await start()
   const a = open(g), b = open(g)
-  const uid = ((await register(a.link, 'bill', SECRET)) as { account: string }).account
+  const uid = ((await register(a.link, 'ada', SECRET)) as { account: string }).account
   step(g.truth, 4)
   const seatA = g.logged[0][1] as any
   const playerA = a.mine()!.id
-  expect(await login(b.link, 'bill', SECRET)).toEqual({ account: uid })
+  expect(await login(b.link, 'ada', SECRET)).toEqual({ account: uid })
   expect(who(a.link)).toBeUndefined()
   expect(account(seatA)).toBeUndefined()
   step(g.truth, 2)
@@ -319,7 +319,7 @@ test('an account logged in on a second connection is let go on the first, which 
   step(g.truth, 4)
   expect(a.heard.length).toBe(heard)
   // Logged in again it is seated anew, and B is let go.
-  expect(await login(a.link, 'bill', SECRET)).toEqual({ account: uid })
+  expect(await login(a.link, 'ada', SECRET)).toEqual({ account: uid })
   step(g.truth, 4)
   expect(a.heard.length).toBeGreaterThan(heard)
   expect(who(b.link)).toBeUndefined()
@@ -330,9 +330,9 @@ test('an account logged in on a second connection is let go on the first, which 
 
 test('a connection closed while its ask is out is logged in as nobody, and its promise is told so', async () => {
   const g = await start()
-  await register(open(g).link, 'bill', SECRET)
+  await register(open(g).link, 'ada', SECRET)
   const a = open(g)
-  const asking = login(a.link, 'bill', SECRET)
+  const asking = login(a.link, 'ada', SECRET)
   a.link.close()
   expect(await asking).toEqual({ why: 'closed' })
   await new Promise(r => setTimeout(r, 50))
@@ -354,10 +354,10 @@ test('a connection closed while its session is being saved is logged in as nobod
       dropped.push(kind)
     },
   }))
-  await register(open(g).link, 'bill', SECRET)
+  await register(open(g).link, 'ada', SECRET)
   const a = open(g)
   closing = a.link
-  expect(await login(a.link, 'bill', SECRET)).toEqual({ why: 'closed' })
+  expect(await login(a.link, 'ada', SECRET)).toEqual({ why: 'closed' })
   await vi.waitFor(() => expect(dropped).toEqual(['session']))
   expect(g.logged).toHaveLength(1)
   expect(await g.store.load('session')).toHaveLength(1)
@@ -367,7 +367,7 @@ test('accounts drops every expired session in the store when it is called', asyn
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(2_000)
   const g = await start()
-  await register(open(g).link, 'bill', SECRET)
+  await register(open(g).link, 'ada', SECRET)
   vi.setSystemTime(2_000 + TTL / 2)
   await register(open(g).link, 'ann', SECRET)
   vi.setSystemTime(2_000 + TTL)
@@ -381,7 +381,7 @@ test('a store that fails is answered down, and its log names what failed, never 
   const lines: string[] = []
   vi.spyOn(console, 'error').mockImplementation((...a) => { lines.push(a.join(' ')) })
   const g = await start(RULES, s => ({ ...s, save: () => Promise.reject(new Error('disk full')) }))
-  expect(await register(open(g).link, 'bill', SECRET)).toEqual({ why: 'down' })
+  expect(await register(open(g).link, 'ada', SECRET)).toEqual({ why: 'down' })
   expect(lines).toEqual(['accounts could not answer a register: disk full'])
 })
 
@@ -393,11 +393,11 @@ test('the secret is in no row of any truth, no message a truth answered, no reco
   const keep = kept()
   const a = open(g, keep), b = open(g)
   step(g.truth, 3)
-  await register(a.link, 'bill', SECRET)
+  await register(a.link, 'ada', SECRET)
   step(g.truth, 3)
-  await login(b.link, 'bill', SECRET)
-  await login(open(g).link, 'bill', SECRET + SECRET)
-  await register(open(g).link, 'bill', SECRET)
+  await login(b.link, 'ada', SECRET)
+  await login(open(g).link, 'ada', SECRET + SECRET)
+  await register(open(g).link, 'ada', SECRET)
   // The page reloaded logs the account in once more, so a and b are both let go, and it is the one
   // seat whose up reaches the hall.
   const c = open(g, keep)
@@ -468,8 +468,8 @@ test('the rules are checked when accounts is called', async () => {
 test('the answers are taken off the wire before the link hears them', async () => {
   const g = await start()
   const a = open(g)
-  await register(a.link, 'bill', SECRET)
-  await login(a.link, 'bill', SECRET)
+  await register(a.link, 'ada', SECRET)
+  await login(a.link, 'ada', SECRET)
   step(g.truth, 2)
   expect(a.heard.length).toBeGreaterThan(0)
   expect(a.heard.every(d => 'scene' in d && 'packet' in d)).toBe(true)

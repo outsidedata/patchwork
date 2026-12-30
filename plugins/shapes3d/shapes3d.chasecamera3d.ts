@@ -41,7 +41,7 @@ function standoff(meet: Meet, shape: unknown, at: number[], n: number[], from: n
   return hit ? { t: hit.t, normal } : undefined
 }
 
-const behaviors: Record<string, Meet> = {
+export const balls: Record<string, Meet> = {
   box: lineBox,
   cylinder: (c, from, dir, far, grow) => cylinder(from, dir, far, c.pos, c.radius + grow, c.pos[1] - grow, c.pos[1] + c.height + grow),
   plane(p, from, dir, far, grow) {
@@ -54,8 +54,8 @@ const behaviors: Record<string, Meet> = {
 // How far along `dir` the ball of `grow` stands before it touches the shape, undefined within `far` when it does not. A
 // line that meets a convex thing both ahead and behind, however far, starts inside it: 0.
 function stop(p: Placed, from: number[], dir: number[], far: number, grow: number): number | undefined {
-  const meet = behaviors[p.word]
-  if (!meet) throw new Error(`chasecamera3d's reach has no behavior for ${p.kind}, a shape of the word ${p.word}: it knows ${Object.keys(behaviors).join(', ')}`)
+  const meet = balls[p.word]
+  if (!meet) throw new Error(`chasecamera3d's reach has no behavior for ${p.kind}, a shape of the word ${p.word}: it knows ${Object.keys(balls).join(', ')}`)
   const shape = p.shape[p.word]
   const ahead = meet(shape, from, dir, Infinity, grow)
   if (!ahead) return undefined

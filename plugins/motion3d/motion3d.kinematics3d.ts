@@ -47,7 +47,7 @@
 import type { Row, W } from '#engine/engine.ts'
 import * as math from '#plugins/math/math.sim.ts'
 import { at, fallOf, joined, kept, kindOf, nearest as nearestOn, numbers as kindNumbers, parts, spans, step, ways, type Behavior, type Place, type State, type Target } from '#plugins/kinematics3d/kinematics3d.sim.ts'
-import { fits, type Constraint } from './motion3d.sim.ts'
+import { fits, spaceNow, type Constraint } from './motion3d.sim.ts'
 import { clipOf, playKind, rigOf, secondsIn } from './motion3d.play.ts'
 
 export type Move = { accel: number; turnRate: number; turnMax?: number; still: number; reverse?: number }
@@ -214,7 +214,25 @@ export function cutShort(me: Row, w: W) {
   timed(me, w, d.vel[1], over)
 }
 
-export const behaviors = (): Record<string, Behavior> => ({ move, jump })
+// `launch`: a body held up by its target and not sliding is given the whole velocity of the space it plays in,
+// its `data.launch.velocity` [x, y, z] metres a second in the space's own frame, turned by the space's `yaw`, and
+// left where it is; gravity takes it from there. A jump pad is a space offering an activity whose motion `arrive`s
+// with this behavior.
+const launch: Behavior = {
+  ...answers,
+  step(_shape, place, _want, _dt, me) {
+    const d = me.data
+    if (d.grounded === false || d.sliding) return place
+    const s = spaceNow(me)
+    const v = (s?.data?.launch as { velocity?: number[] } | undefined)?.velocity
+    if (!s || !v) throw new Error(`motion3d: ${kindOf(me)} plays launch in ${String(d.space)}, whose data gives no launch.velocity`)
+    const c = math.cos(s.yaw ?? 0), n = math.sin(s.yaw ?? 0)
+    d.vel = [v[0] * c + v[2] * n, v[1], -v[0] * n + v[2] * c]
+    return place
+  },
+}
+
+export const behaviors = (): Record<string, Behavior> => ({ move, jump, launch })
 
 const STATES: Record<string, State> = {
   still: (me, w) => !(me.data.speed > moving(me, w).still),

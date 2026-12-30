@@ -1,14 +1,13 @@
 ---
 name: experimenting-with-features
-description: Use in core, or any clone of it, whenever Bill says "I want to experiment with", "let's try", "can we see if", "build me a demo of", or asks for a feature whose behaviour nobody knows yet (a new kind of physics, a new way of drawing, an effect, a mechanic). Covers getting both repos healthy first, the chain of "can I" questions, building each step in a scene of its own reached from the game's dev.html, the dev.html testbed (scene from the address, live definitions, the lil-gui panel wired so it never breaks the game's keys or mouse, the error overlay, the console readout), checking each step in Chrome before handing over a link, committing as each step works, and pinning tests only once the behaviour is known.
+description: Use in core, or any clone of it, whenever the user says "I want to experiment with", "let's try", "can we see if", "build me a demo of", or asks for a feature whose behaviour nobody knows yet (a new kind of physics, a new way of drawing, an effect, a mechanic). Covers getting both repos healthy first, the chain of "can I" questions, building each step in a scene of its own reached from the game's dev.html, the dev.html testbed (scene from the address, live definitions, the lil-gui panel wired so it never breaks the game's keys or mouse, the error overlay, the console readout), checking each step in Chrome before handing over a link, committing as each step works, and pinning tests only once the behaviour is known.
 ---
 
 # Experimenting with features
 
 An experiment is building something whose behaviour nobody knows yet, one small visible step at a
-time, with Bill checking each step in his own browser before the next starts. It is how horde's
-dismemberment and its box3d ragdoll were found: every step a question with a yes or no that a page
-shows, and nothing built on a step he has not seen.
+time, with the user checking each step in their own browser before the next starts: every step a
+question with a yes or no that a page shows, and nothing built on a step they have not seen.
 
 It is not a shortcut around the prime directive. Everything still goes in its home; an experiment's
 home is the game it is run in, and it stays there (`prime-directive`, Core is not touched).
@@ -18,7 +17,7 @@ home is the game it is run in, and it stays there (`prime-directive`, Core is no
 Check, in this order, and fix what is wrong before the first line of the experiment:
 
 - **Both repos on the same branch.** `git -C <core> branch --show-current` and
-  `git -C <core>/games branch --show-current`. `games/` is its own repo. Work on the branch Bill
+  `git -C <core>/games branch --show-current`. `games/` is its own repo. Work on the branch the user
   names, or the game's branch; never a branch per step.
 - **Nothing half done.** `git status --short` in both. Uncommitted work that is not this experiment's
   is asked about, never stashed and never reset.
@@ -26,12 +25,12 @@ Check, in this order, and fix what is wrong before the first line of the experim
   `games/<game>/*.html`. Read its first lines for the port. Leave it running.
 - **The game's own test passes** before anything changes (`yarn vitest run games/<game>/<game>.sim.test.ts`),
   so a failure later is the experiment's.
-- **Never run `open <url>`** on Bill's machine: it brings up macOS's emoji keyboard there. Give him the
-  link to load himself.
+- **Never run `open <url>`** on the user's machine: it brings up macOS's emoji keyboard there. Give them the
+  link to load themselves.
 
 ## 2. The chain of "can I"
 
-Before building, write the experiment as a chain of questions, each answered by something Bill can see
+Before building, write the experiment as a chain of questions, each answered by something the user can see
 or a number read off the rows, each one standing on the one before:
 
 1. Can I make the thing exist, still (bodies spawned where the bones are, drawn as wireframes)?
@@ -41,7 +40,7 @@ or a number read off the rows, each one standing on the one before:
 5. Can the real trigger cause it (an explosion, a shot)?
 … and so on, one visible step each.
 
-Show Bill the chain and agree it. When there is an issue for the work, the chain and the decisions go
+Show the user the chain and agree it. When there is an issue for the work, the chain and the decisions go
 into the issue's description as a checklist (`gh issue edit`), and the description is rewritten as the
 settled design once the experiment answers its questions: no leftover open choices.
 
@@ -55,7 +54,7 @@ settled design once the experiment answers its questions: no leftover open choic
   `world.shipped.plugins`). Core's plugins are used as they are.
 - **Numbers in the files**: the kinds' definitions in `assets/<game>.json`, plugin numbers on the
   scene's `world`. Nothing is written in code.
-- Once the chain is answered, Bill decides what moves to core; that is planned, asked and built as
+- Once the chain is answered, the user decides what moves to core; that is planned, asked and built as
   `building-a-plugin` says.
 
 ## 4. The testbed, `dev.html`
@@ -123,24 +122,23 @@ const loop = async now => {
 
 1. Build the step: the smallest change that answers its question.
 2. Check it yourself in Chrome (`good-webviews`): load `dev.html?scene=<scene>`, read the state off
-   `window.__scenes` and `window.__error` with `eval`, then take the screenshot and look at it. The test
-   Chrome's tab runs behind Bill's windows, where `requestAnimationFrame` is slowed: a timed event (a
-   fuse) is reached by reading the rows until it has happened, never by a longer wait. When the page
+   `window.__scenes` and `window.__error` with `eval`, then take the screenshot and look at it. `nav`
+   and `shot` wait by themselves until the page says it has loaded; a timed event (a fuse) is reached by reading the rows until it has happened, never by a longer wait. When the page
    shows nothing, run the scene on node with a throwaway probe (boot, step, print the rows), delete it,
    and say which side broke.
-3. Hand Bill the link and what to press, in a line or two. Say what the numbers showed and what was not
+3. Hand the user the link and what to press, in a line or two. Say what the numbers showed and what was not
    checked. A screenshot is never evidence of how something looks or behaves: it is read wrong (an arm
    foreshortened from behind the gun was taken for an arm sticking up). Claims come from numbers read
-   off the rows; whether it looks right is Bill's to judge.
-4. Stop. He looks. When he says it works, commit it (`git -C <repo> commit`, both repos where both
-   changed) with a message saying what now works, and go to the next step. When he says it is wrong,
+   off the rows; whether it looks right is the user's to judge.
+4. Stop. They look. When they say it works, commit it (`git -C <repo> commit`, both repos where both
+   changed) with a message saying what now works, and go to the next step. When they say it is wrong,
    fix it; do not stack a new step on it.
 
-Keep each reply short. Bill reads the page, not the report.
+Keep each reply short. The user reads the page, not the report.
 
 ## 6. Tests come last
 
-An experiment's behaviour is not known until Bill has seen it, so no test is written to pin it while it
+An experiment's behaviour is not known until the user has seen it, so no test is written to pin it while it
 is being found: a test written first pins a guess. When a step is settled, a happy-path test for it goes
 beside the file it proves (`proving-a-game`), reading what it checks off the scene and the definitions.
 A throwaway probe is not a test: it is deleted the moment it has answered.
@@ -149,7 +147,7 @@ A throwaway probe is not a test: it is deleted the moment it has answered.
 
 | What happened | Why | Now |
 |---|---|---|
-| Bill's machine showed the emoji keyboard | `open <url>` was run on it | Give him the link |
+| The user's machine showed the emoji keyboard | `open <url>` was run on it | Give them the link |
 | The game's keys died after a slider was touched | the panel kept the focus and stopped key events | The panel block above, with its blur |
 | Fire stuck on after letting go over the panel | `mouseup` was stopped on the panel | Never stop a release |
 | A skinned body's hair and shirt blinked out mid-crawl | three culls a mesh by its rest-pose bounds | `frustumCulled = false` on a body whose animation leaves its rest bounds |

@@ -68,7 +68,7 @@
 // The fog is FogExp2, of density haze·(0.6 + mix.haze·0.5) + mix.fog·mist. Three mixes the fog into a
 // lit material after its tone mapping, so the fog's colour is the dome's horizon as drawn, the
 // horizon plus a flash's lift, passed through three's tone curve (`toneMap`, the same `aces` and
-// `neutral` render3d names) at the exposure; with render3d's `ao` on the frame is tone mapped at its
+// `neutral` render3d names) at the exposure; with render3d's `composer` the frame is tone mapped at its
 // end, and the fog's colour is that horizon itself. So the dome behind a fogged hill is the fog on
 // it, through a flash too.
 //
@@ -469,7 +469,7 @@ export function skydome3d() {
     fog.density = look.haze * (0.6 + mix.haze * 0.5) + mix.fog * look.mist
     // The dome's horizon as it is drawn, a flash's lift and all.
     const drawn = colour.copy(horizon).addScalar(lift)
-    if (render.ao?.on) fog.color.copy(drawn)
+    if (plugins.render3d.composer) fog.color.copy(drawn)
     else fog.color.setRGB(...(toneMap(render.tone, drawn.toArray(), exposure) as [number, number, number]))
 
     shadowBox(renderer, row.shadow, toward, camera.position)

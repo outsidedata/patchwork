@@ -191,11 +191,11 @@ act a seat does send checks its args: type, finite, range.
 
 ## The look, `player.client.ts`
 
-It is loaded once for every player row the page is sent. It:
+The file is loaded once, and every `player` row the page is sent runs on a copy of its own. It:
 
 - draws the thing for every row, so each seat sees the others' cars;
 - binds keys, moves the camera and starts a playtester only for the row that is `mine`;
-- keeps what it holds per row inside the module, which the browser loads once per row.
+- keeps what it holds per row at the top of the file, which is that row's alone.
 
 ```ts
 let ours = false

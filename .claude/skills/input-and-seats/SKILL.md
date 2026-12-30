@@ -1,6 +1,6 @@
 ---
 name: input-and-seats
-description: Use in core, or any clone of it, when a game's player controls anything. That covers keys, the mouse, a gamepad or controller, binding them in `player.client.ts` (`plugins.player.bind` or `control`), named actions in `world.player.actions`, letting the player rebind or remap keys, a controls or key-bindings screen, toggles, the stick's deadzone and key repeat. It also covers seats and players: the `player` row a seat possesses, slots, a second seat or player, where each player starts or spawns (`start` actors), what a seat may send (acts, `open`), a press drawn on the frame after the key from the page's copy (`client.html` wrapping `predict`, `possessed`, `mine`), and why the seat's own sound rides its `player` row and every other sound or effect is raised on a ledger row. It also covers a seat that plays itself (the `playtester` plugin, `playtest`).
+description: Use in core, or any clone of it, when a game's player controls anything. That covers keys, the mouse, a gamepad or controller, binding them in `player.client.ts` (`plugins.player.bind` or `control`), named actions in `world.player.actions`, letting the player rebind or remap keys, a controls or key-bindings screen, toggles, the stick's deadzone and key repeat. It also covers seats and players: the `player` row a seat possesses, slots, a second seat or player, where each player starts or spawns (`start` actors), what a seat may send (acts, `open`), a press drawn on the frame after the key from the page's copy (a `client.html` that wraps `predict`, `possessed`, `mine`), and why the seat's own sound rides its `player` row and every other sound or effect is raised on a ledger row. It also covers a seat that plays itself (the `playtester` plugin, `playtest`).
 ---
 
 # Input and seats
@@ -45,7 +45,7 @@ Other phase skills instead:
   the rows a page holds, never `rows.find(r => r.kind === 'player')`, which is whichever seat's row
   came first. A `player.client.ts` draws the thing for every row and binds keys and moves the camera
   only for the row that is `mine`, since it is loaded for every seat's. A page running the scene
-  ahead (`addons/predict`, which `client.html` always wraps) draws every row from its copy, so the
+  ahead (`addons/predict`, Presses and ledgers) draws every row from its copy, so the
   seat's own row and every row its press makes or moves answer the key on the next frame.
   Everything of the seat's own, its place, its health, its ammo, its score, is a field of its
   `player` row, never of a row it spawns. A field only the seat itself may see is listed in the
@@ -185,8 +185,8 @@ the key does nothing and nothing says why.
 
 1. The act first. `dash(me, w, seat)` on `player.sim.ts`, writing the player row's own fields, its
    numbers on the `player` definition in `assets/<game>.json` (`designing-a-seat`, `designing-a-kind`),
-   with its test in `<game>.sim.test.ts`, and the press test, `<game>.predict.test.ts`, showing the
-   dash on screen by the frame after the key (`going-multiplayer`, How it is proven).
+   with its test in `<game>.sim.test.ts`, and, where the game's `client.html` runs ahead, the press
+   test, `<game>.predict.test.ts`, showing the dash on screen by the frame after the key (`going-multiplayer`, How it is proven).
 2. `main.scene.json`: add `world.player`, the actions and the deadzone.
 
    ```json
@@ -199,13 +199,11 @@ the key does nothing and nothing says why.
    }
    ```
 
-3. `main.scene.json`: list `store` before `player` in `plugins`, and give `world.store`, the
+3. `main.scene.json`: list `store` before `player` in `plugins`, and give a `store` prefab, the
    starting value of each key the game reads, `{}` when it reads none of its own. The store has no
-   row, and a plugin with no row has no prefab; yet `plugins/store/store.plugin.ts` reads its
-   starting values off a `store` prefab today, and throws `scene lists store but has no store
-   prefab` without one. So the job that uses the store moves them to `world.store` first, in one
-   change, as `building-the-hud` (step 9) lists it, and then writes `world.store`. It is no pattern
-   for any other plugin.
+   row, and reads its starting values off the prefab all the same (`plugins/store/store.plugin.ts`):
+   it throws `scene lists store but has no store prefab` without one, and never reads
+   `world.store`. It is no pattern for any other plugin.
 4. `player.client.ts`: `control` in place of `bind`, typed with `Controls` from
    `#plugins/player/player.plugin.ts`, for the row that is `mine` alone, beside the drawing every
    row gets:
@@ -274,10 +272,11 @@ What the player plugin and the UI do around it, which the actor relies on and ne
   the UI's and sends nothing.
 - A key, a mouse button or a call on `plugins.player` goes up the moment it happens. What is read
   once a frame, the gamepads, the repeat, `every`, and what the mouse, a drag, the hover, a stroke and
-  the wheel added up to, goes up in the player plugin's `input`, which `index.html`'s and
-  `client.html`'s loops call (`page.input()`) before the frame's steps, `index.html`'s of the truth
-  and `client.html`'s of the copy `page.frame(now)` runs, so the steps run that frame take it; a page
-  that calls no `input` reads it in the plugin's `tick` (the header, When).
+  the wheel added up to, goes up in the player plugin's `input`, which `index.html`'s
+  loop, and that of a `client.html` that wraps `predict`, call (`page.input()`) before the frame's
+  steps, `index.html`'s of the truth and `client.html`'s of the copy `page.frame(now)` runs, so the
+  steps run that frame take it; a page that calls no `input`, as the `client.html` that
+  `yarn new-game` writes, reads it in the plugin's `tick` (the header, When).
 - Every connected gamepad is read each frame. Its keys work in `press`,
   `axis`, `stick`, `hold`, `every` and `locked` (the header, Gamepads), on either avenue. On `bind` a
   gamepad button coming up runs no `release`; `release` hears a pad only on `control`. `stroke`
@@ -293,13 +292,15 @@ the page:
 
 - `index.html`: the truth is in the tab, and the loop's next step takes the press, so it is drawn on
   the next frame, with no lag.
-- `client.html`: the page wraps its link in `predict`, and every scene a seat plays in gives
-  `world.predict`. The page's copy of the scene answers the press on the step it is about to run, and
+- `client.html` as `yarn new-game` writes it: the page is made with `view` and draws the last
+  packet's rows, and a press shows when the packet carrying what the server did with it arrives.
+- A `client.html` that runs ahead: the page wraps its link in `predict` in place of `view`, its loop
+  calls `page.input()` then `await page.frame(now)` (`games/demo_gamepads/client.html`), and the scene
+  gives `world.predict`. The page's copy of the scene answers the press on the step it is about to run, and
   the view draws every row from that copy: the press, and everything it makes or moves, is on screen
   the frame after the key, at any lag.
-- A scene that gives no `world.predict`, a title or a menu: the page draws the last packet's rows,
-  and a press shows when the packet carrying what the server did with it arrives. No scene a seat
-  plays in is left so.
+- A scene that gives no `world.predict`, a title or a menu: a page that wraps `predict` runs nothing
+  ahead there, and draws the last packet's rows as `view` does.
 
 A sound the seat's own thing makes, its jump, its shot, its hurt, is raised `from` its `player` row,
 and rides on that row's `voiced` list, so it is heard on the frame after the key with the row
@@ -357,8 +358,8 @@ How a game is proven with them is `proving-a-game`.
 - The right stick's look sent up the wire for a camera only the page moves. Its function keeps the
   value and hands back `undefined`.
 - `store` listed after `player`: `control` throws `store is listed after player`.
-- A `store` prefab written so the store runs. The store's starting values are `world.store`, and the
-  job that uses the store makes that move first (step 3 of Moving a game from `bind` to `control`).
+- The store's starting values written in `world.store`. It reads the `store` prefab alone, and throws
+  with none (step 3 of Moving a game from `bind` to `control`).
 - An action bound in `player.client.ts` before its act is on `player.sim.ts`: the engine refuses
   every press of it, and the key does nothing with nothing said. The act comes first.
 - A child scene given `world.player: { "deadzone": 0.3 }` alone, which drops the manager's actions
@@ -445,12 +446,12 @@ Each test sits beside the file it tests, is a `.test.ts` (node), and is run alon
   shows the keys of one page move only its own `player` row: the look binds for `mine` alone. What
   this test proves is the binding and the step the truth takes each press on; it says nothing of
   what the player sees on `client.html`.
-- What a press puts on screen, on `client.html`: `games/<game>/<game>.predict.test.ts`, the press
+- What a press puts on screen, on a `client.html` that runs ahead: `games/<game>/<game>.predict.test.ts`, the press
   test (`designing-a-seat`, The proof; written as `going-multiplayer`, How it is proven, gives it).
   Predicting pages on the game's server over loopbacks, a clean wire and bad ones, a press every
   frame, and on every frame the seat's own `player` row the page draws,
   `possessed(page.client.plugins.wire.rows)`, has taken every press sent up to the frame before.
-  A game whose seat controls anything has it; a test that only reads the server's rows never sees
+  A game whose page runs ahead has it; a test that only reads the server's rows never sees
   what the page draws.
 - Every test that presses a key the player plugin handles, the controls screen's below and any other
   page test, or clicks something that sends through it, a mouse button a table binds or a UI button
@@ -497,8 +498,9 @@ on render2d and on `ui` in the view's `mount`. The keys then reach the seat as t
 
 On this page, as on `index.html`, the truth is in the test's process: a key pressed between frames
 is in the truth's inbox the moment it goes down, and its next step answers it, so that step is
-known: the test reads the row before that step, unchanged, and after it, changed. On `client.html`
-the page's copy answers it on the step it is about to run, which the press test measures. Close
+known: the test reads the row before that step, unchanged, and after it, changed. On a
+`client.html` that runs ahead the page's copy answers it on the step it is about to run, which the
+press test measures. Close
 every view after its test (`tab.close()`), which unbinds the player and the UI from the page's
 listeners.
 
@@ -513,7 +515,7 @@ A second seat is played against the server, `yarn serve <game>`, with `client.ht
 `localhost:5173/games/<game>/client.html`. Chrome pauses
 `requestAnimationFrame` in a background tab, so of two such tabs in one window only the one in front
 plays (the scenemanager header): open them in two windows side by side. In each, a key moves that
-seat's own thing on the next frame, and the other seat's thing moves as its keys are pressed.
+seat's own thing, on the next frame where the page runs ahead, and the other seat's thing moves as its keys are pressed.
 
 ## Questions never asked
 
@@ -530,8 +532,8 @@ seat's own thing on the next frame, and the other seat's thing moves as its keys
   it is the `player` row (`designing-a-seat`).
 - Can a seat's own score or health live on another row? No: a field of its `player` row, listed in
   `security` when only it may read it.
-- Is a round trip of lag on anything a press moves a fact of the network? No: on `client.html` every
-  row is drawn from the copy, on the frame after the key.
+- Is a round trip of lag on anything a press moves a fact of the network? No: on a
+  `client.html` that runs the scene ahead every row is drawn from the copy, on the frame after the key.
 - Do you want the full version? Always.
 
 Ask the person making the game what its controls should be: which actions there are, their default

@@ -263,6 +263,41 @@ test('an object put in the scene is compiled for it, with its lights, and left o
   expect(late.visible).toBe(false)
 })
 
+test('whole runs a drawing with what stands still and this frame leaves out put back in, new this step or still compiling, never what moves; and a draw inside the scene\'s own hook leaves nothing out', () => {
+  const { me } = page()
+  const slow = new THREE.MeshStandardMaterial(), quick = new THREE.MeshStandardMaterial()
+  const make = (m: THREE.Material) => new THREE.Mesh(new THREE.BoxGeometry(), m)
+  const house = make(slow), crate = make(quick), walker = make(slow), hidden = make(quick)
+  walker.userData.moving = true
+  hidden.visible = false
+  gpu.slow.add(slow)
+  const seen = () => [house, crate, walker, hidden].filter(o => o.visible)
+  const kept: unknown[][] = [], plain: unknown[][] = []
+  let nested = false
+  const before = me.scene.onBeforeRender
+  me.scene.onBeforeRender = function (r, s, c) {
+    if (nested) return
+    nested = true
+    me.whole(() => { r.render(me.scene, c); kept.push(seen()) })
+    plain.push(seen())
+    nested = false
+  }
+  // two steps, the clock halfway past the newest: what came with it is left out of the frame
+  const at = (n: number) => { const w = wire({ camera }); w.wire.n = n; w.wire.between = 0.5; me.tick(w); me.afterTick() }
+  at(1)
+  me.scene.add(house, crate, walker, hidden)
+  at(2)
+  expect(plain.at(-1)).toEqual([])
+  expect(kept.at(-1)).toEqual([house, crate])
+  expect(gpu.draws.at(-1)!.shown).toEqual([])
+  // a step on, the house and the walker still compile: the inner draw, before the frame's own leaves them out, has both
+  at(3)
+  expect(kept.at(-1)).toEqual([house, crate, walker])
+  expect(gpu.draws.at(-1)!.shown).toEqual([crate])
+  expect(seen()).toEqual([house, crate, walker])
+  me.scene.onBeforeRender = before
+})
+
 test('what is put in is compiled last of the scene\'s own onBeforeRender, so with the lights as the draw has them, and the scene\'s own hook is its own again after the frame', () => {
   const { me } = page()
   const lamp = new THREE.PointLight(), sun = new THREE.DirectionalLight()

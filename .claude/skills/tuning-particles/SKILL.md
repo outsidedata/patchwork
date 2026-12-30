@@ -63,10 +63,10 @@ top speed) and hands them over. Nothing else is worked out anywhere.
 
 Never one "size" or "heft" number on the kind that the effects file turns into counts, lives, speeds and
 opacities through a chain of derived drivers (`sqrt(heft)`, `clamp(log(heft) / 4, 0, 1)`, `0.18 + 0.4 *
-kick`). It was built so once, for mech's footfall dust, and failed: the colossus's dust could not be
-seen and nobody could say why without working the maze backwards, and making it right meant changing
+kick`). When such an effect cannot be seen, nobody can
+say why without working the maze backwards, and making it right means changing
 equations instead of saying "24 puffs, 18 m across, 10 seconds". Whoever tunes it has to be able to read
-a kind's two lines and know what will be drawn. Mech's `look.dust` and `footfall` are the example.
+a kind's two lines and know what will be drawn.
 
 ### Scoring an effect: `yarn particle-score`
 
@@ -82,7 +82,7 @@ whether one hue leads; whether it still reads over a bright sky; whether a burst
 quarter; and, muting each layer in turn at every moment, which layers change nothing. It prints each
 rule passed or failed with the number it measured and the line, the moment that did worst, and a
 score; `--out` keeps every picture it measured. The rules' lines and how each is measured are in the
-header of `scripts/particle-score.ts`.
+header of `tools/workshop/score.ts`.
 
 `yarn particle-score` is run only when the person working with you asks for it. Never run it on
 your own, never tune an effect to pass it, and never score before and after a change unless asked.
@@ -110,7 +110,7 @@ the server and every other seat see what they would.
 Two things follow:
 
 - **The fake goes into a copy, never into the row.** The page's rows are what a page that runs
-  ahead (`addons/predict`) predicts from, and in a tab with its own truth (`?tab`) they may be the
+  ahead (`addons/predict`) predicts from, and in a tab with its own truth (`index.html`, `dev.html`) they may be the
   truth's. A field written on the real row is a car that really boosts. The copy is made fresh each
   frame, `{ ...row, data: { ...row.data, boost: 1 } }`, and handed to the look plugin alone.
 - **The plugin never knows.** It has no "debug" field, no setting, no flag. The testbed is the one
@@ -122,7 +122,7 @@ Two things follow:
 (The rest of the testbed, the panel's wiring and every other way a page reaches into its plugins, is
 `using-the-dev-page`.)
 
-`dev.html` already holds the page (`window.page`) and, each frame, its current client's plugins
+`dev.html` already holds the page (`page`, kept on `window.__page`) and, each frame, its current client's plugins
 (`page.client.plugins`). A plugin's browser half is an object whose `tick(plugins)` the page calls
 each frame (`engine/browser.ts`): every plugin's `tick`, then every actor's, then every plugin's
 `afterTick`. So `dev.html` wraps the look plugin's `tick` once per client and hands it a `plugins`
@@ -139,7 +139,7 @@ look.add(force, 'sparks').name('sparks on')
 look.add({ pop: () => { force.pop = true } }, 'pop').name('pop once')
 
 // The frame's rows with the watched row's fields as `force` says; every other row as it is.
-// `watched(rows)` is the row the camera and the readout follow (The row to watch, below).
+// `watched(rows)` is the row being looked at (The row to watch, below).
 const forced = rows => {
   const it = watched(rows)
   if (!it) return rows
@@ -180,19 +180,20 @@ grows).
 
 ## The row to watch, and someone to drive it
 
-Hold the effect on the row being looked at, which `dev.html` already picks: the seat's own thing
-(`holding(rows)`), or another row by its query (`?watch=<g>`), the same row the camera and the
-readout follow. Then let a bot drive it so it moves as it does in play: the `cpu driver` toggle,
-which presses the seat's keys from the pilot the CPU drives by (`?cpu`, or `?tab&cpu` for the truth in
-the tab). A stopped car throws nothing that needs a speed, so it has to be moving.
+Hold the effect on the row being looked at: the seat's own thing, `holding(rows)` from
+`plugins/player/player.plugin.ts`, as `games/demo_audio/dev.html` finds the car its seat holds, or any
+other row found among `rows`. Then let a bot drive it so it moves as it does in play: the `playtester`
+plugin, named in the page's own copy of the scene and handed the player plugin and a think
+(`proving-a-game`, A seat that plays itself). A stopped car throws nothing that needs a speed, so it has to be moving.
 
 ## What to turn
 
-Two places hold every number of an effect, and neither is code:
+Three places hold every number of an effect, and none is code:
 
 - **The effects file** (`world.particle3d.effects` names it, an entry of the loader's catalogue):
   each effect is a list of layers, and each layer is an emitter. Its numbers are in the header of
-  `plugins/particle3d/particle3d.plugin.ts`: how many a burst (`n`) and how often (`every`), how long
+  `plugins/particle3d/particle3d.plugin.ts`: how many a burst (`n`) and how often (`every`, seconds, or `apart`,
+  metres its point goes), how long
   each lives (`life`, `fade`, `a0`, `a1`), how big (`size`, `grow`), which way and how fast (`dir`,
   `spread`, `speed`, `outward` straight away from the point, `g`, `drag`), whether it stays with the
   moving point (`follow`) or is left behind as a trail, its colour as it cools (`tint`, `tint1`), how
@@ -203,7 +204,9 @@ Two places hold every number of an effect, and neither is code:
   many colours as wanted, and a fade in as well as out. What a particle
   looks like is a `sheet` the game makes (a flipbook, Building a flipbook effect, below), or one of particle3d's own soft `shape`s, which every file
   has with no art: `puff`/`puff2` for smoke, `glow`, `halo`, `spark`, `streak` (with `stretch`), `ring`,
-  `star`, and `bolt`/`bolt2` for lightning (with `beam`). A layer with neither is a hard square, so start smoke on `puff`. `bounce` (0 to 1)
+  `star`, and `bolt`/`bolt2` for lightning (with `beam`). A layer with `mark` leaves its particles flat on the surface
+  they are thrown at, where they stay: a blast's scorch, a bullet's hole, and with `apart` a tyre's track
+  (particle3d's README, Marks). A layer with neither is a hard square, so start smoke on `puff`. `bounce` (0 to 1)
   bounces a particle off the spawn's `floor` (the workshop's stage spawns with floor 0, its ground) and
   off the solids `world.particle3d.mods.solids` hands over (shapes3d's shapes); gpuparticle3d's
   particles, moved on the GPU, bounce off what gpgpu3d holds there, the land too
@@ -213,6 +216,9 @@ Two places hold every number of an effect, and neither is code:
   instanced 3D mesh (rocks, shards) that tumbles with `spin`, falls and bounces. One effect thrown in more than one
   moment and wanted different in each (sparks off a wall and off a car) is two effects, and the
   definition names which is thrown when.
+- **A plugin's own effect**: a source may bring its effect as a list of layers, which the effects file does not have
+  (particle3d's README, Attachments). box3dvehicle's are its cars' tracks, and their numbers are the car's
+  `look.tracks`.
 - **The kind's definition**: where on the thing an effect is thrown from, in the thing's own frame,
   which way, and the thresholds that start it (the look plugin's header lists them).
 
@@ -252,11 +258,10 @@ and dust glow in the dark. A scene that has a `skydome3d` lists it as the partic
 
 ## The loop
 
-1. Open `/games/<game>/dev.html` (with `?tab&cpu` for a bot in one tab), and turn the effect on in
-   the `look` folder.
+1. Open `/games/<game>/dev.html`, the bot driving, and turn the effect on in the `look` folder.
 2. Change one number in the effects file or the definition, save, and reload the page: `yarn dev`
    builds it again from the files. The panel's toggles start off again, so turn the effect back on.
-3. Look, and go again. Bill does the looking: the person tuning says what is wrong, and that is the
+3. Look, and go again. The user does the looking: the person tuning says what is wrong, and that is the
    next change.
 
 ## The particle workshop
@@ -300,7 +305,7 @@ render3d prefab and `dt` are read from it.
 - **The right column**: each layer a card, shut on load, its title saying what it throws, how many
   and how often. Opened, it shows its headline fields (how many, how often, how long, size, colour,
   brightness, speed, swirl), and under them folders shut until opened: Timing, Colour and fade,
-  Picture, Where it starts, Forces and Light. Each setting is one line: its name, its fields, and ×. A
+  Picture, Where it starts and Forces. Each setting is one line: its name, its fields, and ×. A
   number is typed, or dragged: dragging across a setting's name moves its numbers by a step a pixel
   (Shift ten, Alt a tenth). A field left out shows greyed in its box what particle3d does without it. A set value's
   name is white, one changed since the file was read amber, and × takes the field out. A layer can be
@@ -314,8 +319,8 @@ checked by particle3d's own `check` first. **Revert** drops every change.
 An opened layer's **Shape** picks one of particle3d's own soft shapes (choosing a sheet clears it, and
 it clears the sheet), and **Each carries** picks an effect every particle of the layer takes along as
 it flies; the layer's title names both. `tools/workshop/assets/effects/smokebomb.json`'s `explosion` is an example of
-each: a glow flash, a halo shockwave, sparks that each carry `chunktrail` (puffs and streaks), and a
-puff2 cloud.
+each: a glow flash, a halo shockwave, sparks that each carry `flamingdebris`, chunks drawn as meshes
+that each carry `chunktrail` (both puffs and streaks), and a puff2 cloud.
 
 ### Looking at an effect without the page: `yarn particle-views`
 

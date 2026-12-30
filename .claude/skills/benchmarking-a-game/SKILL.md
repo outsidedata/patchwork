@@ -1,6 +1,6 @@
 ---
 name: benchmarking-a-game
-description: Use in core, or any clone of it, whenever a game or a scene runs slow, its frame rate drops, a change made it slower, or Bill asks what is expensive, where the time goes, to profile a scene, to profile on node, to profile the GPU, which material or pass costs, or for percents a step. Profiles the whole scene as it plays, every system of it timed where it is called (each kind's rules, each plugin's page half, the rows' looks, the draw), its rules alone on node under the CPU profiler, and what its drawing costs the GPU, each material, pass and the shadow map taken away in turn. Never a piece of the scene picked out and timed alone, never a guess at what is slow.
+description: Use in core, or any clone of it, whenever a game or a scene runs slow, its frame rate drops, a change made it slower, or the user asks what is expensive, where the time goes, to profile a scene, to profile on node, to profile the GPU, which material or pass costs, or for percents a step. Profiles the whole scene as it plays, every system of it timed where it is called (each kind's rules, each plugin's page half, the rows' looks, the draw), its rules alone on node under the CPU profiler, and what its drawing costs the GPU, each material, pass and the shadow map taken away in turn. Never a piece of the scene picked out and timed alone, never a guess at what is slow.
 ---
 
 # Benchmarking a game
@@ -39,8 +39,7 @@ owner, and the thing whose taking away saved the most.
 - **Basic, the default**: it just runs the GPU profile, once, as it runs by itself: 3 s a window, one
   run; the page's CPU for 10 s.
 - **`--deep`**: the GPU profile with `--each 4 --runs 2`: each window 4 s, the whole of it twice, the
-  medians and each row's least and most saved; the page's CPU for 20 s. Mech's title, 23 materials,
-  took 385 s.
+  medians and each row's least and most saved; the page's CPU for 20 s.
 - **`--playtest`**, with either: the page played by the game's playtester while it is measured
   (Played, not sitting still, below).
 
@@ -50,13 +49,13 @@ A scene given to `bench.mjs`, `scene-profile.mjs` or `gpu-profile.mjs` may carry
 address after a `?`, which the game's `dev.html` reads as it reads `scene`:
 
 ```
-node .claude/skills/benchmarking-a-game/bench.mjs http://localhost:5291 mech \
-  "beats?beat=salvage&side=raiders" "beats?beat=fob raid" "beats?beat=escort&others=0"
+node .claude/skills/benchmarking-a-game/bench.mjs http://localhost:5173 demo_plants3d \
+  "main?plant=monstera&age=400" "main?plant=sunflower&age=90"
 ```
 
-opens `dev.html?scene=beats&beat=salvage&side=raiders`, and so on: mech's `dev.html` sends the stage's
-`go` for that beat once the stage stands. Each is filed under the address with every `?`, `&`, `=` and
-space a `-` (`beats-beat-salvage-side-raiders.cpu.json`), and that is its name on the page. `bench.mjs`
+opens `dev.html?scene=main&plant=monstera&age=400`, and so on: demo_plants3d's `dev.html` puts that
+plant in the scene at that age before the boot. Each is filed under the address with every `?`, `&`, `=` and
+space a `-` (`main-plant-monstera-age-400.cpu.json`), and that is its name on the page. `bench.mjs`
 runs no ticks for one (`page only` in its table): rules-profile.ts boots the scene on node with no
 page, and only the page reads the rest of the address.
 
@@ -130,7 +129,7 @@ from its `index.html` when it has none) gets three changes, and nothing else in 
    right after `const page = view(...)`.
 
 Without 1 the page enters the game's own entry whatever `<scene>` says; without 2 or 3 the run stops
-after three minutes on `no window.__scenes` or `no window.__page`.
+once the page has loaded, on `no window.__scenes` or `no window.__page`.
 
 ## The page, opened and waited on: `testbed.mjs`
 
@@ -140,10 +139,8 @@ printed with the seconds since it was opened and the client's step:
 
 - **up**: the testbed keeps its page on `window.__page`, the page has a client, and the client has
   taken a packet (and `window.__scenes` for the CPU profile, render3d's renderer for the GPU's);
-- **loaded**: every plugin that says it is still loading is done. Terrain3d: its rings are on the
-  scene (with `preload`, the land prepared whole where the camera stands, its maps landed and
-  lod3d's share held), no rebuild in hand, and every bake with nothing `left`. lod3d: its share of
-  the prepared place done, `plugins.lod3d.ready()`. A land built in workers is waited on with no flag at all;
+- **loaded**: the page's own signal says so (`window.__loading`, `using-the-dev-page`): its files, its shaders and
+  the land, tiles and grass round the camera are done. A land built in workers is waited on with no flag at all;
   `--loading` skips this stage, to measure the loading itself;
 - **ready**: `--ready "<page expression>"` true, when given, for what no plugin reports (a set piece
   shown, a race started);
@@ -156,9 +153,8 @@ Retina screen, four times the pixels. The line the measuring starts on prints th
 drawing buffer (`drawn at pixel ratio 2, 2560x1440`).
 
 Then it clicks the page's middle, presses each `--press` key for real (a key that starts the race, an
-autopilot) and settles `--settle` seconds (4 when left out). A stage still waited on after three
-minutes stops the run and names what it waits on (`no window.__page: the testbed keeps its page there`,
-`terrain3d: bakes, 4, 16, 16 left`) and the first error the page threw.
+autopilot) and settles `--settle` seconds (4 when left out). No time ends a stage. A page
+that fails, crashes or is not served stops the run with the reason.
 
 **Stopping time.** `--still` stops time once the page has settled, before anything is measured; `open`
 hands back `stop()` and `go()` for a script that stops and starts it itself. Stopped, the client the
@@ -206,11 +202,9 @@ frame is laid out by who owns it, with each owner's costliest functions, and not
 rest". After the owners come the call chains the time went down, owner by owner from the outermost in,
 the twenty costliest by what their last hop spent itself: a flame graph in lines.
 
-On 2026-11-20 mech's outpost ran at 1.6 frames a second. The owners then read "math" and "mechs page":
-shapes3d's mod for mechs (`plugins/mechs/shapes3d.mechs.ts`) was filed under the folder it sat in, and
-its sin and cos under math. Now the first chain reads `kind lifter tick → plugin mechs tick → plugin
-walker walk → mod shapes3d.mechs height → plugin shapes3d top`: every building's top asked each time
-walker asked the ground's height. Taking the mod out of the scene made it 60.
+So a cost several plugins deep reads as one line: `kind player tick → plugin walker walk → mod
+shapes3d.walker height → plugin shapes3d top` is the tops of shapes asked each time walker asks the
+ground's height.
 
 It prints the frames counted and their rate, the mean milliseconds of a frame's work, each system's mean
 milliseconds a frame and share (a look with its rows and its cost a row), each owner's milliseconds a
@@ -276,7 +270,7 @@ put back before the next:
 - **each material**: every mesh drawn with it put in one plain material instead, three's
   MeshBasicMaterial in one colour, unlit and untextured. What that saves is what the material's shaders
   cost over every pixel and vertex it draws: its pixel shader, most often, where it covers much of the
-  screen. Materials of one label (each pod's own, each particle sheet's) are taken away together;
+  screen. Materials of one label (each row's own, each particle sheet's) are taken away together;
 - **every material flat** at once.
 
 A 2D page, render2d's pixi stage, has no passes and no shadows: each thing drawn is grouped by its kind
@@ -297,17 +291,16 @@ nothing it can show, and a saving that reaches 60 frames a second is that much o
 material compiles the first time it is drawn, so each swap settles a second before its frames count.
 
 A mesh wears the plain material only inside the renderer's `render`, and its own again the moment that
-returns: skydome3d writes its precipitation's uniforms through `mesh.material.uniforms` every frame,
-and a mesh left in the plain material made its `afterTick` throw, and after it the ui throw every frame
-(`showed caption title twice in one frame`) with the material put back. A frame that throws before it
-draws is a fast frame: that run read 60 frames a second for every row after it. So every exception and
+returns: weather3d writes its precipitation's uniforms through `mesh.material.uniforms` every frame,
+and its `afterTick` would throw on a mesh left in the plain material. A frame that throws before it
+draws is a fast frame, and its row would read as a saving. So every exception and
 `console.error` while a thing is taken away is counted beside its row, and a page still throwing a
 second after the thing is put back stops the run there.
 
 Each material is labelled by its own name, its type, the keys of its `userData` in braces (the
 plugin that made it: terrain3d's ground is `{terrain3d, terrain3dValues}`), and the first mesh's name,
-or its geometry's type in angle brackets where it has none (skydome3d's dome is `<SphereGeometry>`, its
-precipitation `<InstancedBufferGeometry>`). Each material's mesh count is printed before the steps.
+its parent's where it has none, or its geometry's type in angle brackets where neither has one
+(skydome3d's dome is `<SphereGeometry>`, weather3d's precipitation `<InstancedBufferGeometry>`). Each material's mesh count is printed before the steps.
 
 One window counts whole frames, so a row reads to one frame over `--each`: 1.2 ms at 17 frames a second
 over 3 s. Run to run, a row moved up to 4 ms at that rate; a slow page wants `--each 6` and `--runs 2`
@@ -325,29 +318,6 @@ blends in).
 The GPU's own timer (WebGL2's `EXT_disjoint_timer_query_webgl2`) is not used: on Chrome's ANGLE Metal
 on an M1 it read 204 ms of GPU a frame on a page making 27 frames a second, and 35 ms for one line.
 
-## canyonracer's set pieces scene, 2026-10-21
-
-```
-node .claude/skills/benchmarking-a-game/scene-profile.mjs http://localhost:5173 canyonracer open 15 \
-  --press f --ready "!window.__page.client.plugins.openspace || window.__page.client.plugins.openspace.shown()"
-```
-
-472 frames in 15 s, 31.5 a second, a frame's work 5.6 ms: the scene's code took a third of the frame,
-so the page was waiting on the GPU. Of the work, render3d's draw 34%, particle3d's page half 31%, the
-looks 10%, the rivals' rules 7%, the HUD 6%. On node the same scene's rules ran 30 s of game in 0.39 s,
-0.22 ms a step.
-
-```
-node .claude/skills/benchmarking-a-game/gpu-profile.mjs http://localhost:5173 canyonracer gym \
-  --ready "!window.__page.client.plugins.openspace || window.__page.client.plugins.openspace.shown()"
-```
-
-32.7 frames a second, 30.6 ms a frame. Canyon3d's ground look made flat: 60 frames a second, 13.9 ms or
-more saved, all of the frame past 60 (its pixel shader: two layers, the rock projected three ways, a
-noise edge, a height blend, the far blend, the sky's cloud shadow). The sky dome's material 5.2 ms,
-bloom 4.7, the output pass 3.1, the set pieces' material 2.6, the heat shimmer 1.5, the shadow map 0.6.
-Bill had found the same by hand: the ground flat and the sky off, 60.
-
 ## demo_terrain3d's three tiers, 2026-10-21
 
 ```
@@ -355,7 +325,7 @@ node .claude/skills/benchmarking-a-game/scene-profile.mjs http://localhost:5181 
 node .claude/skills/benchmarking-a-game/gpu-profile.mjs http://localhost:5181 demo_terrain3d hd --each 6 --runs 2 --settle 5
 ```
 
-Its `dev.html` had the three changes above for these runs; they were not kept. Each tier was run
+Each tier was run
 waiting on terrain3d's load (then a `--ready` of the same; now the **loaded** stage) and `--settle 5`,
 the GPU with `--each 6`. Every one of these runs was made while two another session's headless
 Chromes drew on the same GPU (open from 12:49 and 13:10, the runs 13:37 to 13:58). The page alone

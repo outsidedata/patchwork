@@ -89,7 +89,7 @@ the scene it is on leaves and enters again: a new `player` row and a new seat nu
 row as it was. A `suspend: true` scene it was alone in takes its one more step between the leaving
 and the entering, so what ends when no `player` row names it ends first.
 
-On the page, `view` holds one client, for the scene the seat is on. On `client.html`, `predict` makes
+On the page, `view` holds one client, for the scene the seat is on. On a `client.html` that wraps its link in `predict`, `predict` makes
 the view itself and runs each scene that gives `world.predict` ahead of the server, drawing the seat's
 own `player` row from its copy (`addons/predict/predict.addon.ts`); a scene that gives none is drawn
 from its packets as they come. Every envelope names a scene and
@@ -145,7 +145,8 @@ name a scene (below).
    and leave them out of the scenes; never copy them into each scene. The same goes for any
    `world.<plugin>` every scene uses. A scene that catalogues a file of its own by giving its own
    `world.loader` lists the manager's entries again, since its catalogue replaces the manager's.
-   Every scene a seat plays in gives `world.predict`, so `client.html` runs it ahead and the seat's
+   Every scene a seat plays in gives `world.predict`, so a `client.html` that wraps its link in
+   `predict` runs it ahead and the seat's
    own `player` row answers the key on the next frame (`going-multiplayer`, A scene run ahead): it
    is written once in the manager's `world` when every scene is one a seat plays in, and otherwise
    in each level's own, a scene made from another taking its source's with the rest of its file.
@@ -167,7 +168,9 @@ name a scene (below).
    - Its screen is an actor of its own kind on a `ui` panel that `world.ui` makes `modal`: the
      actor shows the words and a button with `ui.show`, the modal focuses the first button, and
      `world.ui.keys.press` presses it as a click does (`plugins/ui/ui.plugin.ts`). Every word and
-     every place on the panel is the kind's definition; the looks are `world.ui.styles`. A
+     every place on the panel is the kind's definition; the looks are `world.ui.styles`. How it looks starts
+     from one of the two finished designs in `games/demo_gameui`, each a menu and a screen where a map is
+     picked (`building-the-hud`, How it should look). A
      `world.ui` in the manager's file is every scene's until a scene gives its own. How the keys and
      a gamepad reach the UI is `input-and-seats`'s.
    - A second screen drawn as the first is, a game-over card beside the title card, is one look under
@@ -200,8 +203,8 @@ name a scene (below).
      on every arrival: `player.client.ts`'s `setup` calls an act of the `player` row,
      `plugins.player.<act>()`, which the player plugin sends at its first `input` or `tick` (a setup on
      a client's first frame runs before the plugin has its wire), and the act writes
-     the seat it is handed on a field of the row. The hook passes that field. `player.client.ts` is
-     loaded for every `player` row the page is sent, every seat's, and `plugins.player.<act>()` sends
+     the seat it is handed on a field of the row. The hook passes that field. `player.client.ts`
+     runs for every `player` row the page is sent, every seat's, and `plugins.player.<act>()` sends
      at the seat's own row, so the call stands behind `if (row.data.mine)`: without it a page of a
      scene of four seats sends the act four times, and again each time another seat arrives. `arrive` writes it
      too, but `arrive` comes only when the `go` that brought the seat carried args.
@@ -273,8 +276,8 @@ name a scene (below).
 Crosses:
 
 - The page's store (`plugins/store/store.plugin.ts`): one table per link, so every scene of a page
-  reads and writes the same values. A scene's starting values, `world.store` (`building-the-hud`,
-  step 9), fill only the keys not set yet. It carries only what the page alone keeps, a volume or
+  reads and writes the same values. A scene's starting values, its `store` prefab (`building-the-hud`,
+  step 9), which a scene that lists `store` throws without, fill only the keys not set yet. It carries only what the page alone keeps, a volume or
   rebound keys. A row's value copied into it to cross a move, a score a game-over screen shows, is a
   break: no rule reads the store, so nothing of the server's ever reads that copy, and the page may
   write any value there.
@@ -294,10 +297,10 @@ Crosses:
 
 Does not cross:
 
-- A value at the top of a `<kind>.client.ts`. The page imports it per row of each client, as
-  `<kind>.client.ts?row=<id>&client=<c>` (`engine/browser.ts`), and every scene the seat enters is a
-  new client with a number of its own, so a row on the next visit runs a new module, even with the
-  id the last one had.
+- A value at the top of a `<kind>.client.ts`. The page imports the file once per kind, as
+  `<kind>.client.ts?instance`, and sets each row up on a fresh copy of it (`engine/browser.ts`). Every
+  scene the seat enters is a new client, so a row on the next visit runs a new copy, even with the id
+  the last one had.
 - The seat's `player` row, every field of its own on it (its score, its lives), and what the scene
   spawned for it: they end, and the next scene's are new. What the seat keeps crosses as `go`'s args.
   The seat number changes, and the slot is whichever the next scene has free.
@@ -322,12 +325,14 @@ bears on the flow:
   `world.cutscene.kinds` names is sent `go(go, ...arrive)` with seat −1. Each of those kinds has a
   `go` act, or the call throws; the act calls the scenemanager's `go` with the seat number its row
   keeps, and does nothing on a row no seat plays as.
-- It plays once per `cutscene` row, and the row lives as long as the truth. A seat that reaches the
-  scene a second time in the same process finds it done, and nothing sends it on. A new row does not
+- It plays once until it is reset, and the row lives as long as the truth. A seat that reaches the
+  scene a second time in the same process finds it done, and nothing sends it on. A game's rule plays
+  it again with the closed act `reset`, `w.call(w.find('cutscene'), 'reset', -1)`, which puts the row
+  back as it stood before it started, and then `start`, or `auto` starts it. A new row does not
   play it again: a scene holds one `cutscene` row, and one spawned later has a higher id than the
   cast's `actors` entries, which its start refuses. A flow that passes through a cutscene's scene
   twice names an `enter` act in that scene's table entry, on a kind of the game's own: the act reads
-  whether the `cutscene` row is `done` and, when it is, calls `go` with the seat it is handed and the
+  whether the `cutscene` row is `done` and, when it is, resets it to play again, or calls `go` with the seat it is handed and the
   scene the cue file's `go` names, `json(w, w.world.cutscene.script).go`
   (`plugins/loader/loader.sim.ts`).
 

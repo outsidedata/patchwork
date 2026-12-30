@@ -34,16 +34,24 @@
 // `grass3d.terrain3d.ts`, named in `world.terrain3d.mods.ready`.
 //
 // The levels. Each grass is drawn in its levels (`levelsOf`), each level a square of tiles round the
-// camera's tile, in chunks² chunks, each chunk a mesh of one instanced draw of every blade of its tiles:
-// `gChunk`, one value for all its instances, is its first tile. Each frame each chunk is moved onto the
-// camera, hidden where no tile of it lies in its level's band, given a sphere round its tiles and the ground
-// under them for render3d's frustum and every light's, and set to cast shadows while its nearest point is
-// within the grass's `shadow` metres. Its blades are marked moving (`userData.moving`), so lights3d draws
-// their shadows every frame. Nothing is on the scene until the land is `shown`.
+// camera's tile, in chunks² chunks, each chunk a mesh of one instanced draw of the blades of its tiles:
+// `gChunk`, one value for all its instances, is its first tile and its number among every chunk. Each frame
+// each chunk is moved onto the camera, hidden where no tile of it lies in its level's band, given a sphere
+// round its tiles and the ground under them for render3d's frustum and every light's, and set to cast shadows
+// while its nearest point is within the grass's `shadow` metres. It draws as many blades of each tile as
+// stand at its nearest point (`standing`), the first of every tile first, so a blade the distance has
+// thinned away is never sent. Its blades are marked moving (`userData.moving`), so lights3d draws their
+// shadows every frame. Nothing is on the scene until the land is `shown`.
+//
+// Near. A blade is tried against the things that can reach its chunk and no others. Each frame, once the
+// chunks are placed, each thing whose word a behavior presses with goes in the list of every chunk drawn
+// that has a point within its word's `span` of it and, past that, within the tallest blade leant over
+// `trample.reach`. A list has no limit. The lists are one texture of numbers (`gNear`; `grass3d.glsl.ts`,
+// `pressing`), written up only in a frame that changed one, and read by the shadows' blades too.
 //
 // Bent and trampled. The things the `pressed` mod holds on the GPU press the grass, each as the behavior of
 // its word says (`grass3d.sim.ts`, Pressing; `world.grass3d.mods.behaviors`), and a thing of a word none
-// delivers presses nothing. The blades read the things where they are drawn and bend away from each that
+// delivers presses nothing. The blades read those near them (Near) and bend away from each that
 // stands over them, within `trample.reach` metres of its footprint. Each frame every thing tramples every
 // lattice point round it that its word's `trodden` says it treads, handed TREAD, the metres over the ground
 // within which an underside tramples it, and the cell, since a point stands for the cell round it (a wheel
@@ -76,7 +84,7 @@
 // land's version of those the window holds, those asked of the workers and not come back, those queued and
 // not yet asked, and the tasks in flight), `at(i, j)` (lattice point (i, j) as it is held, `{ height,
 // trampled, lies, keeps }`, or undefined out of the window), `chunks()` (each grass's levels, each level's
-// chunks, `{ visible, castShadow, at, count }`), `kept()` (each grass's levels, each `{ level, held, drew,
+// chunks, `{ visible, castShadow, at, count }`, `count` the blades it draws), `kept()` (each grass's levels, each `{ level, held, drew,
 // textures }`: the tiles its textures hold, the tiles kept since it was made, and each texture's size and
 // whether it is of half floats) and `close()`, which
 // takes everything off the scene, disposes it and ends the workers. The grasses file changing makes
@@ -85,7 +93,7 @@ import type * as THREE from 'three'
 import type { Plugins } from '#engine/browser.ts'
 import { ahead, listed, mod, modsOf } from '#addons/scenemanager/scenemanager.addon.ts'
 import type { Room } from '#plugins/gpgpu3d/gpgpu3d.keeper.ts'
-import { BLOCK, blockOf, check, fill, levelsOf, NOWHERE, windowOf, type Filled, type Grass, type Grass3d, type Keeper, type LandMod, type Level, type Numbers, type Press, type Pressed, type Presses, type Rule, type WindMod } from './grass3d.sim.ts'
+import { BLOCK, blockOf, check, fill, levelsOf, NOWHERE, standing, windowOf, type Filled, type Grass, type Grass3d, type Keeper, type LandMod, type Level, type Numbers, type Press, type Pressed, type Presses, type Rule, type WindMod } from './grass3d.sim.ts'
 import { pressing, shadowed, specOf, surface } from './grass3d.glsl.ts'
 import type { Answer, Asked } from './grass3d.blocks.ts'
 
@@ -97,10 +105,14 @@ const BATCH = 4
 const FLIGHT = 4
 // Metres over the ground within which the underside of a thing tramples it.
 const TREAD = 0.25
+// Numbers across the texture of the near lists.
+const NEAR_WIDE = 1024
 
 type Three = typeof import('three')
 type Uniforms = Record<string, THREE.IUniform>
-type Chunk = { mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.MeshStandardMaterial>; first: THREE.InstancedBufferAttribute; at: [number, number] | undefined; count: number }
+type Chunk = { mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.MeshStandardMaterial>; first: THREE.InstancedBufferAttribute; at: [number, number] | undefined; n: number }
+// The things near each chunk (Near), by the chunk's number, and the texture they are written in.
+type Near = { lists: number[][]; tex: THREE.DataTexture }
 // What a level keeps of its blades (Kept): its square's `side` in tiles; the keeper's room, a slot a tile, at
 // the tile's place in the square (tile mod side); `needs`, for each tile of the square by its place from the
 // square's corner, whether a camera anywhere in the middle tile can draw it; the square's corner tile when it
@@ -130,6 +142,7 @@ type Made = {
   ahead: Ahead | undefined
   uniforms: Uniforms
   grown: Grown[]
+  near: Near | undefined
   geometries: Map<number, THREE.BufferGeometry>
   onScene: boolean
   shownAt: number
@@ -165,6 +178,9 @@ function textHash(name: string) {
 }
 const seedOf = (name: string) => textHash(name) % 65521
 
+// The tallest blade of a grass, as its file has it: what a program makes of it is known on the GPU alone.
+const tallest = (g: Grass) => g.height[0] * (1 + g.height[1] / 2)
+
 // The geometry of a blade of `s` segments (`grass3d.glsl.ts`).
 function bladeOf(three: Three, s: number): THREE.BufferGeometry {
   const position: number[] = [], normal: number[] = [], index: number[] = []
@@ -180,6 +196,13 @@ function bladeOf(three: Three, s: number): THREE.BufferGeometry {
   return g
 }
 
+// A texture of numbers, one a texel, NEAR_WIDE across and `rows` down.
+function numbers(three: Three, rows: number): THREE.DataTexture {
+  const tex = new three.DataTexture(new Float32Array(NEAR_WIDE * rows), NEAR_WIDE, rows, three.RedFormat, three.FloatType)
+  tex.needsUpdate = true
+  return tex
+}
+
 export function grass3d() {
   let built: Grass3d | undefined
   let checked = false
@@ -188,6 +211,8 @@ export function grass3d() {
   const tasks = new Map<number, { done: (a: Answer) => void; on: Pooled }>()
   let nextTask = 0
   let share = true
+  // Whether the window has once been filled round the camera (`loading`).
+  let whole = false
   let clock = -1
   let last = -1
   let drift: [number, number] = [0, 0]
@@ -235,6 +260,7 @@ export function grass3d() {
     }
     for (const g of made.geometries.values()) g.dispose()
     made.field.tex.dispose()
+    made.near?.tex.dispose()
     for (const k of made.keeps) k.tex.dispose()
     made = undefined
   }
@@ -255,6 +281,7 @@ export function grass3d() {
       return { data, tex }
     }
     const field = texture()
+    const near: Near | undefined = pressed.pressed && { lists: [], tex: numbers(three, 1) }
     const keeps = Array.from({ length: Math.ceil(names.length / 4) }, texture)
     const uniforms: Uniforms = {
       ...pressed.pressed?.uniforms,
@@ -269,7 +296,9 @@ export function grass3d() {
       gFieldO: { value: new three.Vector2() },
       gFieldN: { value: N },
       gCell: { value: cell },
+      ...(near && { gNear: { value: near.tex } }),
     }
+    let chunksMade = 0
     const geometries = new Map<number, THREE.BufferGeometry>()
     const blade = (n: number) => geometries.get(n) ?? (geometries.set(n, bladeOf(three, n)), geometries.get(n)!)
     const render3d = plugins.render3d
@@ -292,7 +321,7 @@ export function grass3d() {
         const side = level.side
         const u: Uniforms = {
           ...uniforms, ...own,
-          gFrom: { value: level.from }, gTo: { value: level.to }, gBlades: { value: level.blades }, gChunkTiles: { value: level.chunk },
+          gFrom: { value: level.from }, gTo: { value: level.to }, gChunkTiles: { value: level.chunk },
         }
         // The room the level's blades are kept in: a slot a tile, the level's square across and down.
         const room = kept.room({
@@ -329,11 +358,13 @@ export function grass3d() {
         const shape = blade(level.segments)
         const count = level.chunk * level.chunk * level.blades
         const chunks: Chunk[] = Array.from({ length: level.chunks * level.chunks }, () => {
+          const n = chunksMade++
+          near?.lists.push([])
           const geometry = new three.InstancedBufferGeometry()
           geometry.setIndex(shape.getIndex())
           geometry.setAttribute('position', shape.getAttribute('position'))
           geometry.setAttribute('normal', shape.getAttribute('normal'))
-          const first = new three.InstancedBufferAttribute(new Float32Array(2), 2, false, count)
+          const first = new three.InstancedBufferAttribute(new Float32Array([0, 0, n]), 3, false, count)
           geometry.setAttribute('gChunk', first)
           geometry.instanceCount = count
           geometry.boundingSphere = new three.Sphere()
@@ -346,7 +377,7 @@ export function grass3d() {
           mesh.matrixAutoUpdate = false
           mesh.userData.moving = true
           mesh.name = `grass3d ${name} ${level.k}`
-          return { mesh, first, at: undefined, count }
+          return { mesh, first, at: undefined, n }
         })
         return { level, material, depth, distance, uniforms: u, chunks, kept: keeping }
       })
@@ -355,7 +386,7 @@ export function grass3d() {
     return {
       three, cell, blocks, half, N, rules: names.map(n => s.grasses[n].rules), field, keeps,
       version: undefined, origin: undefined, held: new Map(), stale: new Set(), asked: new Set(), queue: [], next: 0, back: [], ahead: undefined,
-      uniforms, grown, geometries, onScene: false, shownAt: -1,
+      uniforms, grown, near, geometries, onScene: false, shownAt: -1,
     }
   }
 
@@ -481,6 +512,16 @@ export function grass3d() {
 
   const me = {
     ready: () => share,
+    // What is left of the camera's first window: its blocks not yet filled; nothing once it has been filled.
+    loading(): string | undefined {
+      if (whole) return undefined
+      if (!share) return 'its share of the place'
+      if (!made?.origin) return undefined
+      const left = made.queue.length - made.next + made.asked.size + made.back.length
+      if (left) return `${left} blocks`
+      whole = true
+      return undefined
+    },
     blocks: () => ({
       held: made ? made.held.size - made.stale.size : 0, of: made ? made.blocks * made.blocks : 0,
       asked: made ? made.asked.size : 0, queued: made ? made.queue.length - made.next : 0, flight: tasks.size,
@@ -497,7 +538,7 @@ export function grass3d() {
         keeps: m.rules.map((_, g) => m.keeps[g >> 2].data[t + (g & 3)]),
       }
     },
-    chunks: () => (made ? made.grown.map(g => ({ name: g.name, levels: g.levels.map(l => ({ level: l.level, chunks: l.chunks.map(c => ({ visible: c.mesh.visible, castShadow: c.mesh.castShadow, at: c.at, count: c.count })) })) })) : []),
+    chunks: () => (made ? made.grown.map(g => ({ name: g.name, levels: g.levels.map(l => ({ level: l.level, chunks: l.chunks.map(c => ({ visible: c.mesh.visible, castShadow: c.mesh.castShadow, at: c.at, count: c.mesh.geometry.instanceCount })) })) })) : []),
     // What each level of each grass keeps of its blades: the tiles held in its textures, the tiles kept since it
     // was made, a tile kept again counted again, and the textures, each its size and whether of half floats.
     kept: () => (made ? made.grown.map(g => ({
@@ -668,7 +709,8 @@ export function grass3d() {
 
       // The things that press the grass, trampling the ground.
       const eye = camera.position
-      for (const thing of press.pressed?.things() ?? []) {
+      const things = press.pressed?.things() ?? []
+      for (const thing of things) {
         const word = Object.keys(thing)[0], how = press.presses[word]
         if (how) trample(m, how, thing[word], time)
       }
@@ -694,14 +736,16 @@ export function grass3d() {
             const range = groundUnder(m, x0, z0, x1, z1)
             c.mesh.visible = m.onScene && nearest < L.to && farthest >= L.from && range !== undefined
             if (!range) return
-            const tall = g.grass.height[0] * (1 + g.grass.height[1] / 2)
+            const tall = tallest(g.grass)
             const bound = c.mesh.geometry.boundingSphere!
             bound.center.set((x0 + x1) / 2, (range[0] + range[1] + tall) / 2, (z0 + z1) / 2)
             bound.radius = Math.hypot((x1 - x0) / 2, (z1 - z0) / 2, (range[1] + tall - range[0]) / 2)
             c.mesh.castShadow = nearest < g.grass.shadow
+            c.mesh.geometry.instanceCount = L.chunk * L.chunk * Math.min(L.blades, standing(g.grass, nearest))
           })
         }
       }
+      if (m.near) tell(m, m.near, things, press.presses, s.trample.reach)
 
       // What has come into view or stands on changed ground, kept, before render3d draws.
       if (render3d.renderer) keep(m, render3d.renderer as THREE.WebGLRenderer, eye)
@@ -758,6 +802,45 @@ export function grass3d() {
     m.field.data[t + 3] = len > 1e-6 ? dz / len : 0
     m.field.tex.addUpdateRange(t, 4)
     m.field.tex.needsUpdate = true
+  }
+
+  // Each thing told to the chunks drawn that it can reach (Near), and the lists written up where one changed.
+  function tell(m: Made, near: Near, things: Record<string, any>[], presses: Record<string, Press>, leant: number) {
+    for (const l of near.lists) l.length = 0
+    things.forEach((thing, n) => {
+      const word = Object.keys(thing)[0], how = presses[word]
+      if (!how) return
+      const { at, reach } = how.span(thing[word])
+      for (const g of m.grown) {
+        const far = reach + Math.hypot(leant, tallest(g.grass))
+        for (const { level: L, chunks } of g.levels) {
+          const size = L.chunk * g.grass.tile, x0 = chunks[0].at![0] * g.grass.tile, z0 = chunks[0].at![1] * g.grass.tile
+          const first = (d: number) => Math.max(0, Math.floor((d - far) / size)), last = (d: number) => Math.min(L.chunks - 1, Math.floor((d + far) / size))
+          const x = at[0] - x0, z = at[2] - z0
+          for (let j = first(z); j <= last(z); j++) {
+            for (let i = first(x); i <= last(x); i++) {
+              const c = chunks[j * L.chunks + i]
+              const off = Math.hypot(Math.max(i * size - x, 0, x - (i + 1) * size), Math.max(j * size - z, 0, z - (j + 1) * size))
+              if (c.mesh.visible && off < far) near.lists[c.n].push(n)
+            }
+          }
+        }
+      }
+    })
+    let at = 2 * near.lists.length, changed = false
+    const all = near.lists.reduce((n, l) => n + l.length, at)
+    if (all > near.tex.image.data!.length) {
+      near.tex.dispose()
+      m.uniforms.gNear.value = near.tex = numbers(m.three, Math.max(Math.ceil(all / NEAR_WIDE), 2 * near.tex.image.height))
+    }
+    const data = near.tex.image.data as unknown as Float32Array
+    const put = (k: number, v: number) => { if (data[k] !== v) { data[k] = v; changed = true } }
+    near.lists.forEach((l, c) => {
+      put(2 * c, at)
+      put(2 * c + 1, l.length)
+      for (const n of l) put(at++, n)
+    })
+    if (changed) near.tex.needsUpdate = true
   }
 
   // Every lattice point round a thing that its word says it treads, trampled away from its middle.

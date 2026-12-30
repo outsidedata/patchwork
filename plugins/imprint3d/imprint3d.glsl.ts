@@ -1,112 +1,115 @@
-// imprint3d's bend of terrain3d's ground (`imprint3d.plugin.ts`; terrain3d's Bends, `terrain3d.plugin.ts`): the
-// GLSL that says how far terrain3d's drawn surface is moved at a ground point, so the soft ground is the land
-// itself, drawn by terrain3d with its own look, and pressed down where something has pressed it. The land is
-// never raised: unpressed, the surface is the land as terrain3d draws it everywhere, near or far, so nothing
-// marks where imprint3d's window ends.
+// imprint3d's shaders (`imprint3d.plugin.ts`): the one that draws prints into a map, and the bend terrain3d draws its
+// ground with (`terrain3d.plugin.ts`, Bends).
 //
-// The window's textures hold each lattice point of the land: `iField` its height (r), when it was last pressed
-// (g, seconds of the page's clock) and how far it was pressed then (b, metres); `iKeeps<t>` the share of it each
-// ground covers, four grounds a texture. Over a point the ground lies Σ share·depth thick; what is pressed out of
-// it is the press as it was, filled back in as exp(−age/recover) by the shares' recover, spread over `soft`
-// points round it, and never more than the ground is thick. The surface at a point is moved down by that,
-// thinned to nothing over the last `fade` metres of the reach, so a print far off fades out. A point outside the
-// window or with no land yet moves it nothing. `iBend(xz)` is that, blended between the four
-// lattice points round xz, so a vertex of terrain3d's finest ring, which stands on a lattice point, is moved by
-// that point's own.
-import type { Ground } from './imprint3d.sim.ts'
+// A map's texel holds the ground at one point: r, the metres pressed out of it as of the map's last fill; g, how fast it
+// fills in there, 1 / recover; b, what r lost to being kept in half precision, so a slow ground fills in at its own
+// pace however often it is filled. A print is drawn in with the GPU's MAX blend, so the deeper of two shows. Only r is
+// read by the bend, so a texel between four others is their plain blend.
+import type { Map3 } from './imprint3d.sim.ts'
 
-// The bend's GLSL for the grounds of a grounds file, in order, and the name of its function.
-export function bendOf(grounds: Ground[]) {
-  const G = grounds.length, T = Math.ceil(G / 4)
-  const SOFT = Math.max(...grounds.map(g => g.soft))
-  const keeps = Array.from({ length: T }, (_, t) => `uniform highp sampler2D iKeeps${t};`).join('\n')
-  const glsl = /* glsl */ `
-#define I_G ${G}
-#define I_SOFT ${SOFT}
-uniform highp sampler2D iField;
-${keeps}
-uniform ivec2 iO;
-uniform int iN;
-uniform float iCell;
-uniform float iTime;
-uniform vec3 iCam;
-uniform vec2 iReach;
-uniform float iDepth[ I_G ];
-uniform float iSoft[ I_G ];
-uniform float iRecover[ I_G ];
-// The window: whether lattice point p is in it, and the texel it is held in.
-bool iIn( ivec2 p ) {
-  ivec2 r = p - iO;
-  return r.x >= 0 && r.y >= 0 && r.x < iN && r.y < iN;
-}
-ivec2 iSlot( ivec2 p ) { return p - iN * ivec2( floor( vec2( p ) / float( iN ) ) ); }
-void iShares( ivec2 s, out float sh[ I_G ] ) {
-${Array.from({ length: T }, (_, t) => `  vec4 k${t} = texelFetch( iKeeps${t}, s, 0 );`).join('\n')}
-${grounds.map((_, k) => `  sh[ ${k} ] = k${k >> 2}.${'xyzw'[k & 3]};`).join('\n')}
-}
-// How much of the ground is left at point p over the last \`fade\` metres of its reach: 1 inside, 0 at the reach.
-float iFadeAt( ivec2 p ) {
-  return smoothstep( 0.0, 1.0, clamp( ( iReach.x - distance( vec2( p ) * iCell, iCam.xz ) ) / iReach.y, 0.0, 1.0 ) );
-}
-// What is pressed out of point p now, in metres.
-float iDentAt( ivec2 p ) {
-  if ( !iIn( p ) ) return 0.0;
-  ivec2 s = iSlot( p );
-  vec4 f = texelFetch( iField, s, 0 );
-  if ( f.b <= 0.0 ) return 0.0;
-  float sh[ I_G ];
-  iShares( s, sh );
-  float w = 0.0, r = 0.0;
-  for ( int k = 0; k < I_G; k++ ) { w += sh[ k ]; r += sh[ k ] * iRecover[ k ]; }
-  r = w > 1e-6 ? r / w : 1.0;
-  return f.b * exp( -max( iTime - f.g, 0.0 ) / r );
-}
-// How far the surface is moved at lattice point p: down by what is pressed out of the ground there, never more
-// than the ground is thick, thinned to nothing over the last \`fade\` metres of the reach. Unpressed, nothing.
-float iLiftAt( ivec2 p ) {
-  if ( !iIn( p ) ) return 0.0;
-  ivec2 s = iSlot( p );
-  if ( texelFetch( iField, s, 0 ).r <= -1e8 ) return 0.0;
-  float sh[ I_G ];
-  iShares( s, sh );
-  float thick = 0.0, w = 0.0, soft = 0.0;
-  for ( int k = 0; k < I_G; k++ ) { thick += sh[ k ] * iDepth[ k ]; w += sh[ k ]; soft += sh[ k ] * iSoft[ k ]; }
-  if ( thick <= 0.0 ) return 0.0;
-  soft = w > 1e-6 ? soft / w : 0.0;
-  float sum = 0.0, weight = 0.0;
-  for ( int dz = -I_SOFT; dz <= I_SOFT; dz++ ) {
-    for ( int dx = -I_SOFT; dx <= I_SOFT; dx++ ) {
-      float t = 1.0 - length( vec2( dx, dz ) ) / ( soft + 1.0 );
-      if ( t <= 0.0 ) continue;
-      sum += t * iDentAt( p + ivec2( dx, dz ) );
-      weight += t;
-    }
-  }
-  return -min( thick, sum / weight ) * iFadeAt( p );
-}
-`
-  // The lift pass: every texel of the window, a lattice point, written with its lift once a frame.
-  const bake = /* glsl */ `
-${glsl}
-out vec4 iOut;
+const n = (v: number) => { const s = String(v); return /[.e]/.test(s) ? s : `${s}.0` }
+
+// A print's rectangle, grown by its edge all round. pA: its corner on the ground x, z, metres along it from its start
+// and across it from its middle; pB: its length, width, and the metres pressed at each end; pC: how far along its
+// shape it starts and ends, the shape's own length (below 0 for one that rolls), and the shape's layer; pD: how much of
+// it is left at the map's last fill, 1 / recover, and the metres its walls are spread over.
+export const PRINT = {
+  vertex: /* glsl */ `
+precision highp float;
+in vec4 pA, pB, pC, pD;
+uniform vec4 mBase; // the metres x, z at the target's corner, and its metres across
+out vec2 vAt;
+flat out vec4 vB, vC, vD;
 void main() {
-  ivec2 s = ivec2( gl_FragCoord.xy );
-  ivec2 p = iO + ( ( s - iO ) % iN + iN ) % iN;
-  iOut = vec4( iLiftAt( p ), 0.0, 0.0, 1.0 );
+  vAt = pA.zw; vB = pB; vC = pC; vD = pD;
+  gl_Position = vec4( ( pA.xy - mBase.xy ) / mBase.z * 2.0 - 1.0, 0.0, 1.0 );
+}`,
+  fragment: /* glsl */ `
+precision highp float;
+precision highp sampler2DArray;
+uniform sampler2DArray mShapes;
+in vec2 vAt;
+flat in vec4 vB, vC, vD;
+out vec4 oOut;
+float pressed( vec2 p ) {
+  bool rolls = vC.z < 0.0;
+  if ( abs( p.y ) > 0.5 * vB.y || ( !rolls && ( p.x < 0.0 || p.x > vB.x ) ) ) return 0.0;
+  float t = p.x / vB.x, u = mix( vC.x, vC.y, t ) / abs( vC.z );
+  float under = textureLod( mShapes, vec3( rolls ? fract( u ) : u, p.y / vB.y + 0.5, vC.w ), 0.0 ).r;
+  return max( 0.0, mix( vB.z, vB.w, clamp( t, 0.0, 1.0 ) ) - under );
 }
-`
-  // The bend: the lift kept by the lift pass, filtered between the four lattice points round xz by the GPU.
-  const bend = /* glsl */ `
-uniform highp sampler2D iLift;
-uniform ivec2 iO;
-uniform int iN;
-uniform float iCell;
+void main() {
+  float sum = 0.0;
+  for ( int j = -2; j <= 2; j++ ) for ( int i = -2; i <= 2; i++ ) sum += pressed( vAt + vec2( i, j ) * 0.25 * vD.z );
+  sum /= 25.0;
+  if ( sum <= 0.0 ) discard;
+  float d = sum * vD.x, kept = unpackHalf2x16( packHalf2x16( vec2( d, 0.0 ) ) ).x;
+  oOut = vec4( kept, vD.y, d - kept, 1.0 );
+}`,
+}
+
+// A map filled in by `mFor` seconds, from its other texture.
+export const FILL = {
+  vertex: /* glsl */ `
+precision highp float;
+in vec3 position;
+void main() { gl_Position = vec4( position.xy, 0.0, 1.0 ); }`,
+  fragment: /* glsl */ `
+precision highp float;
+uniform highp sampler2D mFrom;
+uniform float mFor;
+out vec4 oOut;
+void main() {
+  vec4 t = texelFetch( mFrom, ivec2( gl_FragCoord.xy ), 0 );
+  float d = ( t.r + t.b ) * exp( -mFor * t.g ), kept = unpackHalf2x16( packHalf2x16( vec2( d, 0.0 ) ) ).x;
+  oOut = d < 0.0005 ? vec4( 0.0 ) : vec4( kept, t.g, d - kept, 1.0 );
+}`,
+}
+
+// The bend for these maps, `texels` each one's across, over a land whose drawn vertices stand `cell` metres apart out
+// to `near` metres from the camera: a vertex is moved by what is pressed out round it, out to `near`, and every pixel's
+// slope and shade are read as finely as the map holds them, each from the finest map there.
+export function bendOf(maps: Map3[], texels: number[], cell: number, near: number) {
+  const reads = maps.map((m, k) => /* glsl */ `
+uniform highp sampler2D iMap${k};
+float iPress${k}( vec2 xz ) { return textureLod( iMap${k}, xz / ${n(m.cell * texels[k])}, 0.0 ).r; }
+float iRound${k}( vec2 xz ) { vec2 e = vec2( ${n(cell / 4)}, ${n(-cell / 4)} );
+  return 0.25 * ( iPress${k}( xz + e.xx ) + iPress${k}( xz + e.xy ) + iPress${k}( xz + e.yx ) + iPress${k}( xz + e.yy ) ); }
+float iIn${k}( float d ) { return 1.0 - smoothstep( ${n(m.reach - m.fade)}, ${n(m.reach)}, d ); }
+vec2 iSlope${k}( vec2 xz ) { vec2 e = vec2( ${n(m.cell)}, 0.0 );
+  return vec2( iPress${k}( xz - e.xy ) - iPress${k}( xz + e.xy ), iPress${k}( xz - e.yx ) - iPress${k}( xz + e.yx ) ) / ${n(2 * m.cell)}; }
+// how much of the sky a point down in a print sees over its walls, looked for ${n(6 * m.cell)} and ${n(14 * m.cell)} m away
+float iSky${k}( vec2 xz ) {
+  float p = iPress${k}( xz ), hid = 0.0;
+  if ( p < 0.002 ) return 1.0;
+  for ( int i = 0; i < 6; i++ ) {
+    float a = 1.0471976 * float( i );
+    vec2 w = vec2( cos( a ), sin( a ) );
+    float n = ( p - iPress${k}( xz + w * ${n(6 * m.cell)} ) ) / ${n(6 * m.cell)}, f = ( p - iPress${k}( xz + w * ${n(14 * m.cell)} ) ) / ${n(14 * m.cell)};
+    float h = max( 0.0, max( n, f ) );
+    hid += h / sqrt( 1.0 + h * h );
+  }
+  return 1.0 - hid / 6.0;
+}`).join('\n')
+  const over = (what: string, type: string, start: string) => `
+${type} i${what}( vec2 xz ) {
+  float d = distance( xz, iCam.xz ), rest = 1.0;
+  ${type} sum = ${start};
+${maps.map((_, k) => `  { float w = rest * iIn${k}( d ); if ( w > 0.0 ) { sum += w * i${what}${k}( xz ); rest -= w; } }`).join('\n')}
+  return ${what === 'Sky' ? 'sum + rest' : 'sum'};
+}`
+  return {
+    at: 'iBend', slope: 'iSlope', shade: 'iSky',
+    glsl: /* glsl */ `
+uniform vec3 iCam;
+${reads}
+${over('Round', 'float', '0.0')}
 float iBend( vec2 xz ) {
-  vec2 q = xz / iCell;
-  ivec2 r = ivec2( floor( q ) ) - iO;
-  if ( r.x < 0 || r.y < 0 || r.x >= iN - 1 || r.y >= iN - 1 ) return 0.0;
-  return texture( iLift, ( q + 0.5 ) / float( iN ) ).r;
+  float w = 1.0 - smoothstep( ${n(near * 0.75)}, ${n(near)}, distance( xz, iCam.xz ) );
+  return w > 0.0 ? -w * iRound( xz ) : 0.0;
 }
-`
-  return { glsl: bend, at: 'iBend', bake }
+${over('Slope', 'vec2', 'vec2( 0.0 )')}
+${over('Sky', 'float', '0.0')}
+`,
+  }
 }

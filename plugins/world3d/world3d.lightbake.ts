@@ -13,13 +13,16 @@
 //                                            each, its light in rgb and its ambient occlusion in a (1 open), the room's
 //                                            own texels in its corner and nought past them, zstd; every room with
 //                                            triangles, one with no lamps with no light
+//       A place in pieces (`pieces`, `world3d.areas.ts`) is lit whole, every glb's meshes together, so a wall of one
+//       shadows a lamp of another; the index and the side file name each mesh `<its glb's number>.<mesh>`.
 //       The bake names the first two in the scene's catalogue (`<name>.lightmap`, `<name>.lightmapbin`,
 //       `world3d.bake.ts`).
 //
 // What it does. On node: the glb is unpacked. Each triangle belongs to the room (`roomAt`) its middle stands in once
 // moved `facing` metres along its normal, so a wall's face belongs to the room it looks into; a triangle in no room is
 // not baked, and the outside is lit by the scene's sky. Each lamp of the effects file belongs to the room its spawn's
-// point stands in; a lamp in no room is not baked. Each room's triangles are unwrapped by xatlas into one picture of
+// point stands in; a lamp in no room is not baked. A lamp is lit as the page lights it: nothing nearer it than its `near`
+// stops its light (`NEAR` where it gives none), and one that flickers is at the middle of its flicker. Each room's triangles are unwrapped by xatlas into one picture of
 // `texels` texels a metre (a mesh `meshes` names at its own); the glb's vertices stay as they are and the triangles of rooms are moved onto new vertices
 // xatlas made, each a vertex of the glb's (`xref`) at its picture coordinate (`uv`) in its room (`room`). A BVH is
 // built over every triangle (`world3d.bvh.ts`), so a room's walls shadow its lamps. Then core's Vite serves the bake
@@ -53,8 +56,11 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import createXAtlas from 'xatlas-wasm'
 import { DataUtils } from 'three'
+import { flatten, NEAR } from '#plugins/particle3d/particle3d.plugin.ts'
 import { unpack } from '#plugins/supershader3d/supershader3d.glb.ts'
 import { build, NODE } from './world3d.bvh.ts'
+import { pieces as piecesOf } from './world3d.areas.ts'
+import { meshKey, unbaked } from './world3d.lightmap.ts'
 import { roomAt, rooms as roomsOf, type Room } from './world3d.rooms.ts'
 import type { Lightmap } from './world3d.sim.ts'
 
@@ -66,30 +72,30 @@ type Effects = { effects: Record<string, Record<string, any>[]>; spawns: { effec
 
 const linear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
 
-// every lamp of every spawn, at its point and in its light, and the number of the room its spawn's point stands in (-1
-// in none). A spawn of an effect the effects file has not, a spot lamp, and a lamp with no number for its intensity,
-// distance or decay are warnings (`addons/warnings`), and that lamp is not baked.
+// every lamp of every spawn, those of the effects its effect is made of among them (particle3d's `flatten`), at its point
+// and in its light, and the number of the room its spawn's point stands in (-1 in none). A spawn of an effect the effects
+// file has not, and one with a lamp the bake does not light (`unbaked`), are warnings (`addons/warnings`), and none of
+// that spawn's lamps is baked: the page lights a spawn's lamps by the map or live, all of them one way.
 export function lampsOf(file: Effects, rooms: Room[]): Lamp[] {
   const out: Lamp[] = []
   for (const s of file.spawns) {
-    const layers = file.effects[s.effect]
-    if (!layers) {
+    if (!file.effects[s.effect]) {
       warn({ from: 'world3d', what: `world3d's light bake: a spawn plays the effect ${s.effect}, which the effects file has not, so it lights nothing`, fix: 'give the effects file the effect, or take the spawn out' })
       continue
     }
-    for (const l of layers) {
-      if (!('lamp' in l)) continue
-      const lamp = l.lamp
-      const unread = lamp.spot ? 'a spot lamp, and the bake lights point lamps' : (['intensity', 'distance', 'decay'].filter(k => typeof lamp[k] !== 'number').map(k => `a lamp whose ${k} is ${lamp[k]}, and the bake reads a number`)[0])
-      if (unread) {
-        warn({ from: 'world3d', what: `world3d's light bake: the effect ${s.effect} has ${unread}, so that lamp is not baked`, fix: `give the effect ${s.effect} a point lamp with numbers` })
-        continue
-      }
+    // its lamps, those of the effects it is made of among them
+    const lamps = flatten(file.effects as Effects['effects'] & Record<string, never[]>, s.effect).flatMap(l => ('lamp' in l ? [l.lamp as Record<string, any>] : []))
+    const unread = lamps.map(unbaked).find(Boolean)
+    if (unread) {
+      warn({ from: 'world3d', what: `world3d's light bake: the effect ${s.effect} has ${unread}, so that lamp is not baked`, fix: `give the effect ${s.effect} a point lamp with numbers` })
+      continue
+    }
+    for (const lamp of lamps) {
       const tint: number = lamp.tint ?? 0xffffff
-      const rgb = [(tint >> 16) & 255, (tint >> 8) & 255, tint & 255].map(c => linear(c / 255) * lamp.intensity)
+      const rgb = [(tint >> 16) & 255, (tint >> 8) & 255, tint & 255].map(c => linear(c / 255) * lamp.intensity * (1 - (lamp.flicker ?? 0) / 2))
       const off: number[] = lamp.at ?? [0, 0, 0]
       const room = roomAt(rooms, s.at)
-      out.push({ at: s.at.map((x, k) => x + off[k]), colour: rgb, distance: lamp.distance, decay: lamp.decay, near: lamp.near ?? 0, room: room ? rooms.indexOf(room) : -1 })
+      out.push({ at: s.at.map((x, k) => x + off[k]), colour: rgb, distance: lamp.distance, decay: lamp.decay, near: lamp.near ?? NEAR, room: room ? rooms.indexOf(room) : -1 })
     }
   }
   return out
@@ -165,12 +171,19 @@ export async function bakeLight({ assets, folder, name, settings: s }: { assets:
   const started = Date.now()
   const say = (...a: unknown[]) => console.log(`light bake ${((Date.now() - started) / 1000).toFixed(1)}s:`, ...a)
 
-  const town = await unpack(new Uint8Array(fs.readFileSync(path.join(into, `${name}.glb`))))
+  // every mesh of the place's glb, or of each of its pieces, by its name in the index (`meshKey`), `mesh` its own
+  const areasFile = path.join(into, `${name}.areas.json`)
+  const pieces = fs.existsSync(areasFile) ? piecesOf(JSON.parse(fs.readFileSync(areasFile, 'utf8'))) : []
+  const town: { meshes: (Awaited<ReturnType<typeof unpack>>['meshes'][number] & { mesh: string })[] } = { meshes: [] }
+  for (const n of pieces.length ? pieces : [undefined]) {
+    const glb = await unpack(new Uint8Array(fs.readFileSync(path.join(into, `${name}${n === undefined ? '' : `.${n}`}.glb`))))
+    for (const m of glb.meshes) town.meshes.push({ ...m, name: meshKey(m.name, n), mesh: m.name })
+  }
   const rooms = roomsOf(JSON.parse(fs.readFileSync(path.join(into, `${name}.rooms.json`), 'utf8')))
   // the lamps, room by room, the lamps in no room left out
   const lamps = lampsOf(JSON.parse(fs.readFileSync(path.join(into, `${name}.effects.json`), 'utf8')), rooms).filter(l => l.room >= 0).sort((a, b) => a.room - b.room)
   for (const k of ['meshes', 'charts', 'pack', 'zstd'] as const) if (s[k] === undefined) throw new Error(`world3d's light bake: the world file's lightmap gives no ${k}`)
-  for (const m of Object.keys(s.meshes)) if (!town.meshes.some(x => x.name === m)) warn({ from: 'world3d', what: `world3d's light bake: the world file's lightmap gives the mesh ${m} its own texels, and the glb has no mesh ${m}, so they are not used`, fix: `take ${m} out of the lightmap's meshes` })
+  for (const m of Object.keys(s.meshes)) if (!town.meshes.some(x => x.mesh === m)) warn({ from: 'world3d', what: `world3d's light bake: the world file's lightmap gives the mesh ${m} its own texels, and the glb has no mesh ${m}, so they are not used`, fix: `take ${m} out of the lightmap's meshes` })
   // each mesh's scale into xatlas: its own texels a metre over the picture's
   const scale = (mesh: string) => (s.meshes[mesh]?.texels ?? s.texels) / s.texels
 
@@ -196,7 +209,7 @@ export async function bakeLight({ assets, folder, name, settings: s }: { assets:
       }
       if (!subIndex.length) return
       const gather = (from: Float32Array, by: number) => { const out = new Float32Array(sub.length * 3); sub.forEach((v, j) => { for (let k = 0; k < 3; k++) out[j * 3 + k] = from[v * 3 + k] * by }); return out }
-      const e = atlas.addMesh({ positions: gather(m.inputs.position, scale(m.name)), normals: gather(m.inputs.normal, 1), indices: Uint32Array.from(subIndex) })
+      const e = atlas.addMesh({ positions: gather(m.inputs.position, scale(m.mesh)), normals: gather(m.inputs.normal, 1), indices: Uint32Array.from(subIndex) })
       if (e !== xa.AddMeshError.Success) throw new Error(`world3d's light bake: xatlas would not take ${rooms[r].name}'s triangles of the mesh ${m.name}: ${xa.addMeshErrorString(e)}`)
       subs.push({ i, sub, triangles: subIndex.length / 3 })
     })

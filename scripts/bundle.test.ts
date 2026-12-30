@@ -103,6 +103,10 @@ test('a page that enters the entry scene of a game showing a loading screen draw
     built.set(`${game}/${name}`, (await it.build()).html)
     await it.dispose()
   }
+  // The testbed's signal is ahead of everything of the page, and on no other page.
+  expect(built.get('shown/dev.html')!.indexOf('__loading')).toBeLessThan(built.get('shown/dev.html')!.indexOf('<meta'))
+  expect(built.get('shown/dev.html')).toContain('globalThis.__loading')
+  expect(built.get('shown/index.html')).not.toContain('__loading')
   for (const key of ['shown/index.html', 'shown/client.html']) {
     const html = built.get(key)!
     const body = html.slice(html.search(/<body\b[^>]*>/))

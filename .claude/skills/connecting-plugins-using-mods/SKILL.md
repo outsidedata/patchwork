@@ -1,6 +1,6 @@
 ---
 name: connecting-plugins-using-mods
-description: Use in core, or any clone of it, before writing or changing any plugin, and whenever one plugin's things should act on another plugin's things (a car runs over a body, a round hits a limb, a layer is drawn as meshes or as particles, a shot stops at a wall), whenever a plugin must handle a new kind of thing or handle one it has differently (behaviors, `world.<p>.mods.behaviors`, "has no behavior for", "no plugin ... delivers it"), whenever Bill says "like it works in <game>", "this already works", "isn't this just a mod", "it should be behaviors", and before proposing any new code, new act, new field, new `if`, new `switch` or new file to join two plugins. Holds the one model every plugin in core is built on (a host with a table of words, each word's function delivered by the plugin that owns the word, switched on by the scene), the names it goes by, and `check.mjs`, which reads a plugin and says whether it is on the model.
+description: Use in core, or any clone of it, before writing or changing any plugin, and whenever one plugin's things should act on another plugin's things (a car runs over a body, a round hits a limb, a layer is drawn as meshes or as particles, a shot stops at a wall), whenever a plugin must handle a new kind of thing or handle one it has differently (behaviors, `world.<p>.mods.behaviors`, "has no behavior for", "no plugin ... delivers it"), whenever the user says "like it works in <game>", "this already works", "isn't this just a mod", "it should be behaviors", and before proposing any new code, new act, new field, new `if`, new `switch` or new file to join two plugins. Holds the one model every plugin in core is built on (a host with a table of words, each word's function delivered by the plugin that owns the word, switched on by the scene), the names it goes by, and `check.mjs`, which reads a plugin and says whether it is on the model.
 ---
 
 # Connecting plugins using mods
@@ -43,7 +43,7 @@ foo carries everything round it. Neither works alone, and neither is changed for
 **What it is called.** The Strategy pattern keyed by a registry: foo is the context, the table is the
 registry, each word's function is a strategy, and a mod is a plugin registering strategies from
 outside. The same shape goes by dispatch table, open extension, and inversion of control. Say one of
-these names when explaining it; Bill knows them.
+these names when explaining it; the user knows them.
 
 ## The model in core's words
 
@@ -60,7 +60,9 @@ these names when explaining it; Bill knows them.
 | one plugin takes one | `mod(world, p, key)`: the entry names one plugin |
 | one plugin takes many | `modsOf(world, p, key)`: the entry names a list |
 
-Two plugins in core never import each other. The mechanism is the Mods header of
+What one plugin needs of another comes through a mod, never an import, in anything new. Some plugins in
+core do import another for real (npc3d walker's `walk`, motion3d kinematics3d's `step`, ragdoll3d anim's
+`rigOf`), and the check fails each of them. The mechanism is the Mods header of
 `addons/scenemanager/scenemanager.addon.ts`: `prepare` loads every mod the scene's `world` names before
 the first step, and a mod that does not export the key it is named for throws there.
 
@@ -98,10 +100,10 @@ is `using-lod3d`.
 game's plugin delivers for `open` in `games/demo_cutscene/plugins/stagehand/stagehand.cutscene.ts`,
 named in `world.cutscene.mods.behaviors`. A word nothing delivers is refused when the file is read.
 
-**box3dvehicle is foo, and `hit` is a named function, not a table.** drive's jeep runs over a box3d
-ragdoll because `world.box3dvehicle` has `hit: { speed, damage }` and `mods: { bodies: 'hitscan3d',
-strike: 'hitscan3d' }`. `hitscan3d.box3dvehicle.ts`'s `bodies` is in turn whatever
-`world.hitscan3d.mods.bodies` names, so a car meets whatever bodies a shot meets. A chain of mods, each
+**box3dvehicle is foo, and `hit` is a named function, not a table.** demo_imprint3d's car
+knocks a walker body limp because `world.box3dvehicle` has `hit: { speed, damage }` and `mods: { bodies:
+'hitscan3d', strike: 'hitscan3d' }`. `hitscan3d.box3dvehicle.ts`'s `bodies` is in turn whatever
+`world.hitscan3d.mods.bodies` names, `walker` there, so a car meets whatever bodies a shot meets. A chain of mods, each
 link a scene line.
 
 **gpgpu3d is foo, and it has no word of its own.** It holds the things of a scene on the GPU. Who hands
@@ -116,14 +118,14 @@ each word presses grass, which box3dvehicle and walker deliver in `<a>.grass3d.t
 1. **Run the check on the plugin** (below). Its printout is the plugin's whole shape: the keys it
    reads, the contract a word's owner writes, every mod that delivers to it and the words each delivers.
    Read that before any plugin file.
-2. **Find the scene where it already works.** Bill usually names it. If not:
+2. **Find the scene where it already works.** The user usually names it. If not:
    `grep -rln "<plugin>" games/*/*.scene.json`. Read its `world.<p>.mods` for every plugin involved.
 3. **Diff that scene against the one being changed** on those keys. The missing lines are the change.
 4. **Make only that change, in the scene.** Say it in one line.
 
 New code is on the table only when the diff ends at a word the printout shows no plugin delivers. Then
 it is a new `<a>.<p>.ts` exporting `behaviors()` with that word, delivered by the plugin that owns it,
-asked of Bill in planning (prime-directive), never an `if` in `p` or in a game's actor.
+asked of the user in planning (prime-directive), never an `if` in `p` or in a game's actor.
 
 ## The check
 
@@ -144,7 +146,7 @@ nothing else, and prints one line each:
   word the plugin decides by itself. With a table, those are its built-ins and a delivered word of the
   same name takes their place. Without a table it fails: each belongs in a table a mod can deliver to.
 - **coupling**: every plugin it imports for real, not `import type`, other than math and loader. One
-  fails: two plugins never import each other.
+  fails: what the plugin needs of another comes through a mod.
 - **delivered**: every mod file that delivers to it, the keys each exports, and the words each
   `behaviors()` hands back, found by running it.
 
@@ -162,22 +164,27 @@ Run it:
 What a good printout looks like, from lod3d:
 
 ```
-table      reads world.lod3d.mods: hollows, behaviors, surfaces, seen
+table      reads world.lod3d.mods: <key>, hollows, behaviors, surfaces, seen
            keeps a table of words from behaviors
 contract   a word's owner writes a Layer or Behavior or Drawer or Use or Live (exported from lod3d)
 refusal    throws when nothing delivers a word ("no behavior for")
 dispatch   no switch and no === '<word>' on a word-like field
 coupling   imports no other plugin for real (type imports, math and loader aside)
 delivered  7 mod file(s) deliver to lod3d:
+           plugins/box3dvehicle/box3dvehicle.lod3d.ts exports hollows
            plugins/instances3d/instances3d.lod3d.ts exports behaviors; behaviors delivers mesh
            plugins/item3d/item3d.lod3d.ts exports behaviors; behaviors delivers item
            plugins/particle3d/particle3d.lod3d.ts exports behaviors; behaviors delivers emitter
+           plugins/shapes3d/shapes3d.lod3d.ts exports behaviors, surfaces, seen; behaviors delivers box, cylinder, plane, hyperplane, point, line, spline
            plugins/terrain3d/terrain3d.lod3d.ts exports surfaces, seen, worker, behaviors; behaviors delivers land
+           plugins/world3d/world3d.lod3d.ts exports hollows
 lod3d is on the model
 ```
 
-What a failing one looks like, from box3dvehicle today: it decides spring part shapes by `p.shape ===
-'ball'` with no table, and imports box3d's `b3` for real. Both lines are printed with file and line.
+`<key>` is a key lod3d reads through a variable; the keys that variable is handed are listed after it.
+
+What a failing one looks like, from box3dvehicle: it imports box3d's `b3` for real. The line is printed
+under **coupling** with its file and number, then `FAIL`, and the check exits 1.
 
 ## Writing a new host, or a new word, so it fits the model
 
@@ -211,25 +218,24 @@ A new word for a host that exists:
 | Explaining the mechanism, then proposing something else | If it works in one scene, the change is the lines that scene has and this one lacks. |
 | An `if` or a `switch` in `p` on what a thing is | The plugin that brings the thing delivers `p` a function for its word. |
 | Editing `p` to change how it handles a word it already has | A mod delivering that word takes the place of `p`'s own, for the scene that names it. |
-| Explaining this to Bill through lod3d, hitscan3d or any named plugin | Explain it as foo eats apple, then point at the files. |
+| Explaining this to the user through lod3d, hitscan3d or any named plugin | Explain it as foo eats apple, then point at the files. |
 | A wall of text about it | The model is seven short paragraphs above. One of them answers most questions. |
 
-## Example: running over horde's farmers (2026-10-19)
+## Example: a car running over bodies
 
-Bill: drive's jeep runs over the pedestrian (a box3d ragdoll); make dismember3d's farmers able to
-be run over the same way. "This is something I know works."
+A game has a car and has bodies a shot already hurts, and the car should run them over.
 
-What it took: drive's `world.box3dvehicle` has `hit: { speed, damage }` and `mods: { bodies:
-'hitscan3d', strike: 'hitscan3d' }`. That mod's `bodies` is whatever `world.hitscan3d.mods.bodies`
-names, already `dismember3d` in horde's main scene, and its `strike` calls the farmer's `hit` act,
-already dismember3d's. horde's `world.box3dvehicle` lacked the `hit` and the two mods. Three lines.
+What it takes is three things in `world.box3dvehicle`: `hit: { speed, damage }`, and in its `mods`
+`bodies: 'hitscan3d'` and `strike: 'hitscan3d'`. That mod's `bodies` is whatever
+`world.hitscan3d.mods.bodies` names, and its `strike` calls the struck row's `hit` act, the one a shot
+calls. demo_imprint3d's main scene has all of it.
 
-What Claude did instead: proposed new code in `farmer.sim.ts` to check for a car and call ragdoll3d's
-`die`, then a new `dismember3d.box3dvehicle.ts`, while the whole answer was open in front of it.
+What Claude does instead: proposes new code in the body's rule to check for a car, or a new
+`<a>.box3dvehicle.ts`, while the whole answer is in the mod files already there.
 
 ## Example: lod3d drawing two ways (2026-11-02)
 
-Bill: lod3d should be able to draw a layer as instanced meshes or as particles, and it took rocket
+The user: lod3d should be able to draw a layer as instanced meshes or as particles, and it took rocket
 surgery to get there. The model says why it should not have: lod3d is foo, a layer's extra field is the
 word, instances3d owns `mesh` and particle3d owns `emitter`, each in its own `<a>.lod3d.ts`, and the
 scene lists both under `behaviors`. lod3d draws nothing and knows neither. When this is laid out as foo

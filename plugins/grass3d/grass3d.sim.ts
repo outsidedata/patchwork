@@ -48,7 +48,8 @@
 //             metres the root stands outside its footprint, 0 under it, and `middle` its middle on the
 //             ground, which the blade bends away from
 //   span(data)   `{ at, reach }`: the thing's middle [x, y, z] and the metres round it, over the ground,
-//             within which it may tread
+//             within which its footprint lies: it treads nothing past them, and presses nothing past them but
+//             what stands within `trample.reach` of them. Only the grass a thing can reach is tried against it
 //   trodden(data, x, y, z, { tread, cell })   whether it treads the ground point (x, y, z): `tread` the
 //             metres over the ground within which a thing's underside tramples it, `cell` the metres
 //             between the points of the ground, each of which stands for the cell round it
@@ -125,7 +126,8 @@
 // Levels. A grass is drawn in levels: level 0 is every tile nearer than 2·full, level k ≥ 1 every tile
 // whose nearest point lies from full·2^k to full·2^(k+1), out to `reach`. Level k draws ⌈density·tile²/4^k⌉
 // blades a tile, which is every blade any tile of it can stand, since the density at full·2^k is
-// density/4^k. Each level is a square of tiles round the camera's tile, a whole number of `chunks` across.
+// density/4^k. `standing` is that number at any distance: the most blades of a tile that stand there or
+// further. Each level is a square of tiles round the camera's tile, a whole number of `chunks` across.
 // A tile of the square outside its level's band draws nothing, a chunk outside it is not drawn at all.
 //
 // The window. The ground is held in a square of lattice points `cell` apart round the camera, in blocks
@@ -244,13 +246,16 @@ export function check(s: Grass3d, ground?: Ground) {
 // tile, the segments a blade, and its square: `side` tiles across, `chunks` chunks of `chunk` tiles a side.
 export type Level = { k: number; from: number; to: number; blades: number; segments: number; side: number; chunk: number; chunks: number }
 
+// The most blades of a tile that stand `d` metres from the camera or further: the density there times a tile.
+export const standing = (g: Grass, d: number) => Math.ceil(g.density * g.tile * g.tile * Math.min(1, (g.full / d) ** 2))
+
 export function levelsOf(g: Grass): Level[] {
   const out: Level[] = []
   for (let k = 0; ; k++) {
     const from = k === 0 ? 0 : g.full * 2 ** k
     if (from >= g.reach) break
     const to = Math.min(g.reach, g.full * 2 ** (k + 1))
-    const blades = Math.ceil((g.density * g.tile * g.tile) / 4 ** k)
+    const blades = standing(g, from)
     // Every tile whose nearest point is nearer than `to` from a camera anywhere in the middle tile.
     const across = 2 * Math.ceil(to / g.tile) + 1
     const chunk = Math.ceil(across / g.chunks)

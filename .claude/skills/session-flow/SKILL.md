@@ -39,6 +39,8 @@ scenes are (`scene-flow`, step 4).
 - Its look is one kind's actor on a `ui` panel that `world.ui` makes `modal`. Its pages (the first
   page, then a side or a class to pick) are this page's alone, a variable in the look's module, and
   never a row: nobody else needs to know which page one person is reading.
+- How it looks, its buttons and the page where a side, a class or a map is picked, starts from one of the two
+  finished designs in `games/demo_gameui` (`building-the-hud`, How it should look).
 - A button that enters play sends the seat with core's `go`:
   `plugins.scenemanager.go(<scene>, <choice>)`. The scene name and the choice are the menu kind's
   definition (`to` and each button's `with`), never strings in the look.
@@ -77,9 +79,7 @@ list.
 
 Every play scene is `suspend: true` and runs from the moment its first seat enters. A seat that
 enters a round half played joins it as it is: it takes a thing and plays. **There is no flag that
-refuses a seat once the round has started.** Some games in core have one (a race that will not take
-a seat once its countdown has gone); it is that game's rule, not a part of this loop, and is never
-carried into a game built from this skill. The only things that keep a seat out are the scene's
+refuses a seat once the round has started.** The only things that keep a seat out are the scene's
 `seats` and the moment a round is over (step 9, which shows it the results and sends it back).
 
 ### 5. The thing a seat plays is the world's, and the seat takes it over
@@ -260,4 +260,4 @@ the pause and its way out, and the results for each side and the return to the m
 - Both sides see "won": the results read the side from the thing (gone when it died) instead of the
   `player` row's side.
 - A seat in a free-for-all cannot hurt another in the same class: hostility compares `faction`.
-- Joining is refused once the round starts: a "started" flag was copied from a game that has one.
+- Joining is refused once the round starts: a rule holds a "started" flag. Take it out (step 4).

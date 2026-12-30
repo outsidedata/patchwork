@@ -17,6 +17,12 @@
 // vector [x, y] at that point, the curl of the noise on the plane z = 0 read a little off the whole
 // points, which runs along the noise's lines of one value and so neither gathers nor spreads what it
 // carries either.
+//
+// particle3d's `turbulence` reads the curl from a table: `curlTable()` is the curl of the same three noise
+// fields, each made to repeat every 16 units, read at four points a unit along x, y and z, made the first
+// time it is asked for and the same one handed back after; `curlFrom(table, out, x, y, z)` is the push at
+// a point, a blend of the eight entries round it, which repeats every 16 units. `noise`, `curl`, `curlInto`
+// and `curl2` read no table and hand back what they always did.
 
 // A number from -1 to 1 for the whole point i, j, k, the same every time.
 const hash = (i: number, j: number, k: number) => {
@@ -38,13 +44,16 @@ export function noise(x: number, y: number, z: number): number {
 
 // How fast `ease` rises at t.
 const rise = (t: number) => 30 * t * t * (t - 1) * (t - 1)
-// How fast the noise changes at a point along x, y and z, written into `out` from `o`.
-const slope = (x: number, y: number, z: number, out: number[], o: number) => {
+// How fast the noise changes at a point along x, y and z, written into `out` from `o`. With `every`, the
+// noise is one that repeats every that many units: its whole points are counted round from 0 again.
+const slope = (x: number, y: number, z: number, out: number[], o: number, every = 0) => {
   const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z)
   const fx = x - i, fy = y - j, fz = z - k
   const u = ease(fx), v = ease(fy), w = ease(fz)
-  const a = hash(i, j, k), b = hash(i + 1, j, k), c = hash(i, j + 1, k), d = hash(i + 1, j + 1, k)
-  const e = hash(i, j, k + 1), f = hash(i + 1, j, k + 1), g = hash(i, j + 1, k + 1), h = hash(i + 1, j + 1, k + 1)
+  const round = (n: number) => (every ? n - every * Math.floor(n / every) : n)
+  const i0 = round(i), i1 = round(i + 1), j0 = round(j), j1 = round(j + 1), k0 = round(k), k1 = round(k + 1)
+  const a = hash(i0, j0, k0), b = hash(i1, j0, k0), c = hash(i0, j1, k0), d = hash(i1, j1, k0)
+  const e = hash(i0, j0, k1), f = hash(i1, j0, k1), g = hash(i0, j1, k1), h = hash(i1, j1, k1)
   const near = lerp(a, b, u), far = lerp(c, d, u), near1 = lerp(e, f, u), far1 = lerp(g, h, u)
   out[o] = rise(fx) * lerp(lerp(b - a, d - c, v), lerp(f - e, h - g, v), w)
   out[o + 1] = rise(fy) * lerp(far - near, far1 - near1, w)
@@ -53,15 +62,48 @@ const slope = (x: number, y: number, z: number, out: number[], o: number) => {
 // The three slopes a curl reads, kept from call to call.
 const slopes = [0, 0, 0, 0, 0, 0, 0, 0, 0]
 
-// The curl of three noise fields, the second and third the first read far off it, written into `out`.
-export function curlInto(out: number[], x: number, y: number, z: number): number[] {
+// The curl of three noise fields, the second and third the first read far off it, written into `out`;
+// with `every`, of three that repeat every that many units.
+export function curlInto(out: number[], x: number, y: number, z: number, every = 0): number[] {
   const s = slopes
-  slope(x, y, z, s, 0)
-  slope(x + 31.4, y - 17.2, z + 8.9, s, 3)
-  slope(x - 12.7, y + 43.1, z + 27.6, s, 6)
+  slope(x, y, z, s, 0, every)
+  slope(x + 31.4, y - 17.2, z + 8.9, s, 3, every)
+  slope(x - 12.7, y + 43.1, z + 27.6, s, 6, every)
   out[0] = s[7] - s[5]
   out[1] = s[2] - s[6]
   out[2] = s[3] - s[1]
+  return out
+}
+
+// The table particle3d's turbulence is read from: the curl that repeats every `EVERY` units, at `PER` points
+// a unit, `SIDE` along each of x, y and z, three numbers a point.
+const EVERY = 16, PER = 4, SIDE = EVERY * PER
+let table: Float32Array | undefined
+export function curlTable(): Float32Array {
+  if (table) return table
+  table = new Float32Array(SIDE * SIDE * SIDE * 3)
+  const c = [0, 0, 0]
+  for (let k = 0, o = 0; k < SIDE; k++)
+    for (let j = 0; j < SIDE; j++)
+      for (let i = 0; i < SIDE; i++, o += 3) {
+        curlInto(c, i / PER, j / PER, k / PER, EVERY)
+        table[o] = c[0]
+        table[o + 1] = c[1]
+        table[o + 2] = c[2]
+      }
+  return table
+}
+// The push at a point, read from the table into `out`: a blend of the eight entries round it.
+export function curlFrom(t: Float32Array, out: number[], x: number, y: number, z: number): number[] {
+  const gx = x * PER, gy = y * PER, gz = z * PER
+  const fi = Math.floor(gx), fj = Math.floor(gy), fk = Math.floor(gz)
+  const u = gx - fi, v = gy - fj, w = gz - fk
+  const i0 = fi - SIDE * Math.floor(fi / SIDE), j0 = fj - SIDE * Math.floor(fj / SIDE), k0 = fk - SIDE * Math.floor(fk / SIDE)
+  const i1 = (i0 + 1) % SIDE, j1 = (j0 + 1) % SIDE, k1 = (k0 + 1) % SIDE
+  const a = 3 * (i0 + SIDE * (j0 + SIDE * k0)), b = 3 * (i1 + SIDE * (j0 + SIDE * k0)), c = 3 * (i0 + SIDE * (j1 + SIDE * k0)), d = 3 * (i1 + SIDE * (j1 + SIDE * k0))
+  const e = 3 * (i0 + SIDE * (j0 + SIDE * k1)), f = 3 * (i1 + SIDE * (j0 + SIDE * k1)), g = 3 * (i0 + SIDE * (j1 + SIDE * k1)), h = 3 * (i1 + SIDE * (j1 + SIDE * k1))
+  for (let n = 0; n < 3; n++)
+    out[n] = lerp(lerp(lerp(t[a + n], t[b + n], u), lerp(t[c + n], t[d + n], u), v), lerp(lerp(t[e + n], t[f + n], u), lerp(t[g + n], t[h + n], u), v), w)
   return out
 }
 export function curl(x: number, y: number, z: number): [number, number, number] {

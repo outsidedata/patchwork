@@ -25,7 +25,7 @@
 //
 // Bends. Each plugin `world.terrain3d.mods.bends` names exports `bends(plugins)` → a Bend, or undefined
 // while it cannot bend yet: GLSL defining `float <at>(vec2 xz)`, the metres the drawn surface is moved up at
-// ground point xz, the uniforms it reads, bound to the material as they are so the plugin writes their values
+// ground point xz (and, where it names them, its `slope` and its `shade` at every pixel), the uniforms it reads, bound to the material as they are so the plugin writes their values
 // each frame, and `step`, the metres its slope is read over. Every vertex of every ring is moved up by each
 // bend's height at its ground point, and its normal tipped by each bend's slope there, so the ground's look,
 // its lights and what it is shaded by follow the bent surface. Only what is drawn moves: the land, its
@@ -68,10 +68,12 @@
 // Preloading is the camera's own first place: with `preload`, this client prepares where the camera
 // stands, arrives at once, so the place is built whole there, and puts nothing of the land on
 // render3d's scene until the place is done, so the land and what stands on it arrive in the same
-// frame, whole. Until then the place follows the camera, which whatever places it may still be
-// moving onto the seat: it keeps its rings while the finest ring's middle stays, and is prepared again
-// where the camera stands when that moves. `ground.shown()` is false until then; without `preload` it is true
-// from the first frame.
+// frame, whole. A camera put somewhere else before then, as one moved onto its seat is, is a jump: more
+// than the finest ring's snap in one frame, and the place is prepared again where it now stands. A camera
+// that flies or walks away is not: the place is finished where it was begun, put on the scene, and the
+// rings follow the camera from there as they always do. Prepared again each time the finest ring's middle
+// moved, a place under a plane faster than its rings are built was never done, and no ground was ever
+// drawn. `ground.shown()` is false until then; without `preload` it is true from the first frame.
 //
 // Workers. Where the page has `Worker`, rings are built off the page, in a pool of module workers
 // (`terrain3d.worker.ts`), as many as the rings and one fewer than the machine's cores, at least one,
@@ -210,9 +212,9 @@
 // on the scene; `made()`, how many times the rings on the scene have changed (each swap of built rings, and the rings
 // put on the scene), which its `still` mod for shadow3d hands on (`terrain3d.shadow3d.ts`); `prepare(x, z)`, `prepared()` and `unprepare()` (Prepared places); `task(url, input)`
 // (Workers); `bake(meshes, x, z, cover)` and `baked()` (Baked rings); `focus(x, z)` (Near maps);
-// `carry(list)` (What the ground carries); and `ground`, once there is a land: `{ height, raw, depth, at, cover, drivers, mark, ramp,
+// `carry(list)` (What the ground carries); and `ground`, once there is a land: `{ height, raw, depth, firm, soft, softens, at, cover, drivers, mark, ramp,
 // rules, edits, ray, mix, layers, shown, prepare, prepared, unprepare, task }` over this client's
-// land, `at` its land record, `cover`, `drivers` and `mark` its paint's, `rules` the land's own check,
+// land, `firm`, `soft` and `softens()` its soft ground (`terrain3d.sim.ts`, Soft ground), `at` its land record, `cover`, `drivers` and `mark` its paint's, `rules` the land's own check,
 // which knows its biomes, `ray(origin, dir)` marched out to the camera's far plane and `mix(x, z)` each
 // biome's share there by name, `layers(x, z)` each ground layer's weight there by name, `shown()`,
 // `prepare(x, z)`, `unprepare()` and `task` as above, and
@@ -223,9 +225,9 @@
 import type * as THREE from 'three'
 import type { Plugins } from '#engine/browser.ts'
 import { ahead, modsOf, provided } from '#addons/scenemanager/scenemanager.addon.ts'
-import { land as landFrom, type Edge, type Field, type Heights, type Land, type Picture, type Rule } from './terrain3d.sim.ts'
+import { land as landFrom, picturesOf, type Edge, type Field, type Heights, type Land, type Picture, type Rule, type Soft } from './terrain3d.sim.ts'
 
-// Whether two lands' heightmaps read the same pictures.
+// Whether two lands read the same pictures.
 const sameHeights = (a: Heights, b: Heights) => {
   const ka = Object.keys(a), kb = Object.keys(b)
   return ka.length === kb.length && ka.every(k => a[k] === b[k])
@@ -253,7 +255,10 @@ export type LayerWord = (layers: { layer: GroundLayer; k: number }[]) => Read | 
 export type Behaviors = (plugins: Plugins) => Record<string, LayerWord>
 // A bend of the ground (Bends): GLSL defining `float <at>(vec2 xz)`, the metres the ground's surface is
 // moved up at ground point xz, and the uniforms it reads; `step` the metres its slope is read over.
-export type Bend = { glsl: string; at: string; step: number; uniforms: Record<string, THREE.IUniform> }
+// `slope`, optional, names a `vec2 <slope>(vec2 xz)` the same GLSL defines, the rise a metre along x and z, read at
+// every pixel in place of differences of `at`; `shade`, optional, a `float <shade>(vec2 xz)`, how much of the sky's
+// light reaches the bent surface there, 1 all of it.
+export type Bend = { glsl: string; at: string; step: number; slope?: string; shade?: string; uniforms: Record<string, THREE.IUniform> }
 export type Bends = (plugins: Plugins) => Bend | undefined
 // The signature every layer's read has.
 export const READ = '(vec3 p, vec3 n, vec3 dpx, vec3 dpy, vec3 wv, float wt, out vec3 alb, out vec3 nrm, out float rough, out float ao)'
@@ -461,7 +466,7 @@ function look(f: Field, slots: Slots, THREE: typeof import('three'), uniforms: R
   // shape a bend gives is drawn at every pixel, however far apart the vertices it moves
   const bentPixel = bends.length ? [
     '{ vec2 tdBg = vec2(0.0);',
-    ...bends.map(b => `  { float s = ${n6(b.step)}; tdBg += vec2(${b.at}(tdP.xz + vec2(s, 0.0)) - ${b.at}(tdP.xz - vec2(s, 0.0)), ${b.at}(tdP.xz + vec2(0.0, s)) - ${b.at}(tdP.xz - vec2(0.0, s))) / (2.0 * s); }`),
+    ...bends.map(b => b.slope ? `  tdBg += ${b.slope}(tdP.xz);` : `  { float s = ${n6(b.step)}; tdBg += vec2(${b.at}(tdP.xz + vec2(s, 0.0)) - ${b.at}(tdP.xz - vec2(s, 0.0)), ${b.at}(tdP.xz + vec2(0.0, s)) - ${b.at}(tdP.xz - vec2(0.0, s))) / (2.0 * s); }`),
     '  tdBentTilt = length(tdBg);',
     '  tdGeo = normalize(tdGeo / max(tdGeo.y, 1e-4) - vec3(tdBg.x, 0.0, tdBg.y)); }',
   ] : []
@@ -513,6 +518,7 @@ function look(f: Field, slots: Slots, THREE: typeof import('three'), uniforms: R
     '}',
     '}',
     'if (tdVt > 0.0 && tdDebug < 0.5) { tdC = mix(tdC, tdBC, tdVt); tdN = normalize(mix(tdN, tdBN, tdVt)); }',
+    ...bends.filter(b => b.shade).map(b => `if (tdDebug < 0.5) { float s = ${b.shade}(tdP.xz); tdAO *= s; tdC *= mix(1.0, s, 0.5); }`),
     'diffuseColor.rgb = tdC;',
   ]
   // A point's read of the rings: each ring from the finest, faded out over its last `band` of side
@@ -619,7 +625,7 @@ export function terrain3d() {
   let field: Field | undefined
   let seen: { parts: unknown[]; text: string } | undefined
   let asked: string | undefined
-  // The heightmaps' pictures asked of the loader, so each is asked once.
+  // The field's pictures asked of the loader, so each is asked once.
   const askedMaps = new Set<string>()
   // The material of the field's look as it now is, what its vertices carry, and the keys it was made
   // for; a material replaced while a ring still draws with it waits in `retired` until none does.
@@ -656,6 +662,10 @@ export function terrain3d() {
   // scene that preloads has its first place done.
   let place: Place | undefined
   let onScene = false
+  // Whether the land has once been whole round the camera (`loading`).
+  let whole = false
+  // where the camera stood last frame, which tells a jump from flying (Preloading)
+  let stood: number[] | undefined
   // how many times the rings on the scene have changed: each swap of built rings, and the rings put on the scene
   // (`made()`)
   let made = 0
@@ -712,6 +722,7 @@ export function terrain3d() {
     land: undefined as Land | undefined,
     ground: undefined as undefined | {
       height(x: number, z: number): number; raw(x: number, z: number): number; depth(x: number, z: number): number
+      firm(x: number, z: number): number; soft(x: number, z: number): Soft; softens(): boolean
       at(x: number, z: number): ReturnType<Land['analyse']>; cover(x: number, z: number): number
       drivers(x: number, z: number): Record<string, number> | undefined; mark(x: number, z: number): number | undefined
       ramp(rule: Rule, x: number, z: number): number; rules: Land['rules']; edits(): ReturnType<Land['edits']>
@@ -793,6 +804,17 @@ export function terrain3d() {
     },
     // Each baked ring's side, middle, finished square and tiles left, or undefined with no bake.
     baked: () => bakes?.state(),
+    // What is left of the camera's first place: its rings, its maps and its bake; nothing once it has been whole.
+    loading(): string | undefined {
+      if (whole) return undefined
+      if (!onScene) return 'its rings'
+      if (job) return `a rebuild, ${job.done} of ${job.total}`
+      if (waiting) return 'its maps'
+      const left = bakes?.state().reduce((n, r) => n + r.left, 0) ?? 0
+      if (left) return `${left} tiles to bake`
+      whole = !!me.land && (!bakeSettings || !!bakes)
+      return undefined
+    },
 
     afterTick(plugins: Plugins) {
       const s = plugins.wire.scene.world!.terrain3d as Settings
@@ -824,8 +846,8 @@ export function terrain3d() {
         if (asked !== s.field) { asked = s.field; plugins.loader.load(s.field) }
         return
       }
-      // Every picture the field's heightmaps name, before the land is made from it.
-      const names = (f.heightmaps ?? []).map(h => h.map)
+      // Every picture the field's heightmaps and their painted maps name, before the land is made from it.
+      const names = picturesOf(f)
       const pictures = names.map(n => plugins.loader.get(n) as Picture | undefined)
       if (pictures.some(p => !p)) {
         names.forEach((n, i) => { if (!pictures[i] && !askedMaps.has(n)) { askedMaps.add(n); plugins.loader.load(n) } })
@@ -844,10 +866,14 @@ export function terrain3d() {
       if (!material || !camera) return
       const x = s.static ? 0 : camera.position.x, z = s.static ? 0 : camera.position.z
       // A scene that preloads prepares the camera's own place first, and shows nothing until it is
-      // done; until then the place follows the camera, keeping its rings while their middles stay.
+      // done; until then a jump prepares it again where the camera lands, and a camera that only flies
+      // on leaves it to be finished.
+      const snap = layout!.rings[0].s * layout!.c0
+      const jumped = !stood || Math.abs(x - stood[0]) > snap || Math.abs(z - stood[1]) > snap
+      stood = [x, z]
       if (!onScene && (!place || place.at[0] !== x || place.at[1] !== z)) {
         if (place?.land && same(centresOf(x, z)[0], place.centres[0])) place.at = [x, z]
-        else me.prepare(x, z)
+        else if (jumped || !place?.arrived) me.prepare(x, z)
       }
       // A place is laid out again for a new land, or when a stroke has moved a layer since.
       if (place && (place.land !== me.land || me.land!.edits().layers.some((e, i) => e.version !== place!.versions[i]))) lay(place, s)
@@ -894,6 +920,7 @@ export function terrain3d() {
       job = undefined
       place = undefined
       onScene = false
+      stood = undefined
       for (const p of pool ?? []) p.worker.terminate()
       pool = undefined
       flying.clear()
@@ -1070,6 +1097,9 @@ export function terrain3d() {
       height: (x, z) => me.land!.height(x, z),
       raw: (x, z) => me.land!.raw(x, z),
       depth: (x, z) => me.land!.depth(x, z),
+      firm: (x, z) => me.land!.firm(x, z),
+      soft: (x, z) => me.land!.soft(x, z),
+      softens: () => me.land!.softens,
       at: (x, z) => me.land!.analyse(x, z),
       cover: (x, z) => me.land!.paint(x, z).cover,
       drivers: (x, z) => me.land!.paint(x, z).drivers,
@@ -1101,6 +1131,8 @@ export function terrain3d() {
     // the bends: none made while any is not ready
     provided(plugins.wire.scene, 'terrain3d', 'bends')
     const bends = modsOf<Bends>(plugins.wire.scene.world!, 'terrain3d', 'bends').map(b => b(plugins))
+    const sinks = f.ground.layers.find(l => l.soft)
+    if (sinks && !bends.length) throw new Error(`terrain3d ground layer ${sinks.name} is soft, and no plugin is named in world.terrain3d.mods.bends to press it down: things would sink into it and leave no mark (imprint3d does)`)
     if (bends.some(b => !b)) return
     bentAs = bendsText(plugins)
     const dressed = look(f, s, three, uniforms, bakeSettings, maps, layout!.rings.length, words, bends as Bend[])

@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { boot, seeded, type Row, type Scene, type Truth } from '#engine/engine.ts'
-import { accept, actorsOf, ahead, delta, type Diff, link, listed, load, manager, mod, modsOf, patch, provided, run, scene, view } from './scenemanager.addon.ts'
+import { accept, actorsOf, ahead, delta, type Diff, link, listed, load, manager, mod, modsOf, patch, provided, run, scene, signal, view } from './scenemanager.addon.ts'
 import { ground } from '#plugins/terrain3d/terrain3d.box3d.ts'
 import { loopback } from '#addons/loopback/loopback.addon.ts'
 import { scenemanager } from '#plugins/scenemanager/scenemanager.sim.ts'
@@ -106,6 +106,26 @@ test('a page makes the client of a visit only once every row of its first packet
   expect(p.name).toBe('den')
   expect(p.client).toBeDefined()
   lit.gate = Promise.resolve()
+})
+
+// The loop of a dev page catches what a frame or a step throws and keeps it, so the signal is told by the addon.
+test('a dev page\'s signal says loaded once its scene is drawn, and failed when a step throws, though the page catches it', async () => {
+  vi.stubGlobal('addEventListener', () => {})
+  new Function(readFileSync(new URL('./scenemanager.loading.js', import.meta.url), 'utf8'))()
+  const truth = boot(structuredClone(top), { scenemanager })
+  await load(truth, pathToFileURL(dir + '/').href)
+  const p = view(link(loopback(accept(manager(truth)))), top, pathToFileURL(dir + '/').href, () => {})
+  expect(signal()!.state).toBe('loading')
+  for (let i = 0; i < 4; i++) { truth.step(DT); await p.frame() }
+  expect(signal()!.state).toBe('loaded')
+  const den = scene(manager(truth), 'den')
+  const imp = den.sim.imp
+  den.sim.imp = { tick() { throw new Error('the imp fell over') } }
+  try { truth.step(DT) } catch {}
+  den.sim.imp = imp
+  expect([signal()!.state, signal()!.error]).toEqual(['failed', expect.stringContaining('the imp fell over')])
+  delete (globalThis as any).__loading
+  vi.unstubAllGlobals()
 })
 
 // Mods of a game's own plugins. A game folder of the test's own ships two plugins, `bellows` and

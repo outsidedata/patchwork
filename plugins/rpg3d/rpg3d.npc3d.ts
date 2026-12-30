@@ -16,6 +16,12 @@
 // (`world.rpg3d.mods.strike`, a `Struck` naming it); its clip is played through `world.rpg3d.mods.play`. A cast whose clip no longer plays (a hit stopped it) is let go. With no
 // fact of its prey left, or no living row of it within `range`, the hunt is over. The row keeps `casting`, and the
 // clip and playhead it last read (`blowClip`, `blowT`), so a blow is landed once.
+//
+// Two more, for a scene whose mobs take fight3d's blows (`rpg3d.sim.ts`'s `mob` starts them; neither is ever chosen), each
+// given `commit` so nothing it senses cuts it short:
+//   floored  what the definition's `floored` names: a mob knocked down stands still and does nothing until it is up
+//   fallen   what the definition's `diesDown` names: a mob killed on the ground lies as it fell for `for` seconds, and
+//            its row is ended
 import type { Row, W } from '#engine/engine.ts'
 import * as math from '#plugins/math/math.sim.ts'
 import { listOf, nearness, recall, toward, travel, type Behavior, type Body, type Settings } from '#plugins/npc3d/npc3d.sim.ts'
@@ -111,4 +117,30 @@ const hunt: Behavior = {
   },
 }
 
-export const behaviors = () => ({ hunt })
+// On the ground after a knockdown, till fight3d has it up again: it goes nowhere and does nothing.
+const floored: Behavior = {
+  score: () => -Infinity,
+  start(me, _w, _set, time, body) {
+    if (body.moving(me)) body.halt(me, time)
+    me.data.casting = null
+  },
+  tick(me, _w, _set, time) {
+    if (me.data.fell === '') me.data.until = time
+  },
+}
+
+// Dead where it lies: the clip that laid it down kept on its last frame, and the row ended after `for` seconds.
+const fallen: Behavior = {
+  score: () => -Infinity,
+  start(me, _w, set, time, body) {
+    if (body.moving(me)) body.halt(me, time)
+    me.data.rest = me.data.clip
+    me.data.until = time + set.for
+  },
+  end(me, w) {
+    w.end(me)
+    return true
+  },
+}
+
+export const behaviors = () => ({ hunt, floored, fallen })

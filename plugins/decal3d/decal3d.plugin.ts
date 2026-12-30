@@ -11,7 +11,14 @@
 // is found by a ray along −`normal`, from the look's `deep` metres out to as far in, through every
 // visible thing of render3d's scene, each asked by itself: the nearest thing it meets whose word has a
 // behavior. `marks()` is how many are
-// drawn; `clear()` takes every one away.
+// drawn; `clear()` takes every one away. `up` [x, y, z], in place of `spin`, turns it so its top lies along `up`
+// as far as `up` lies across the press: a picture hung square in its frame.
+//
+// Standing marks. The plugins `world.decal3d.mods.sources` names, each exporting `sources(plugins)` → `{ key, look,
+// at, normal, up? }[]`, are asked once a frame, after the tick, for the marks that stand then (item3d's: the
+// pictures its items hang, `item3d.decal3d.ts`). Each key handed back is pressed once, at its size (scale 1) and turned
+// by its `up`, or not turned at all, and asked again every frame until it is; one no longer handed back is taken away.
+// A standing mark counts toward `most` like any other.
 //
 // Words. decal3d never knows what it marks. A drawn thing's word is its own `userData.decal`, a string
 // (terrain3d's rings carry `land`), or, where it carries none, the first word the plugins
@@ -87,12 +94,18 @@ export type Piece = {
 }
 export type Behavior = { cut(hit: Hit, box: Box, look: Look, plugins: Plugins): Piece | undefined }
 export type Behaviors = Record<string, Behavior>
+// A `sources` mod: the marks that stand this frame, each pressed once while its key is handed back and taken away the
+// frame it is not.
+export type Mark0 = { key: string; look: string; at: number[]; normal: number[]; up?: number[] }
+export type Sources = (plugins: Plugins) => readonly Mark0[]
 // A `words` mod: the word of a drawn thing the plugin knows, or undefined for one it does not.
 export type Words = (object: THREE.Object3D) => string | undefined
 
 const WORLD = ['looks', 'most', 'mods']
 const LOOK = ['map', 'normal', 'size', 'scale', 'deep', 'angle', 'spin', 'colour', 'roughness', 'metalness', 'opacity', 'life', 'fade', 'lift']
 const NEEDS = ['map', 'size', 'deep', 'angle', 'spin', 'colour', 'life', 'fade', 'lift']
+
+const dot3 = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 
 // A number from 0 to 1, the same for the same seed (mulberry32).
 export function roll(seed: number): number {
@@ -120,6 +133,9 @@ type Mark = { id: number; look: string; mesh: THREE.Mesh; piece: Piece; born: nu
 export function decal3d() {
   let table: Behaviors | undefined
   let words: Words[] = []
+  let sources: Sources[] = []
+  // each standing mark a `sources` mod hands back, by its key: the mark's id once pressed
+  const standing = new Map<string, number>()
   let looks: Record<string, Look> | undefined
   let watching = false
   const materials = new Map<string, THREE.MeshStandardMaterial>()
@@ -149,9 +165,11 @@ export function decal3d() {
     if (order.indexOf('render3d') < order.indexOf('decal3d')) throw new Error('decal3d is listed after render3d, which would draw its marks a frame late')
     provided(scene, 'decal3d', 'behaviors')
     provided(scene, 'decal3d', 'words')
+    provided(scene, 'decal3d', 'sources')
     table = {}
     for (const m of modsOf<() => Behaviors>(scene.world!, 'decal3d', 'behaviors')) Object.assign(table, m())
     words = modsOf<Words>(scene.world!, 'decal3d', 'words')
+    sources = modsOf<Sources>(scene.world!, 'decal3d', 'sources')
     checked = true
   }
 
@@ -219,6 +237,24 @@ export function decal3d() {
     },
     afterTick(p: Plugins) {
       if (!checked) return
+      // the marks the sources hand back: each new one pressed (asked again each frame until it is), each gone taken away
+      if (sources.length && looks) {
+        const asked = new Set<string>()
+        for (const src of sources) for (const m of src(p)) {
+          asked.add(m.key)
+          const id = standing.get(m.key)
+          if (id !== undefined && marks.some(x => x.id === id)) continue
+          const made = me.stamp(m.look, m.at, m.normal, { up: m.up, spin: m.up ? undefined : 0, scale: 1 })
+          if (made !== undefined) standing.set(m.key, made)
+          else standing.delete(m.key)
+        }
+        for (const [key, id] of standing) {
+          if (asked.has(key)) continue
+          standing.delete(key)
+          const i = marks.findIndex(x => x.id === id)
+          if (i >= 0) { drop(marks[i]); marks.splice(i, 1) }
+        }
+      }
       const t = now(p)
       const scene = p.render3d.scene as THREE.Scene
       const kept: Mark[] = []
@@ -240,7 +276,7 @@ export function decal3d() {
     },
     // Whether the looks file has landed.
     ready(): boolean { return !!looks },
-    stamp(look: string, at: number[], normal: number[], opts: { spin?: number; scale?: number } = {}): number | undefined {
+    stamp(look: string, at: number[], normal: number[], opts: { spin?: number; scale?: number; up?: number[] } = {}): number | undefined {
       const p = plugins
       if (!p || !table || !looks) return undefined
       const l = looks[look]
@@ -253,7 +289,10 @@ export function decal3d() {
       if (!(nl > 0)) throw new Error(`decal3d is asked a mark of the look ${look} along no normal`)
       const n = normal.map(x => x / nl)
       const scale = opts.scale ?? (l.scale ? l.scale[0] + (l.scale[1] - l.scale[0]) * roll(id * 2) : 1)
-      const spin = opts.spin ?? ((roll(id * 2 + 1) * 2 - 1) * l.spin * Math.PI) / 180
+      // `up`: turned so the mark's top lies along it, as far as it lies across the press
+      const level = opts.up ? boxOf(at, [-n[0], -n[1], -n[2]], [1, 1], 1, 0) : undefined
+      const spin = level ? Math.atan2(-dot3(opts.up!, level.right), dot3(opts.up!, level.up))
+        : opts.spin ?? ((roll(id * 2 + 1) * 2 - 1) * l.spin * Math.PI) / 180
       const box = boxOf(at, [-n[0], -n[1], -n[2]], [l.size[0] * scale, l.size[1] * scale], l.deep, spin)
       // what is there: the nearest thing along the press, from deep out to deep in, that takes marks
       const scene = p.render3d.scene as THREE.Scene

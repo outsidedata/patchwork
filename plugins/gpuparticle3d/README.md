@@ -2,7 +2,7 @@
 
 particle3d with every particle on the GPU. It plays particle3d's effects files unchanged: every layer
 field, force generator, driver, lamp, `carry`, `land`, word, flipbook field (`start`, `blend`, `channels`,
-`erode`) and attachment means what particle3d's README says it means. What differs is where a particle lives. No particle is on the CPU. Each one is a texel of float
+`erode`), `mark`, `apart` and attachment means what particle3d's README says it means. What differs is where a particle lives. No particle is on the CPU. Each one is a texel of float
 textures, moved, thrown, sorted and drawn by shader passes, so an effect can hold as many particles as
 its file's `cap` without any per-particle work in JavaScript.
 
@@ -35,6 +35,12 @@ Once per drawn frame, for the camera drawing it, it runs:
   farthest first.
 - **look:** each particle's quad worked out once: its place, axes, edges, frame, flips and colour, and
   for a flipbook the next frame, how far it is laid into it and where its opacity is cut.
+- **ribbons:** a layer with `ribbon` is one strip through its particles in the order thrown. The CPU keeps that
+  order (`strands.ts`) and uploads each slot's neighbours when a particle of a ribbon is thrown or dies, and
+  the look works out the piece from each particle to the next.
+- **marks:** a layer with `mark` is laid as particle3d lays it. A mark is a particle with a slot of the cap like any
+  other: the spawn puts it on what `solids` meets there, the step only ages it, and it keeps a record in the table
+  of the numbers its layer had when it was laid. Marks sort before every other particle and are meshes of their own.
 - **draw:** one instanced mesh per sheet page and per way a layer reads its picture (its `channels`,
   `blend` and `erode`), plus the same for the built-in shapes and for flat squares, each instance
   reading its corner off the look.
@@ -57,7 +63,8 @@ two whose square holds the cap. A particle thrown when every slot is taken is dr
 drops it.
 
 Nothing is read back from the GPU. One result: a lamp or a landing on an effect that a particle
-carries stays where that effect was thrown, instead of following the particle.
+carries stays where that effect was thrown, instead of following the particle, and a layer thrown by distance
+(`apart`) in such an effect throws nothing.
 
 ### Words
 
@@ -81,7 +88,8 @@ mesh placed on the GPU.
    `mods: { solids: 'gpgpu3d', behaviors: ['instances3d'] }` for bouncing particles and mesh
    particles, with gpgpu3d listed before gpuparticle3d and holding what they bounce off
    (`"gpgpu3d": { "reach": 64, "mods": { "things": ["shapes3d", "terrain3d"], "behaviors": ["shapes3d", "terrain3d"] } }`). Add `attach` and `mods: { sources: ['box3dvehicle'] }` to throw effects from what other
-   plugins hand over, a car's wheels and tailpipes (particle3d's README, Attachments).
+   plugins hand over, a car's wheels and tailpipes (particle3d's README, Attachments). A source whose `effect` is a
+   list of layers brings its own effect and needs no `attach`: a car's tracks.
 2. Write the effects file (particle3d's format) and add it to the scene's `loader` catalogue, with any
    sheets it names.
 3. In a rule: `emit(w, 'blast', pos, { scale: 2 })`. On the page:
@@ -101,7 +109,7 @@ is particles bouncing off the land and shapes gpgpu3d holds. The particle worksh
 - **skydome3d:** `skydome3d.gpuparticle3d.ts` (`world.gpuparticle3d.mods: { light: 'skydome3d' }`, skydome3d
   listed before gpuparticle3d) hands the sky's light, which every particle's colour is times, as particle3d's.
 - **box3dvehicle:** `box3dvehicle.gpuparticle3d.ts` hands each car's wheels and tailpipes as sources
-  for `attach`.
+  for `attach`, and its tyres' tracks.
 - **lights3d:** draws every `lamp`. Without it, lamps are not drawn.
 - **loader:** the effects file and the sheets.
 - **particle3d:** the CPU original, with the same files and the same fields.

@@ -6,13 +6,14 @@
 // A body's numbers are its kind's entry of `world.motion3d.kinds` (the row's `as` when it names one,
 // else its kind): beside `motion` and `baked` (`motion3d.sim.ts`),
 //   rig     a loader `json` entry: the rig file, `bodies`, `clips` and `roles`
-//   measured  a loader `json` entry: what the rig's bake measured, `table`, `ends`, `grips` and `touches`
+//   measured  a loader `json` entry: what the rig's bake measured, `table`, `ends` and `touches`
 //           (`<name>.rig.baked.json`), laid over the rig file
 //   model   a loader `model` entry: the body the browser half draws
 //   glb     a loader `binary` entry of the model's same file: the body the server poses
 //   fade    seconds a change of clip fades over
 //   blend   how: `cross` or `inertial` (Inertialization); a kind that gives neither throws
-//   reads   the names of the row's fields it reads: `pos`, `yaw`, `vel`, `grounded`, `limp`
+//   reads   the names of the row's fields it reads: `pos`, `yaw`, `vel`, `grounded`, `limp`, and `target`, which a
+//           kind may leave out: the field that holds the place a strike is bent onto (motion3d's Warp), `target` itself
 //   props   `[{ model, bone, at, turn }]`, loader models hung on bones (the browser half's); the `props` mod
 //           may hang props on the kind too, after these (`held(kind)`: item3d's, off its bodies sheet), and
 //           `propsOf` is the two together
@@ -21,6 +22,8 @@
 //           end with `from` and `to`, or `{ bone, at, radius }`, a ball carried by a bone, `at` metres in
 //           its frame; the `capsules` mod (`world.motion3d.mods.capsules`, item3d's) may give the kind
 //           capsules after these, and `capsulesOf` is the two together
+//   feet    `[{ from, to }]`, which a kind may leave out: each foot the bones whose names end with `from`, its
+//           ankle, and `to`, its toes, whose soles imprint3d prints in soft ground (`motion3d.imprint3d.ts`)
 // The motion3d file's `moves` and `turns` say which one-shots carry travel: one that ends more than `moves` metres
 // from its start, or turns `turns` degrees or more; under `turns`, its yaw column is zeroed. Its `down`,
 // metres, is how far over its lowest an ankle stands while its foot is down, which keeps mixed clips in
@@ -163,7 +166,7 @@ export type Measure = {
   frames?: number; dur: number; forward: number; left: number; yaw: number; rise?: number; height?: number; low?: number; peak?: number
   travel: number[][]
 }
-export type Reads = { pos: string; yaw: string; vel: string; grounded: string; limp: string }
+export type Reads = { pos: string; yaw: string; vel: string; grounded: string; limp: string; target?: string }
 // A prop hung on a bone: a loader model, or an item the `props` mod hands (`motion3d.plugin.ts`, Props).
 export type Prop = ({ model: string } | { item: string }) & { bone: string; at: number[]; turn: number[] }
 // A prop's name, which a carry's `prop` names it by: its model's, or its item's.
@@ -185,7 +188,7 @@ export type Rig = {
 // A pose: a frame of a clip of the rig, and its time in seconds.
 export type Pose = { clip: string; frame: number; at: number }
 export type Capsule = { from: string; to: string; radius: number } | { bone: string; at: number[]; radius: number }
-export type Body = { rig: string; measured?: string; model: string; glb?: string; fade: number; blend: 'cross' | 'inertial'; reads: Reads; props?: Prop[]; capsules?: Capsule[] }
+export type Body = { rig: string; measured?: string; model: string; glb?: string; fade: number; blend: 'cross' | 'inertial'; reads: Reads; props?: Prop[]; capsules?: Capsule[]; feet?: { from: string; to: string }[] }
 // What the `props` mod hands of a kind's props (`motion3d.plugin.ts`, Props): `held(kind)`, the props it hangs
 // on every body of that kind, [] for a kind it hangs none on. The `capsules` mod: `capsules(plugins)` hands back
 // the capsules it gives a kind, [] for a kind it gives none.

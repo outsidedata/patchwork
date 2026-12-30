@@ -515,3 +515,21 @@ test('a Box3D world crosses a real socket as its bytes, and the page that loads 
   const rowsAlone = await joined(false)
   expect(rowsAlone.stats.corrections).toBeGreaterThan(0)
 }, 40_000)
+
+// A dev page catches what its frame throws and keeps it, so the signal is told by the addon.
+test('a scene that will not load on a page that runs ahead has failed on the page\'s signal', async () => {
+  const s = await serve(1)
+  const fail = vi.fn()
+  vi.stubGlobal('__loading', { begin() {}, frame() {}, fail })
+  const file = top(1)
+  file.prefabs.scenemanager.scenes.track.file = 'nowhere.scene.json'
+  const page = predict(link(loopback(accept(manager(s.truth)), s.c.time, slow)), file, pathToFileURL(tmpdir() + '/').href, () => {})
+  await vi.waitFor(async () => {
+    s.c.to(s.c.now + 100)
+    await page.frame(s.c.now).catch(() => {})
+    expect(fail).toHaveBeenCalled()
+  })
+  s.stop.stop()
+  vi.restoreAllMocks()
+  vi.stubGlobal('__loading', undefined)
+})

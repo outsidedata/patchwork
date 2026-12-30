@@ -265,7 +265,7 @@ export class Haze extends Pass {
               int last = int( run.x + run.y );
               for ( int e = int( run.x ); e < last; e ++ ) {
                 int k = int( texelFetch( uLights3dTables, ivec3( ( e / 4 ) % LIGHTS3D_ROW, e / ( 4 * LIGHTS3D_ROW ), 2 ), 0 )[ e % 4 ] );
-                ivec2 T = ivec2( k % LIGHTS3D_ROW, ( k / LIGHTS3D_ROW ) * LIGHTS3D_TEXELS );
+                ivec3 T = ivec3( k % LIGHTS3D_ROW, ( k / LIGHTS3D_ROW ) * LIGHTS3D_TEXELS, 0 );
                 vec4 A = texelFetch( uLights3dTables, T, 0 );
                 vec4 B = texelFetch( uLights3dTables, T + ivec3( 0, 1, 0 ), 0 );
                 vec4 S = texelFetch( uLights3dTables, T + ivec3( 0, 2, 0 ), 0 );
@@ -288,7 +288,7 @@ export class Haze extends Pass {
                   vec3 colour = B.rgb;
                   if ( B.w >= 0.0 ) colour *= texture( uLights3dPictures, vec3( 0.5, 0.5, B.w + LIGHTS3D_LEVELS - 1.0 ) ).rgb;
                   lit = colour * area * max( dot( facing, - L ), 0.0 ) / ( len * len + area / PI ) * pow2( saturate( 1.0 - pow4( len / A.w ) ) );
-                  if ( P.z > 0.0 ) lit *= lights3dShadowOf( p, A.xyz, len, P, Q, H.w, 0 );
+                  if ( P.z > 0.0 ) lit *= lights3dShadowOf( p, A.xyz, texelFetch( uLights3dTables, T + ivec3( 0, 6, 0 ), 0 ).xyz, len, P, Q, H.w, 0 );
                   if ( lit.r + lit.g + lit.b <= 0.0 ) continue;
                 } else
                 #endif
@@ -299,7 +299,7 @@ export class Haze extends Pass {
                   float cone = getSpotAttenuation( S.w, P.x, dot( L, S.xyz ) );
                   if ( cone <= 0.0 ) continue;
                   lit = B.rgb * cone * getDistanceAttenuation( len, A.w, B.w );
-                  if ( P.z > 0.0 ) lit *= lights3dShadowOf( p, A.xyz, len, P, Q, texelFetch( uLights3dTables, T + ivec3( 0, 5, 0 ), 0 ).w, 0 );
+                  if ( P.z > 0.0 ) lit *= lights3dShadowOf( p, A.xyz, texelFetch( uLights3dTables, T + ivec3( 0, 6, 0 ), 0 ).xyz, len, P, Q, texelFetch( uLights3dTables, T + ivec3( 0, 5, 0 ), 0 ).w, 0 );
                 }
                 float cosine = dot( L, -ray );
                 float phase = ( 1.0 - g2 ) / ( 4.0 * PI * pow( max( 1.0 + g2 - 2.0 * uG * cosine, 1e-4 ), 1.5 ) );

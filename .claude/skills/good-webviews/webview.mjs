@@ -128,6 +128,8 @@ async function ensureChrome() {
     const child = spawn(chromeBinary(), [
       `--user-data-dir=${PROFILE}`,
       `--remote-debugging-port=${PORT}`,
+      // No window: nothing opens on the user's screen, and every page is drawn at full rate, on the GPU.
+      '--headless=new', '--window-size=1280,860', '--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist',
       '--remote-allow-origins=*', // ONE argv element — never let a shell glob it
       '--no-first-run',
       '--no-default-browser-check',
@@ -162,14 +164,14 @@ class CDP {
       } else for (const fn of this.listeners) fn(msg)
     })
   }
-  send(method, params = {}, sessionId) {
+  send(method, params = {}, sessionId, limit = 30000) {
     return new Promise((resolve, reject) => {
       const id = ++this.id
       this.pending.set(id, { resolve, reject })
       const payload = { id, method, params }
       if (sessionId) payload.sessionId = sessionId
       this.ws.send(JSON.stringify(payload))
-      setTimeout(() => { if (this.pending.has(id)) { this.pending.delete(id); reject(new Error(`CDP timeout: ${method}`)) } }, 30000)
+      if (limit < Infinity) setTimeout(() => { if (this.pending.has(id)) { this.pending.delete(id); reject(new Error(`CDP timeout: ${method}`)) } }, limit)
     })
   }
   once(predicate) {
@@ -292,12 +294,47 @@ async function refreshLease() {
   })
 }
 
+// A core game's dev page says of itself whether it is loading, has loaded or has failed (`window.__loading`), and is
+// waited on until it has said which, however long that is: no time ends the wait. What a dead page cannot say comes from
+// Chrome: nothing served it, it was answered with an error, it crashed, or its tab or Chrome went away. A failure is
+// printed and ends the command with 1. Any other page, one of a core from before the signal too, is given its load event
+// and `settleMs`.
 async function navigate(cdp, sessionId, url, settleMs = 1500) {
   await cdp.send('Page.enable', {}, sessionId)
+  if (/\/games\/[^/]+\/dev\.html$/.test(new URL(url).pathname)) return await game(cdp, sessionId, url, settleMs)
   const loaded = cdp.once((m) => m.method === 'Page.loadEventFired' && m.sessionId === sessionId)
   await cdp.send('Page.navigate', { url }, sessionId)
   await Promise.race([loaded, sleep(15000)])
   await sleep(settleMs)
+}
+
+async function game(cdp, sessionId, url, settleMs) {
+  const failed = (why) => { console.error(`failed: ${url}\n${why}`); process.exit(1) }
+  let status
+  cdp.ws.addEventListener('close', () => failed('Chrome went away'))
+  cdp.listeners.push((m) => {
+    if (m.method === 'Target.detachedFromTarget' && m.params.sessionId === sessionId) failed('its tab was closed')
+    if (m.sessionId !== sessionId) return
+    if (m.method === 'Inspector.targetCrashed') failed('the page crashed')
+    if (m.method === 'Network.responseReceived' && m.params.type === 'Document') status = m.params.response.status
+  })
+  await cdp.send('Inspector.enable', {}, sessionId)
+  await cdp.send('Network.enable', {}, sessionId)
+  const began = Date.now()
+  const { errorText } = await cdp.send('Page.navigate', { url }, sessionId, Infinity)
+  if (errorText) failed(status ? `it was answered with ${status}` : `nothing served it: ${errorText}`)
+  const ask = async (expression) => (await cdp.send('Runtime.evaluate', { expression, returnByValue: true }, sessionId, Infinity)).result?.value
+  if (status >= 400) failed(`it was answered with ${status}:\n${await ask('document.body.innerText')}`)
+  for (let said; ; await sleep(250)) {
+    if (await ask('document.readyState === "complete" && !window.__loading')) return await sleep(settleMs)
+    const now = await ask('window.__loading && { state: __loading.state, waiting: __loading.waiting, error: __loading.error }')
+    if (now?.state === 'failed') failed(now.error)
+    if (now?.state === 'loaded') return console.log(`loaded in ${((Date.now() - began) / 1000).toFixed(1)} s`)
+    // said again when it is another thing it waits on, not each time a count moves
+    const what = now?.waiting?.split(/\d/)[0]
+    if (what && what !== said) console.log(`loading: ${now.waiting}`)
+    said = what ?? said
+  }
 }
 
 // --- CLI ---------------------------------------------------------------------

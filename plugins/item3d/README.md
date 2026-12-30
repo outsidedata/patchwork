@@ -199,6 +199,7 @@ Each throws for an item `world.item3d.items` has not. All but `ready` and `sidec
   textures. An item that moves is drawn by particle3d alone; gpuparticle3d throws for it, naming it.
 - **hair3d**, **fabric3d**: the hair and the cloth a kit kind grows and hangs on an item are on every copy
   (`item3d.hair3d.ts`, `item3d.fabric3d.ts`), as in "The sheet and the bake" above.
+- **drone3d**: `world.drone3d.mods: { items: 'item3d' }` draws every drone as the item of its name (`item3d.drone3d.ts`).
 - **bugs3d**: `world.bugs3d.mods: { items: 'item3d' }` draws every bug as an item (`item3d.bugs3d.ts`).
 - **plants3d**: `world.plants3d.mods: { badges: 'item3d' }` hangs items over plants as their badges
   (`item3d.plants3d.ts`).

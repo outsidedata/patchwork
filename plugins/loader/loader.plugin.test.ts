@@ -227,6 +227,16 @@ test('every entry starts on the first tick unasked unless it says preload: false
   expect([me.preloads(), me.ready('held'), me.progress().started]).toEqual([{ done: 1, of: 1, file: '' }, false, 1])
 })
 
+test('it says it is loading while a file is on its way, and not once each has landed or failed', async () => {
+  const said = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const me = loader()
+  const p = { wire: wireOf({ here: { type: 'json', url: file('here.json', '{}') }, gone: { type: 'json', url: '/nowhere.json' } }) } as any
+  me.tick(p)
+  expect(me.loading()).toBe('2 files, here')
+  await vi.waitFor(() => { me.tick(p); expect(me.loading()).toBeUndefined() })
+  said.mockRestore()
+})
+
 test('every failure\'s message starts with loader, its name and a colon', async () => {
   const me = loader()
   me.tick({ wire: wireOf({

@@ -15,18 +15,24 @@
 //                             step it came before, on the same step, so the truth takes every message
 //                             on the step it took it live and plays out as it did. Every 60 steps the
 //                             take holds a hash of every scene's rows, which the render checks.
-//     &script=<url>           a module of the dvr's own for this film, which may export `think(rows)`,
-//                             a press asked for every frame as `addons/player`'s think is, and
+//     &script=<url>           a module of the dvr's own for this film, which may export
+//                             `think(rows, film)`, a press asked for every frame as `addons/player`'s
+//                             think is (`film` the time, the frame, the seat's scene and `with`, below), and
 //                             `direct(film)`, called every frame after the steps and before the draw
 //                             with the client's plugins, the rows, the time and the frame, to place a
-//                             camera (claim render3d's) or anything else the page draws.
+//                             camera (claim render3d's) or anything else the page draws, and
+//                             `ready(film)`, asked after each draw: while it answers false the film's
+//                             time stands still and the same frame is drawn again, so a frame is
+//                             photographed only once what is built off the film's clock (a worker's
+//                             rings, a bake, a file) is whole. `film.with` is the JSON file the
+//                             driver was given as `--with`, or undefined.
 //     &fps=<f>                frames a second of the film (60).
 //     &scale=<s>              pixels drawn per canvas pixel: render3d's `ratio`, which the driver
 //                             matches with the page's device pixel ratio, so a 1280×720 game at 3 is
-//                             3840×2160. A scene whose dither3d draws at a ratio of its own keeps it,
+//                             3840×2160. A scene whose dither draws at a ratio of its own keeps it,
 //                             and the browser shows its blocks at the device's ratio, as a page does.
-//     &look=<l>               dither3d's look: `keep` it (the default), draw it `sharp` at the film's
-//                             scale, or `clean`, dither3d off.
+//     &look=<l>               the dither's look: `keep` it (the default), draw it `sharp` at the film's
+//                             scale, or `clean`, the dither off.
 //     &hud=off                the ui plugin's canvas hidden: the game alone.
 //
 // The game's seat wrapper is read off its own `index.html`: the function its loopback is handed the
@@ -280,21 +286,25 @@ if (recording) {
     return { take: theirs.length, page: mine.length, same, first }
   }
 
+  // What the driver read from its `--with` file, handed to the script as `film.with`.
+  let given: unknown
   const checks = new Map(take?.checks.map(c => [c.n, c.hash]))
   const differed: { n: number; take: string; now: string }[] = []
   let drawnBy: Client | undefined
 
   // Frame `i` of the film: the clock at its time, every step owed by then run, the take's entries
   // handed in before the step they came before, the script's press and direction, and the draw.
-  async function frame(i: number) {
+  // Asked for `again`, the same frame is drawn once more with no press and no input of its own: the
+  // driver's way of holding the film's time still while the script's `ready` says the page is not.
+  async function frame(i: number, again = false) {
     const t = i / fps
     clock.set(t * 1000)
     const due = Math.floor(t / dt + 1e-9)
     replay(truth.n)
     const before = page.client
-    if (!take) {
+    if (!take && !again) {
       if (script.think && before?.plugins.player) {
-        const press = script.think(before.rows)
+        const press = script.think(before.rows, { t, frame: i, fps, with: given, scene: page.name })
         if (press) before.plugins.player[press[0]](...press.slice(1))
       }
       page.input()
@@ -310,28 +320,33 @@ if (recording) {
     }
     const between = t / dt - due
     const c = page.client
-    if (c && script.direct) script.direct({ plugins: c.plugins, rows: c.rows, t, frame: i, fps, truth })
+    const film = c && { plugins: c.plugins, rows: c.rows, t, frame: i, fps, truth, with: given, scene: page.name }
+    if (film && script.direct) script.direct(film)
     clock.flush()
     await page.frame(between)
     // A new client, a scene the seat moved to, draws at the film's scale from its first frame on.
     const after = page.client
     if (after && after !== drawnBy) drawnBy = after
     const r3 = after?.plugins.render3d
-    const dither = after?.plugins.dither3d
-    // dither3d's own look: kept, drawn at the film's scale, or off. It has nothing to set until it
-    // has ticked, which it throws to say.
-    if (dither && look !== 'keep') {
-      try {
-        if (look === 'clean' && dither.on) dither.on = false
-        if (look === 'sharp' && dither.ratio !== undefined) dither.ratio = undefined
-      } catch {}
-    }
-    const own = dither && (() => { try { return dither.on && dither.ratio !== undefined } catch { return false } })()
+    const post = after?.plugins.postprocess3d
+    const dither = post?.words().includes('dither') ? post.effect('dither') : undefined
+    // The dither's own look: kept, drawn at the film's scale, or off.
+    if (look === 'clean' && dither?.on) dither.on = false
+    if (look === 'sharp' && dither && dither.ratio !== undefined) dither.ratio = undefined
+    const own = dither?.on && dither.ratio !== undefined
     if (r3?.renderer && !own && r3.renderer.getPixelRatio() !== scale) {
       r3.ratio(scale)
       await page.frame(between)
     }
-    return { n: truth.n, scene: page.name ?? null, between, differed: differed.length }
+    // The browser shows a canvas's new picture on its own next frame, and a photograph is of what it
+    // shows: two of the browser's real frames are waited for, so the picture just drawn is the one
+    // photographed, never the one before it.
+    await new Promise<void>(ok => window.__real!.raf(() => window.__real!.raf(() => ok())))
+    // Whether the frame is the one to photograph: with a script's `ready`, only once it says so of
+    // the client that drew it. A page with no client yet has nothing to ask, and is.
+    const now = page.client
+    const ready = !script.ready || !now || !!script.ready({ plugins: now.plugins, rows: now.rows, t, frame: i, fps, truth, with: given, scene: page.name })
+    return { n: truth.n, scene: page.name ?? null, between, differed: differed.length, ready }
   }
 
   // The film's size: the manager's, or where it gives none, the entry scene's, which every seat
@@ -345,6 +360,7 @@ if (recording) {
     // How many frames the take lasts at this fps, or null with no take.
     frames: take ? Math.floor(take.steps * dt * fps) : null,
     frame,
+    give(v: unknown) { given = v },
     // The size of the stage as the scene now draws it, which a scene of another size changes.
     size: () => ({ width: stage.offsetWidth, height: stage.offsetHeight }),
     differed: () => differed,

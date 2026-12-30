@@ -20,7 +20,8 @@ moves its pictures to KTX2. The headers of `loader.plugin.ts`, `loader.ui.ts`, `
 - `get(name)`, `ready(name)`: the thing, or undefined while it is coming.
 - `model(name)`: `{ scene, animations }`, the node tree and skeleton cloned per call, geometry and
   materials shared by every copy.
-- `preloads()`: `{ done, of }`, every preloaded entry and every font, landed or failed.
+- `preloads()`: `{ done, of, file }`, every preloaded entry and every font, landed or failed; `file` is the
+  name of one still coming down, `''` once none is.
 
 Every entry is preloaded, started on the first tick, unless it says `preload: false`; one that does
 starts only when something calls `load` or `on`. `"preload": true` on an entry says nothing.
@@ -217,16 +218,13 @@ of it is code.
    three are a chain, and each link is needed:
    - `world.terrain3d.preload: true` alone holds nothing: it only makes terrain3d's `shown()` wait.
      The screen waits on it only when the scene's `world.loader.mods.ready` names `terrain3d`.
-   - A game whose `world.loader` is the manager's (`vehicles.scene.json`) gets `mods.ready` there for
-     every child that has no `world.loader` of its own; a child with its own loader block (vehicles'
-     title) needs it in that block too, since a child's world replaces the manager's key by key.
+   - A game whose `world.loader` is the manager's (`<game>.scene.json`) gets `mods.ready` there for
+     every child that has no `world.loader` of its own; a child with its own loader block
+     needs it in that block too, since a child's world replaces the manager's key by key.
    - `world.terrain3d.mods.ready` names each of lod3d and grass3d the scene lists; a scene that names
      only `grass3d` shows before its trees.
-   - A scene's terrain3d settings may come from a partial it `extends` (vehicles'
-     `plains.partial_scene.json`); read the partial as well as the scene.
-
-   vehicles had `preload: true` and grass3d under `terrain3d.mods.ready` and still showed an empty
-   world, because no scene named `terrain3d` under `world.loader.mods.ready`.
+   - A scene's terrain3d settings may come from a partial it `extends`
+     (`games/demo_npc3d/demo_npc3d.partial_scene.json` gives one); read the partial as well as the scene.
 8. **Check it.** The game's tests beside what changed. Then `index.html` in Chrome, with the network
    throttled and the cache off. The page's cover shows the backdrop, logo, bar and words within one
    fetch of the page opening, before the code has come down. The ui's screen then takes over with no
@@ -269,8 +267,9 @@ the actors (`connecting-plugins-using-mods`).
 - **A stand-in glTF has a scene that traverses**, and a stand-in renderer has what three's has
   (`extensions`, `properties`, `compile`, and calls the scene's `onBeforeRender` when it renders): fix
   the stand-in, never guard the plugin.
-- **A window behind others loads slowly**: landing rides on frames and Chrome gives that window almost
-  none. Read Chrome's long tasks, not frame times, to see whether the page's thread was blocked.
+- **A window behind others never loads**: landing rides on frames and Chrome gives that window none. `good-webviews`
+  runs Chrome with no window, which is drawn at full rate, and waits on `window.__loading`. Read Chrome's long tasks,
+  not frame times, to see whether the page's thread was blocked.
 
 ## Questions never asked
 

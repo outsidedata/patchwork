@@ -20,7 +20,7 @@
 //     where the hands are, the anchor where the stock is. IK then begins from the hold in the hand.
 //   Save writes what changed into the game: the mount points into the model's glb, and the hold and
 //     the IK into every scene of the game that draws the body and has the model.
-// The clip list is the rig's clips, as the game plays them, and every clip of Bill's packs, tried on
+// The clip list is the rig's clips, as the game plays them, and every clip of the user's packs, tried on
 // the body before it is baked: retargeted as the bake retargets (`plugins/anim/anim.export.py`) and
 // played by anim through a stand-in rig, so it is a preview of the clip, not a clip the game has.
 //

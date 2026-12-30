@@ -109,6 +109,18 @@ describe('world3d.drawn', () => {
     expect(d.stats()).toMatchObject({ room: undefined, tris: 6, verts: 18 })
   })
 
+  it('hands back a sphere round each thing the draw has gained, none for what it had already or has lost', () => {
+    const { geo, kit } = place()
+    const d = drawn(geo, kit, rooms)
+    const at = (came: number[][]) => came.map(([x, , , r]) => [x, +r.toFixed(2)])
+    // everything is drawn before the first show, so it gains nothing
+    expect(d.show('hall', 1, [])).toEqual([])
+    // the closet's box comes in, the hall's chair and the tree go
+    expect(at(d.show('closet', 1, []))).toEqual([[9.5, 0.56]])
+    expect(d.show('closet', 1, [])).toEqual([])
+    expect(at(d.show(undefined, 1, [])).sort((a, b) => a[0] - b[0])).toEqual([[1.5, 0.56], [20.5, 0.56]])
+  })
+
   it('counts a vertex two drawn triangles share once', () => {
     const { geo, kit } = place()
     // the hall chair's triangle reaches the wall's first vertex (0) in place of its own second (4); the shell draws it too
@@ -129,6 +141,16 @@ describe('world3d.drawn', () => {
     p.order.forEach((t, n) => of.fill(areaOf(t.name), n * 3, n * 3 + 3))
     return { ...p, areas: { of, count: 3 } }
   }
+
+  it('hands back a sphere round each area come back into the draw', () => {
+    const { geo, kit, areas } = withAreas()
+    const d = drawn(geo, kit, rooms, areas)
+    expect(d.keep(Uint8Array.from([1, 1, 0]))).toEqual([])
+    const [[x, , , r], ...more] = d.keep(Uint8Array.from([1, 1, 1]))
+    // the parlour's lamp at 5 to the tree's end at 21
+    expect([x, more]).toEqual([13, []])
+    expect(r).toBeCloseTo(Math.hypot(16, 0.5) / 2)
+  })
 
   it('draws with every area kept just as the rooms alone draw', () => {
     const { geo, order, kit, areas } = withAreas()

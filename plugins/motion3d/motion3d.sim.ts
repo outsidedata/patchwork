@@ -198,11 +198,13 @@
 // this step, `{ bone, bones, pole, at, turn, weight }`. A scene that bends a limb and gives no
 // `world.motion3d.ease` throws.
 //
-// Spaces: anything a plugin hands motion3d through the `spaces` mod, `world.motion3d.mods.spaces: '<a>'`,
-// `spaces(w, at)`, every space there is, each `{ id, activities, priority?, data?, points?, holds, far }`:
-// the row id of the thing that offers it, the activity words it offers, its priority, its `data` (its
+// Spaces: anything the plugins a scene names hand motion3d through the `spaces` mod, `world.motion3d.mods.spaces:
+// ['<a>', '<b>']` (one name is a list of one), each `spaces(w, at)`, every space it knows, all of them joined: each
+// `{ id, activities, priority?, data?, points?, holds, far }`: the row id of the thing that offers it, or a word of its
+// own for a space no row stands for (`SpaceId`), the activity words it offers, its priority, its `data` (its
 // `motion3d.autoChange`), its points placed in the world, whether it holds the point `at` [x, y, z], and
-// how far its middle is from `at`. shapes3d is one (`shapes3d.motion3d.ts`). A space whose row moves
+// how far its middle is from `at`. shapes3d is one (`shapes3d.motion3d.ts`), the spaces of its rows; world3d another
+// (`world3d.motion3d.ts`), a place's. A space whose row moves
 // carries the body held to its points with it. Priority: the anywhere shape's own; a space's, 1 when it
 // gives none.
 //
@@ -218,7 +220,7 @@
 // `<activity>.<motion>`.
 //
 // Solids. An activity whose motion3d file entry gives `solid` is offered by the upright sides of the
-// scene's solid boxes (the `faces` mod, `world.motion3d.mods.faces`: shapes3d's), so a body run into a
+// scene's solid boxes (the `faces` mod, `world.motion3d.mods.faces`, a list as `spaces` is: shapes3d's, world3d's), so a body run into a
 // plain box vaults it, climbs it or mantles onto it with no space placed by hand. `solid` is `{ over,
 // at, facing, priority?, points }`: a side offers the activity while its box's top stands `over` [low,
 // high] metres over the body's feet, the body stands `at` [near, far] metres out of it, the way it faces
@@ -243,7 +245,8 @@
 // rest of the clip its own. On the triangles only a one-shot is bent; on a space's point a loop is too,
 // over its first lap up to its `until`, and once the lap comes round the bend is over.
 //
-// On the triangles, a one-shot that begins while the row has a `target` (a place [x, y, z] in the world;
+// On the triangles, a one-shot that begins while the row has a `target` (or the field its kind's `reads.target` names
+// in its place; a place [x, y, z] in the world;
 // its rule's: the enemy it fights) is bent so its blow lands on it: where the clip at `until` puts the
 // limb that strikes (its strike's, `motion3d.play.ts`, Moments), from where the body stands as the clip
 // begins, is laid across the ground onto the place `short` metres before the target, on the line from
@@ -363,7 +366,7 @@
 // }`: a box at the middle of the world, 1e9 m a side, holding every point, priority 0, under every other
 // shape; its `activities` the ones a body has everywhere, the first the one it starts in (`fill`).
 import type { Row, W } from '#engine/engine.ts'
-import { mod } from '#addons/scenemanager/scenemanager.addon.ts'
+import { modsOf } from '#addons/scenemanager/scenemanager.addon.ts'
 import { Matrix4, Quaternion, Vector3 } from 'three'
 import { animate as animated, blowOf, carries, realSeconds, playKind as animKind, clipOf, ends, fill as fillPlay, inStep, lay, layStep, lift, movesOf, numbersOf, open as openIn, over, overStep, plantsOf, play as playClip, posed, readsOf, rigOf, secondsIn, settle, under, type Body, type Layer, type Limb, type Marker, type Mix, type Time } from './motion3d.play.ts'
 import { json } from '#plugins/loader/loader.sim.ts'
@@ -376,7 +379,7 @@ import { add, axes, dot, drawnAt as clipDrawnAt, onFloor as clipOnFloor, fromBod
 // what it was measured against.
 export type { Offsets }
 export type Stick = 'forward' | 'back' | 'across' | 'none'
-export type Motion = { target?: 'point' | 'line' | 'spline' | 'plane' | 'triangles'; behavior?: 'move' | 'jump'; clips: string[]; press?: string; stick?: Stick; from?: string[]; when?: string[]; then?: string; over?: string; carry?: string; add?: boolean; weight?: number; warp?: Warp; mix?: 'way'; gait?: string; steer?: boolean; begin?: Time; end?: Time; yields?: boolean }
+export type Motion = { target?: 'point' | 'line' | 'spline' | 'plane' | 'triangles'; behavior?: 'move' | 'jump' | 'launch'; clips: string[]; press?: string; arrive?: boolean; stick?: Stick; from?: string[]; when?: string[]; then?: string; over?: string; carry?: string; add?: boolean; weight?: number; warp?: Warp; mix?: 'way'; gait?: string; steer?: boolean; begin?: Time; end?: Time; yields?: boolean }
 // A motion's warp (Warp, the header): on the triangles toward the row's `target`, on a space's point onto it.
 export type Warp = { until: Time; reach: number; turn: number; accel: number; short: number } | { until: Time }
 // How the body carries a prop (Carries, the header): the prop set by one of its points against a bone,
@@ -391,7 +394,7 @@ export type SolidPoint = { point: { out: number } } | { line: { out: number; dow
 export type Solid = { over: [number, number]; at: [number, number]; facing: number; priority?: number; points: Record<string, SolidPoint> }
 export type Activity = { normal?: number[]; solid?: Solid; motions: Record<string, Motion> }
 // An upright side of a solid box, as the `faces` mod hands it (shapes3d's).
-export type Face = { id: number; side: number; at: number[]; normal: number[]; along: number[]; half: number; base: number; top: number }
+export type Face = { id: SpaceId; side: number; at: number[]; normal: number[]; along: number[]; half: number; base: number; top: number }
 export type Faces = (w: W, at: number[], r: number) => Face[]
 // The input buffer (The buffer, the header): how long a key is held, and when a one-shot a key played may
 // be cut by the next, by the key that played it and the key pressed.
@@ -413,7 +416,9 @@ export type Constraint =
   | { spline: { points: number[][]; yaw: number; normal?: number[] } }
   | { plane: { at: number[]; u: number[]; v: number[]; size: number[]; yaw: number; normal?: number[] } }
   | { triangles: { yaw?: number; normal?: number[] } }
-export type Space = { id: number; activities: string[]; priority?: number; data?: { motion3d?: { autoChange?: boolean; cut?: boolean }; [plugin: string]: unknown }; points?: Record<string, Constraint>; holds: boolean; far: number }
+// A space's number: a row's id, or, for a space no row stands for (a place's, world3d's), a word of its own.
+export type SpaceId = number | string
+export type Space = { id: SpaceId; activities: string[]; priority?: number; data?: { motion3d?: { autoChange?: boolean; cut?: boolean }; [plugin: string]: unknown }; points?: Record<string, Constraint>; holds: boolean; far: number; yaw?: number }
 export type Spaces = (w: W, at: number[]) => Space[]
 export type Kind = Body & { motion: string; baked: string; lean?: { most: number; ease: number }; pace?: number }
 export type Numbers = { kinds: Record<string, Kind>; anywhere: Anywhere; ease?: number; still: number }
@@ -472,13 +477,15 @@ export function activityOf(w: W, me: Row, word: string): Activity {
 export const motionOf = (a: Activity, name: string | null): Motion | undefined => (name === null ? undefined : a.motions[name])
 
 const rank = (s: Space) => s.priority ?? OFFERED
+// Spaces of one rank and reach in one order: rows' by their ids, then the rest by their words.
+const byId = (a: SpaceId, b: SpaceId): number =>
+  typeof a === 'number' && typeof b === 'number' ? a - b : typeof a === 'number' ? -1 : typeof b === 'number' ? 1 : a < b ? -1 : a > b ? 1 : 0
 
 // Every space, and of them those that hold the body, in the order an offer looks through them: the
 // `spaces` mod's, and those the sides of solid boxes offer (Solids, the header).
 function spacesOf(me: Row, w: W): { all: Space[]; here: Space[] } {
-  const spaces = mod<Spaces>(w.world, 'motion3d', 'spaces')
-  const all = [...(spaces ? spaces(w, me.data.pos) : []), ...solidsOf(me, w)]
-  return { all, here: all.filter(s => s.holds).sort((a, b) => rank(b) - rank(a) || a.far - b.far || a.id - b.id) }
+  const all = [...modsOf<Spaces>(w.world, 'motion3d', 'spaces').flatMap(spaces => spaces(w, me.data.pos)), ...solidsOf(me, w)]
+  return { all, here: all.filter(s => s.holds).sort((a, b) => rank(b) - rank(a) || a.far - b.far || byId(a.id, b.id)) }
 }
 
 // The spaces the upright sides of solid boxes offer the body (Solids, the header): for each activity of
@@ -490,8 +497,9 @@ function spacesOf(me: Row, w: W): { all: Space[]; here: Space[] } {
 // moved since): a step asks many times over.
 const solidsKept = new WeakMap<Row, { world: object; key: string; spaces: Space[] }>()
 function solidsOf(me: Row, w: W): Space[] {
-  const faces = mod<Faces>(w.world, 'motion3d', 'faces')
-  if (!faces) return []
+  const all = modsOf<Faces>(w.world, 'motion3d', 'faces')
+  if (!all.length) return []
+  const faces: Faces = (w, at, r) => all.flatMap(f => f(w, at, r))
   const offered = Object.entries(fileOf(w, me).activities).filter(([, a]) => a.solid)
   if (!offered.length) return []
   const d = me.data
@@ -513,7 +521,7 @@ function solidsFrom(me: Row, faces: Faces, offered: [string, Activity][], w: W):
     const into = math.atan2(-f.normal[0], -f.normal[2])
     offered.forEach(([word, a], i) => {
       const s = a.solid!
-      const id = -1 - ((f.id * 4 + f.side) * 64 + i)
+      const id: SpaceId = typeof f.id === 'number' ? -1 - ((f.id * 4 + f.side) * 64 + i) : `${f.id}:${f.side}:${i}`
       const tall = f.top - d.pos[1]
       const faces = Math.abs(wrap(d.yaw - into)) <= s.facing * DEG
       const meets = meetsOf(f, d.pos, d.yaw, faces)
@@ -1104,7 +1112,7 @@ function toward(w: W, me: Row, m: Motion, stick: number[]): string {
 // The move `name` of the activity `activity` of the space `space` (null for the body's `anywhere`)
 // played: its clip `clip`, or the one that goes the way the stick pushes. A move with no clips hands the
 // body back to walking.
-function begin(me: Row, w: W, activity: string, space: number | null, name: string, stick: number[], clip?: string) {
+function begin(me: Row, w: W, activity: string, space: SpaceId | null, name: string, stick: number[], clip?: string) {
   const d = me.data
   const m = motionOf(activityOf(w, me, activity), name)
   if (!m) throw new Error(`motion3d's activity ${activity} has no motion ${name}`)
@@ -1205,7 +1213,8 @@ function warpOf(me: Row, w: W, m: Motion, clip: string, root: string | Constrain
   if (clipOf(rigOf(w, animKind(me)), clip).loop) throw new Error(`motion3d's motion ${d.motion} warps ${clip}, a loop, toward the row's target; only a one-shot's blow is bent`)
   if (!rooted(w, me)) throw new Error(`motion3d's motion ${d.motion} warps ${clip} toward the row's target, and it plays on ${m.target ?? 'no target'}; on a space's point its warp gives only until`)
   for (const field of ['reach', 'turn', 'accel', 'short'] as const) if (typeof m.warp[field] !== 'number') throw new Error(`motion3d's motion ${d.motion} warps ${clip} toward the row's target, and its warp gives no ${field}; on the triangles it gives reach, turn, accel and short`)
-  if (!Array.isArray(d.target) || !(until > 0)) return null
+  const target = d[readsOf(w, animKind(me)).target ?? 'target']
+  if (!Array.isArray(target) || !(until > 0)) return null
   const { limb } = blowOf(w, me, clip)
   const { rig, body, anim } = measured(w, me)
   // The blow, in the clip's frame at its start: where the clip at `until` puts the limb that strikes.
@@ -1213,7 +1222,7 @@ function warpOf(me: Row, w: W, m: Motion, clip: string, root: string | Constrain
   const beginTurn = offsetsOf(w, me, clip).beginTurn * DEG
   const from = d.yaw - beginTurn
   const [px, , pz] = d.pos
-  const [cx, , cz] = d.target as number[]
+  const [cx, , cz] = target as number[]
   // Turned toward the target itself; the place the blow is laid on `short` metres before it, back along
   // the line to the body (behind the body when it stands nearer than that, which carries it back).
   const turnBy = Math.max(-m.warp.turn * DEG, Math.min(m.warp.turn * DEG, wrap(math.atan2(cx - px, cz - pz) - math.atan2(blow[0], blow[2]) - d.yaw)))
@@ -1315,10 +1324,10 @@ function advance(me: Row, w: W, dt: number, stick: number[]): { ended: boolean; 
 // A shape holding the body (The stack, the header): a space, or the anywhere shape (`id` null); its
 // rank, whether a body takes up its activities with no key (`data.motion3d.autoChange`), and the
 // activities it offers.
-type Shape = { id: number | null; rank: number; auto: boolean; activities: string[] }
+type Shape = { id: SpaceId | null; rank: number; auto: boolean; activities: string[] }
 type Part = 'body' | 'upper'
 // A motion found: its activity, the shape it is in, its name.
-type Found = { word: string; space: number | null; name: string }
+type Found = { word: string; space: SpaceId | null; name: string }
 
 // Every shape holding the body, best ranked first, the anywhere shape last; with `kept`, the station the
 // body is in beside them while it stands, its point maybe outside it (a seat beside its desk).
@@ -1326,7 +1335,7 @@ function stackOf(me: Row, w: W, kept = false): Shape[] {
   const a = anywhereShape(w)
   const { all, here } = spacesOf(me, w)
   const mine = kept ? all.find(s => s.id === me.data.space && !here.includes(s)) : undefined
-  const spaces = mine ? [...here, mine].sort((p, q) => rank(q) - rank(p) || p.far - q.far || p.id - q.id) : here
+  const spaces = mine ? [...here, mine].sort((p, q) => rank(q) - rank(p) || p.far - q.far || byId(p.id, q.id)) : here
   return [
     ...spaces.map(s => ({ id: s.id, rank: rank(s), auto: s.data?.motion3d?.autoChange === true, activities: s.activities })),
     { id: null, rank: a.priority, auto: a.data?.motion3d?.autoChange === true, activities: a.activities },
@@ -1334,7 +1343,7 @@ function stackOf(me: Row, w: W, kept = false): Shape[] {
 }
 
 // The shape `id` while it holds the body; undefined once it does not.
-const shapeOf = (me: Row, w: W, id: number | null): Shape | undefined => stackOf(me, w).find(s => s.id === id)
+const shapeOf = (me: Row, w: W, id: SpaceId | null): Shape | undefined => stackOf(me, w).find(s => s.id === id)
 
 // Whether a motion describes the situation: its `when` and its `stick` hold.
 const describes = (w: W, me: Row, m: Motion, stick: number[]): boolean => stickOk(m, stick) && whenOk(w, me, m)
@@ -1381,7 +1390,7 @@ function wayWalked(me: Row): number[] {
 // The motion a `then` names, played in the shape the one it follows was in: a motion of the same
 // activity by its name, or one of another activity the same shape offers as `<activity>.<motion>` (a
 // weapon put away, then the next drawn). One the activity has no motion of throws, naming it.
-function following(me: Row, w: W, word: string, space: number | null, then: string): Found {
+function following(me: Row, w: W, word: string, space: SpaceId | null, then: string): Found {
   const dot = then.indexOf('.')
   const f = dot < 0 ? { word, space, name: then } : { word: then.slice(0, dot), space, name: then.slice(dot + 1) }
   if (!motionOf(activityOf(w, me, f.word), f.name)) throw new Error(`motion3d: ${word}'s then ${then} names no motion of ${f.word}`)
@@ -1480,6 +1489,26 @@ export function drive(me: Row, w: W, dt: number, stick: number[]) {
     ...(d.state === 'act' && d.clip != null ? openIn(w, me, d.clip, d.clipT) : []),
     ...(typeof d.upper === 'string' ? openIn(w, me, d.upper, d.upperT) : []),
   ]
+  arrived(me, w, stick)
+}
+
+// Arriving (the header's Arriving in a shape): each space in this step's answer and not in the last one's begins
+// the motion of its activities that gives `arrive`, as a key would, so the place the body walks into starts it.
+function arrived(me: Row, w: W, stick: number[]) {
+  const d = me.data
+  const before: Space[] = d.previousLookAround ?? []
+  for (const s of d.lookAround as Space[]) {
+    if (before.some(b => b.id === s.id)) continue
+    for (const word of s.activities) {
+      const hit = Object.entries(activityOf(w, me, word).motions).find(([, m]) => m.arrive)
+      if (hit) begin(me, w, word, s.id, hit[0], stick)
+    }
+  }
+}
+
+// The space the body plays in, as this step's answer hands it, for a behavior to read its `data` and `yaw`.
+export function spaceNow(me: Row): Space | undefined {
+  return (me.data.lookAround as Space[]).find(s => s.id === me.data.space)
 }
 
 // A one-shot on the triangles whose clip keeps its turn, begun this step (Facing, the header), laid from

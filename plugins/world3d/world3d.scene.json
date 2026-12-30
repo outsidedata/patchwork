@@ -1,5 +1,5 @@
 {
-  "about": "world3d's defaults. A scene that lists world3d is handed to world3d's scene mod (world3d.scenemanager.ts) before it boots, and the mod lays `always` and then each block the place's world file names in `holds`, but those the scene's world.world3d.off names, under the scene: a value the scene gives stands, lists of mods are joined, a plugin is listed before or after the plugin it names when the scene does not list it, an actor is added when the scene has none of its `is`, `defs` becomes a list with the game's file first. `kinds` names a kind of the scene for a rule a plugin of world.scenemanager.mods.kinds hands out. `place` takes keys of the place's world file into the scene's world: { <world file key>: <scene world key> }. Every block is written out whole. `parts` names a field of the scene's world that holds a catalogue entry of the place: { \"<plugin>.<key>\": <part> } sets world.<plugin>.<key> to the place's entry of that part (`entry`, world3d.sim.ts). `ocean3d` is the sea of a place whose solver's terrain3d field gives one (its `ocean3d`, the sea's numbers, carried into the world file); it is laid before `terrain3d`, so its `seabed: true` stands, and lists terrain3d ahead of ocean3d.",
+  "about": "world3d's defaults. A scene that lists world3d is handed to world3d's scene mod (world3d.scenemanager.ts) before it boots, and the mod lays `always` and then each block the place's world file names in `holds`, but those the scene's world.world3d.off names, under the scene: a value the scene gives stands, lists of mods are joined, a plugin is listed before or after the plugin it names when the scene does not list it, an actor is added when the scene has none of its `is`, `defs` becomes a list with the game's file first. `kinds` names a kind of the scene for a rule a plugin of world.scenemanager.mods.kinds hands out. `place` takes keys of the place's world file into the scene's world: { <world file key>: <scene world key> }. Every block is written out whole. `parts` names a field of the scene's world that holds a catalogue entry of the place: { \"<plugin>.<key>\": <part> } sets world.<plugin>.<key> to the place's entry of that part (`entry`, world3d.sim.ts). `decals` is a place whose kit things hang pictures: decal3d, pressing them through world3d's `sources` mod (world3d.decal3d.ts). `ocean3d` is the sea of a place whose solver's terrain3d field gives one (its `ocean3d`, the sea's numbers, carried into the world file); it is laid before `terrain3d`, so its `seabed: true` stands, and lists terrain3d ahead of ocean3d. `lod3d` is a place whose solver gave LOD3D settings: lod3d on the land, with what draws a layer of kit items and one of a model; the settings, the place's `lod3d` file, are laid under the scene with it, over the block. `physics` is a place whose root solver gave `w3d_physics`: box3d and box3dvehicle, the solver's settings carried in the world file as `box3d`, the place solid by shapes3d's `fixed` mod and the land by terrain3d's `ground`.",
   "always": {
     "plugins": [
       {
@@ -105,15 +105,10 @@
         }
       },
       "particle3d": {
-        "effects": "world3d.effects"
-      },
-      "loader": {
-        "assets": {
-          "world3d.effects": {
-            "type": "json",
-            "url": "/plugins/world3d/world3d.effects.json",
-            "preload": true
-          }
+        "mods": {
+          "keys": [
+            "world3d"
+          ]
         }
       }
     },
@@ -164,6 +159,9 @@
     ],
     "kinds": {
       "particle3d": "particle3d"
+    },
+    "parts": {
+      "particle3d.effects": "effects"
     }
   },
   "people": {
@@ -840,6 +838,20 @@
       }
     }
   },
+  "spaces": {
+    "world": {
+      "motion3d": {
+        "mods": {
+          "spaces": [
+            "world3d"
+          ],
+          "faces": [
+            "world3d"
+          ]
+        }
+      }
+    }
+  },
   "hair": {
     "plugins": [
       {
@@ -879,6 +891,18 @@
         "after": "render3d"
       }
     ],
+    "world": {
+      "lights3d": {
+        "shadows": {
+          "step": 0.5
+        },
+        "mods": {
+          "still": [
+            "world3d"
+          ]
+        }
+      }
+    },
     "place": {
       "lights3d": "lights3d"
     }
@@ -919,6 +943,46 @@
       "terrain3d.field": "terrain3d"
     }
   },
+  "lod3d": {
+    "plugins": [
+      {
+        "name": "item3d",
+        "after": "supershader3d"
+      },
+      {
+        "name": "instances3d",
+        "before": "render3d"
+      },
+      {
+        "name": "lod3d",
+        "before": "render3d"
+      }
+    ],
+    "world": {
+      "item3d": {
+        "items": {}
+      },
+      "instances3d": {
+        "cutout": 0.45,
+        "coverage": 0.25
+      },
+      "lod3d": {
+        "mods": {
+          "surfaces": [
+            "terrain3d"
+          ],
+          "seen": [
+            "terrain3d"
+          ],
+          "behaviors": [
+            "terrain3d",
+            "instances3d",
+            "item3d"
+          ]
+        }
+      }
+    }
+  },
   "ocean3d": {
     "plugins": [
       {
@@ -954,6 +1018,152 @@
     ],
     "place": {
       "ocean3d": "ocean3d"
+    }
+  },
+  "decals": {
+    "plugins": [
+      {
+        "name": "decal3d",
+        "after": "world3d"
+      }
+    ],
+    "world": {
+      "decal3d": {
+        "most": 256,
+        "mods": {
+          "words": [
+            "render3d"
+          ],
+          "behaviors": [
+            "render3d"
+          ],
+          "sources": [
+            "world3d"
+          ]
+        }
+      }
+    },
+    "parts": {
+      "decal3d.looks": "decals"
+    }
+  },
+  "physics": {
+    "plugins": [
+      {
+        "name": "box3d",
+        "before": "world3d"
+      },
+      {
+        "name": "box3dvehicle",
+        "before": "world3d"
+      }
+    ],
+    "world": {
+      "box3d": {
+        "static": [],
+        "kinds": {},
+        "mods": {
+          "fixed": [
+            "shapes3d"
+          ],
+          "kinds": [
+            "box3dvehicle"
+          ],
+          "ground": "terrain3d"
+        }
+      },
+      "box3dvehicle": {
+        "chassis": "chassis",
+        "wheel": "wheel",
+        "joint": "joint",
+        "vehicles": {},
+        "mods": {
+          "gravity": "box3d"
+        }
+      },
+      "scenemanager": {
+        "mods": {
+          "kinds": [
+            "world3d"
+          ]
+        }
+      }
+    },
+    "prefabs": {
+      "box3d": {},
+      "box3dvehicle": {
+        "throttle": 0,
+        "brake": 0,
+        "steer": 0
+      },
+      "chassis": {
+        "pos": [
+          0,
+          0,
+          0
+        ],
+        "rot": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "vel": [
+          0,
+          0,
+          0
+        ],
+        "spin": [
+          0,
+          0,
+          0
+        ],
+        "awake": true
+      },
+      "wheel": {
+        "pos": [
+          0,
+          0,
+          0
+        ],
+        "rot": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "vel": [
+          0,
+          0,
+          0
+        ],
+        "spin": [
+          0,
+          0,
+          0
+        ],
+        "awake": true
+      },
+      "joint": {}
+    },
+    "actors": [
+      {
+        "is": "world3d"
+      },
+      {
+        "is": "box3d"
+      }
+    ],
+    "kinds": {
+      "world3d": "world3d",
+      "box3d": "box3d",
+      "box3dvehicle": "box3dvehicle",
+      "chassis": "part",
+      "wheel": "part",
+      "joint": "part"
+    },
+    "place": {
+      "box3d": "box3d"
     }
   }
 }

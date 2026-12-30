@@ -31,6 +31,7 @@ type Drawn = { root: any; turret?: any; gun?: any; muzzle?: any; wheels: any[][]
 export function tanks3d() {
   const drawn = new Map<number, Drawn>()
   const unpacked = new Map<string, any>()
+  let coming = 0 // the pieces on their way or being unpacked
 
   // the piece kind's object, built from its glb, or undefined until the glb has come
   function piece(plugins: Plugins, maker: Models, vehicle: string, kind: string): any {
@@ -39,7 +40,8 @@ export function tanks3d() {
     if (!p) throw new Error(`world.tanks3d.vehicles.${vehicle}.pieces gives no glb for the piece ${kind}`)
     if (!unpacked.has(p.asset)) {
       unpacked.set(p.asset, undefined)
-      plugins.loader.load(p.asset).then(async (glb: { bytes: Uint8Array }) => { unpacked.set(p.asset, await maker.unpack(glb.bytes)) }).catch(() => {})
+      coming++
+      plugins.loader.load(p.asset).then(async (glb: { bytes: Uint8Array }) => { unpacked.set(p.asset, await maker.unpack(glb.bytes)) }).catch(() => {}).finally(() => { coming-- })
     }
     const u = unpacked.get(p.asset)
     return u === undefined ? undefined : maker.build(u, json(plugins.wire, p.looks))
@@ -168,6 +170,7 @@ export function tanks3d() {
   return {
     // the drawn muzzle of the row `id`'s gun, or undefined while it is not drawn or has none
     muzzle: (id: number) => drawn.get(id)?.muzzle,
+    loading: (): string | undefined => (coming ? `${coming} pieces` : undefined),
     tick(plugins: Plugins) {
       const kinds: string[] = plugins.wire.scene.world!.tanks3d.kinds
       const seen = new Set<number>()

@@ -1,16 +1,16 @@
 // The ground of a game's scene at points, worked out on node as its server works it out: the scene
 // made as `load` makes each child (`child`: the manager's world under the child's, its partial, its
 // actorsFile), the field `world.terrain3d.field` names read through the loader as its `prepare` reads
-// it (`mount`, `prepared`), with the pictures its heightmaps name, and asked of `landOf`, the land `heightAt`, `rawAt` and `depthAt` read. So a
+// it (`mount`, `prepared`), with the pictures its heightmaps and their painted maps name, and asked of `landOf`, the land `heightAt`, `rawAt` and `depthAt` read. So a
 // height printed here is the one a rule and a page get, to the last bit, for writing into an `actors`
 // entry's `pos[1]` while a level is made.
 //   node --experimental-strip-types height.ts <game> [<scene>] <x> <z> [<x> <z>]… [--actors]
 // Each point prints its x, z, `height` (heightAt: the ground, or the water's surface where the land
-// floods), `raw` (rawAt: the ground itself, under water too, where walker stands a body) and `depth`
+// floods), `raw` (rawAt: the ground itself, under water too; what stands on a soft ground layer stands lower by its depth) and `depth`
 // (depthAt). `<scene>` is a name of the manager's table, the entry scene when left out. `--actors` also
 // prints every `actors` entry of the scene whose `pos` is [x, y, z]: its kind, its pos, the ground under
 // it and `above`, its y less the height there, so an entry left at y = 0 under the land shows as below
-// it. Run from the repo's root, or anywhere: it finds the repo two folders above its own.
+// it. Run from the repo's root, or anywhere: it finds the repo three folders above its own.
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -30,7 +30,7 @@ process.chdir(root)
 const at = (p: string) => pathToFileURL(path.join(root, p)).href
 const { child } = await import(at('addons/scenemanager/scenemanager.addon.ts'))
 const { mount, prepared } = await import(at('plugins/loader/loader.sim.ts'))
-const { landOf } = await import(at('plugins/terrain3d/terrain3d.sim.ts'))
+const { landOf, picturesOf } = await import(at('plugins/terrain3d/terrain3d.sim.ts'))
 const { default: file } = await import(at(`games/${game}/${game}.scene.json`), { with: { type: 'json' } })
 
 const table = file.prefabs.scenemanager.scenes as Record<string, unknown>
@@ -52,8 +52,8 @@ const field = scene.world.terrain3d?.field
 if (typeof field !== 'string') throw new Error(`${game}'s scene ${name} has no world.terrain3d.field`)
 await mount(scene.world)
 const parsed = await prepared(scene.world, field)
-// Each heightmap's picture, read through the loader as its pixels entry.
-const maps: string[] = (parsed.heightmaps ?? []).map((h: { map: string }) => h.map)
+// Each heightmap's picture and its painted map, read through the loader as its pixels entry.
+const maps: string[] = picturesOf(parsed)
 const land = landOf(parsed, Object.fromEntries(await Promise.all(maps.map(async m => [m, await prepared(scene.world, m)]))))
 
 const f = (v: number) => v.toFixed(3)

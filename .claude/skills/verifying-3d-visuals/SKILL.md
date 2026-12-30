@@ -34,14 +34,15 @@ If you cannot capture multiple views (tooling limits, no deterministic seek), **
 
 ## How to capture — use `good-webviews`
 
-"No tooling" is almost never a real excuse: the **`good-webviews`** skill drives a real, visible Chrome (with WebGPU/WebGL) over the DevTools protocol — navigate, run JS, screenshot — and launches Chrome itself if none is up. Invoke that skill for full docs; the capture loop that works:
+"No tooling" is almost never a real excuse: the **`good-webviews`** skill drives a real Chrome, with no window (with WebGPU/WebGL), over the DevTools protocol — navigate, run JS, screenshot — and launches Chrome itself if none is up. Invoke that skill for full docs; the capture loop that works:
 
 ```bash
 SKILL_DIR="$HOME/.claude/skills/good-webviews"
 export WEBVIEW_TAB="$(basename "$PWD")"          # per-instance tab; don't let instances stomp each other
 W(){ node --experimental-websocket "$SKILL_DIR/webview.mjs" "$@"; }
 W launch
-W shot /tmp/v0.png http://localhost:PORT/ 8000   # nav + settle (WebGL/WebGPU needs a few s to paint)
+W shot /tmp/v0.png http://localhost:PORT/games/GAME/dev.html   # a core game: waits until the page says it has loaded, no ms given
+W shot /tmp/v0.png http://localhost:PORT/ 8000                 # any other page: nav + settle
 ```
 
 Then **drive state with `eval`, capture with `shot` (NO url), and `Read` each PNG.** `shot <file> <url>` re-navigates = resets the scene; `shot <file>` alone captures the CURRENT state — that's how you hold one frame and orbit it:

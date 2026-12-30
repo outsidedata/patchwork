@@ -5,8 +5,9 @@
 //
 // Its numbers are the scene's `world.shapes3d`:
 //   kinds  `{ <kind>: { shape: { <word>: { … } }, look?, surface? } }`: every row of the kind is a thing
-//          of that word, of its numbers. `look` `{ colour, roughness?, sides?, thick?, map?, scale? }`,
-//          when given, is how solids draws it, a plain shape of that paint, a picture laid on it when
+//          of that word, of its numbers. `look` `{ colour, roughness?, opacity?, sides?, thick?, map?,
+//          scale? }`, when given, is how solids draws it, a plain shape of that paint, see-through when its
+//          `opacity` is below 1, a picture laid on it when
 //          it names a `map`, or, with `look` in place of a colour, a material of the scene's one
 //          shader (`shapes3d.solids.ts`), and box3d stands a cylinder and a plane as that
 //          same solid (`shapes3d.box3d.ts`). `surface` is what box3d's bodies meet on it, Box3D's
@@ -19,6 +20,7 @@
 //          way: `shapes` leaves them out, and so does every mod here that reads it; a space is not
 //          drawn. Only motion3d's `spaces`, crowd3d's `paths` and lod3d's points read them. A space
 //          is only where an activity is offered; a thing in the way there is a kind of its own.
+//          A kind whose `data` gives `flight3d: { rise }` is an updraft (`shapes3d.flight3d.ts`).
 //   shapes `[name, …]`: shapes files, each the catalogue name of a `json` entry (`preload` it) of `{ kinds,
 //          shapes }`: `kinds` as above, and `shapes` `[{ kind, pos, yaw }]`, each a shape of its kind standing
 //          where it says, with no row (a baked level's walls and floors).
@@ -108,7 +110,7 @@ export type Triangles = { triangles: number[][][] }
 export type Placed = { id: number; kind: string; k: Kind; word: string; shape: Record<string, any> }
 export type Kind = {
   shape: Record<string, any>
-  look?: { colour?: string; look?: string; roughness?: number; sides?: number; thick?: number; map?: string; scale?: number }
+  look?: { colour?: string; look?: string; roughness?: number; opacity?: number; sides?: number; thick?: number; map?: string; scale?: number }
   surface?: Partial<Material>
   activities?: string[]
   priority?: number
@@ -469,7 +471,7 @@ export function along(w: W, from: number[], dir: number[], far: number, ask = 'h
 //   drop    `{ <plugin>: { under?, kinds? } }`: the shapes that plugin is never handed, those whose reach on
 //           the ground (the round that holds their footprint) is under `under` metres, and those of the
 //           kinds `kinds` names. A plugin none of `ASKERS`, or a kind none of the scene's, throws.
-export const ASKERS = ['hitscan3d', 'cover3d', 'chasecamera3d', 'particle3d', 'walker', 'kinematics3d']
+export const ASKERS = ['hitscan3d', 'cover3d', 'chasecamera3d', 'particle3d', 'walker', 'kinematics3d', 'drone3d']
 export type Drop = { under?: number; kinds?: string[] }
 export type Kept = {
   placed: Placed[]

@@ -32,8 +32,8 @@ render3d `dress`es a material: its shader text is edited in three's `onBeforeCom
 compiled (a splice). lights3d's splice goes in right after `#include <lights_fragment_begin>` and
 hands each light of the pixel's cell to the shader's own `RE_Direct`, so any of three's lit materials
 (Lambert, Phong, standard, physical, toon) that went through `dress` is lit with no change of its own.
-A hand-written `ShaderMaterial` that does not include three's lighting chunks is not reached: read it
-before saying lights3d lights it (supershader3d has not been checked).
+supershader3d's is a dressed `MeshPhysicalMaterial`, so it is lit too. A hand-written `ShaderMaterial`
+that does not include three's lighting chunks is not reached: read it before saying lights3d lights it.
 
 Each light is taken off three's loop by turning its layers off (`taken`); anything that reads the
 lights off the scene still finds them.
@@ -47,7 +47,7 @@ lights off the scene still finds them.
 | `DirectionalLight` (the sun: skydome3d, environment3d) | no, three's own; its shadow is shadow3d's parts (`plugins/shadow3d/README.md`), the sky's own off |
 | `HemisphereLight`, `AmbientLight` | no, three's own |
 | `RectAreaLight` | with `areas`: yes, lit by LTC, shining `userData.picture` where it has one, a shadow tile with `castShadow`; without, three's own |
-| a glowing material of supershader3d's | with `areas.glow` and `mods.glow`: yes, each thing's glowing material one light |
+| a glowing material of supershader3d's | with `areas.glow` and `mods.glow`: yes, the glow the camera sees summed into the glowmap's `cells`, each cell with glow in it one small light |
 
 Without `world.lights3d.shadows`, a light with `castShadow` is left to three, as it was before
 lights3d had shadows.
@@ -67,8 +67,8 @@ lights3d had shadows.
   raise its light, or let the glowing thing's own shape stand proud of what it lies on.
 - **A rectangle's reach comes from its light**: past where it gives less than `cutoff`, it is in no cell, and it
   fades to nothing at that reach. A brighter or bigger panel reaches further and costs more pixels.
-- **Its shadow is drawn from its middle**, one tile, read as a lamp's is. A panel that is moved keeps the still shadow
-  it was first drawn with, as any light does.
+- **Its shadow is drawn from its middle**, one tile, read as a lamp's is. A panel that is moved is
+  drawn again once it has gone `shadows.step`, as any light is.
 - **A glowing person.** Tag every vertex of a body with a glowing look's `lookId` (and its own `lookInfo` row) and
   draw it in supershader3d's material: the glowmap's pass draws it posed, as three skins it, and the room is lit from
   its glow. demo_lights3d's glow scene has a woman in `spirit_glow` dancing beside a man in chrome.
@@ -89,8 +89,7 @@ A shader has 16. Each plugin that splices a lit material adds to every lit progr
 one array whose five layers are the lights, the cells, the list and both atlases' tiles, and `uLights3dAtlas`, one
 array whose two layers are the still atlas and the moving atlas), with `areas` 3 more (pictures, LTC tables, glowmap), with `probes` 1 more;
 supershader3d's own 2 or more (`lookPictures`, `lookSettings`, and `csNoise`, `cbRand`, `csCourses` as its looks
-need). An area-light plugin of a game's own, before it moved into lights3d, took 8 and pushed a supershader3d
-program to 17: `FRAGMENT shader texture image units count exceeds MAX_TEXTURE_IMAGE_UNITS(16)`. Count before adding
+need). A program that comes to 17 fails to compile: `FRAGMENT shader texture image units count exceeds MAX_TEXTURE_IMAGE_UNITS(16)`. Count before adding
 a sampler. render3d's `slots()`, and its panel's `slots` folder, give the count each material takes, by plugin.
 
 Where lights come from: any actor or plugin adding them to render3d's scene; particle3d's `light` on
@@ -99,7 +98,7 @@ box3dvehicle's lamps.
 
 ## Shadows: the still atlas and the moving atlas
 
-`shadows: { atlas, tile, bias, normalBias, budget }`. The two atlases are the two layers of one array
+`shadows: { atlas, tile, bias, normalBias, budget, step? }`. The two atlases are the two layers of one array
 target with one depth buffer. Each is `atlas` texels
 square cut into `tile` squares (4096 and 256 is 256 tiles); a spot takes one tile, a point light six,
 the same tiles in both. Tiles go to the shadowed lights whose reach is in view, nearest first, while
@@ -108,15 +107,21 @@ they last; a light past them is lit without its shadow. Every mesh that should c
 it shadows its own light.
 
 - **The still atlas**: what never moves. A light's still tiles are drawn once, when it is first given
-  them, and kept: nothing that moves after, the light or a caster, draws them again. A town of torches
-  draws its town into each torch's tiles once and only reads them after. `budget` is the most still
-  tiles drawn a frame. A light that moves (one carried in a hand) keeps the still shadow it was first
-  drawn with.
+  them, and kept: no caster that moves after draws them again. A town of torches draws its town into
+  each torch's tiles once and only reads them after. `budget` is the most still tiles drawn a frame.
+  - A light that moves (one carried in a hand) is shadowed by them from where it stood when they were
+    drawn, and they are drawn again once it has gone `step` metres; with no `step`, never. Looked up
+    from where the light is instead, a bobbing hand let light through at the foot of walls and floors.
+  - `mods.still` names the plugins that say where what stands still has changed; each tile looking on
+    such a place is drawn again. world3d's says it for the place built, a room come into the draw and a
+    door on its way, so a new plugin that moves what is not marked moving must say it too.
+  - They are drawn inside render3d's `whole`, with what is new this step or still compiling put back:
+    without it a tile kept for good was kept with things missing from it.
 - **The moving atlas**: what moves. A mesh is moving when the plugin that moves or poses it sets
   `userData.moving = true`: anim on every body and every prop it holds, crowd3d on its crowds,
   fabric3d on every fabric, hair3d on every patch of strands, grass3d on its blades. A game's
-  own plugin that moves a mesh sets it the same way. Every frame, every face of a light whose reach meets
-  a moving mesh is cleared and drawn from the moving meshes alone, so a redraw costs a few bodies, never
+  own plugin that moves a mesh sets it the same way. Every frame, of each light whose reach meets a moving
+  mesh, every face whose view holds one is cleared and drawn from the moving meshes alone, so a redraw costs a few bodies, never
   the town. A mesh drawn wherever it is (`frustumCulled` false: crowd3d's groups, fabric3d's fabrics,
   hair3d's strands, clothing3d's one mesh, item3d's moving objects and copies, the skins ragdoll3d and
   dismember3d stop three culling) says where it is in `userData.bounds`, a sphere of the world its plugin
@@ -150,7 +155,8 @@ shadow carries into the air. The walk is drawn at `resolution` of the frame's wi
 laid over it.
 
 - Every fog number is read every frame: tune them live. demo_lights3d's `dev.html` has a fog folder
-  with all six and "copy fog JSON".
+  with all seven, the noise and the height in folders of their own where the scene gives them, and "copy
+  fog JSON".
 - **Blotchy fog**, and dots right by a lamp, is the walk's per-pixel jitter on a coarse grid stretched
   up. `blend` fixes it: each frame's jitter moves on by the golden ratio and the walk is averaged over
   the frames before (`blend` 0.1 keeps a tenth of each new frame), read where each pixel stood last
@@ -172,7 +178,7 @@ laid over it.
 
 ## Reflection probes
 
-`probes: { size, intensity, near, far, places: [{ at, box }] }`. Each probe captures the scene round
+`probes: { size, intensity, near, far, refresh, places: [{ at, box }] }`, every field required. Each probe captures the scene round
 its `at` into a cube of `size` texels a face, lit by every lamp with its shadow, prefiltered as three
 prefilters an envMap (its PMREM), and packed with the others into one texture array, so any number of
 probes is one texture. Every standard or physical surface inside a probe's `box` takes its reflection
@@ -180,9 +186,11 @@ and the light round it; the reflection is projected onto the box, so a floor sho
 wall stands. Make the box the room's walls. A surface in more than one box takes the smallest's, in
 none the nearest's.
 
-- Probes are captured on the second frame and after `plugins.lights3d.capture()`; `captures` counts
-  them. Things that move after (a light carried round, a ball rolling) are not in the reflection until
-  `capture()` is called again.
+- Probes are captured the third time the scene is drawn and after `plugins.lights3d.capture()`;
+  `captures` counts the times. `refresh` is how many faces are drawn again every frame after, going round
+  every probe's six in turn, so things that move (a light carried round, a ball rolling) show in the
+  reflection 6 × probes / `refresh` frames late. With `refresh` 0 they are not in it until `capture()` is
+  called again.
 - Reflections show on what is shiny: a polished floor (roughness 0.1 to 0.2), metal (`metalness` 1,
   roughness under 0.1). A dim room reflects dimly: light its walls, not only its air, or the
   reflections read black beside the fog's halos.
@@ -211,14 +219,14 @@ searchlight; the particle workshop has "Add a lamp".
 |---|---|---|---|
 | Plain lights (no shadow) | Each pixel loops over the lights in its cell | Lights overlapping the same spot | Lights have a small reach (`distance`) |
 | Still shadows | Each light's still tiles hold a drawing of what never moves, drawn once when it takes them | Lights newly given tiles (`redrawn`) | The same lights stay in view |
-| Moving shadows | Every face of a light whose reach meets a moving thing is drawn again every frame, from the moving things alone | Lights in reach of moving things (`moving`); a crowd reaches the lights its people's sphere (`userData.bounds`) meets | Few shadowed lights near what moves |
+| Moving shadows | Of each light whose reach meets a moving thing, every face whose view holds one is drawn again every frame, from the moving things alone | Lights in reach of moving things (`moving`); a crowd reaches the lights its people's sphere (`userData.bounds`) meets | Few shadowed lights near what moves |
 | Point light against spot | A point light's shadow is 6 tiles, a spot's 1 | Point lights with shadows | Spots where a cone will do |
-| Shadow taps on surfaces | 9 reads of each atlas a lit pixel a shadowed light | Shadowed lights overlapping a spot | Few shadowed lights overlap |
+| Shadow taps on surfaces | 9 reads of the still atlas a lit pixel a shadowed light, and 9 of the moving one where the light drew a moving tile this frame | Shadowed lights overlapping a spot | Few shadowed lights overlap |
 | The second atlas | As many texels as the first: 4096 square of half floats is 32 MB | `atlas` squared | A smaller `atlas` |
 | Fog `steps` | Each step loops over that spot's lights, one shadow read each | Steps × lights there | Fewer steps (noisier) |
 | Fog `resolution` | The walk runs on that share of the frame's width and height | Its square: 0.5 is a quarter of the pixels | Lower (blotchier) |
 | Fog `far` and `density` | A ray stops once the fog hides what is behind it | Thin fog and a long `far` walk further | Thicker fog stops sooner |
-| Reflection probes | One capture of six views at load and after `capture()`, nothing after | `size` and the probes, at capture only | Captured once |
+| Reflection probes | Six views a probe at load and after `capture()`, then `refresh` views every frame | `size`, the probes at capture, `refresh` after | `refresh` 0 |
 | A rectangle | Each pixel in its reach evaluates it by LTC twice, reading its picture twice where it has one | Rectangles overlapping a spot | A higher `cutoff` |
 | A picture that changes | Its `levels` layers blurred again that frame | Pictures changing each frame | Still pictures |
 | What glows | The scene drawn again at the glowmap's `resolution`; each lit pixel loops over every cell | Cells, and that second draw's pixels | Few cells, a low `resolution` |
@@ -244,9 +252,9 @@ a probe, 1280×720) measured 33 a second with every tile drawn each frame and th
 | Probe reflections came out 20 to 30 times too dark | three's `CubeCamera` draws its faces through a field of view of -90°, which turns the projection's scale negative, and lights3d's light-to-cell range came out reversed, so no light reached any cell of a cube face | The range is the least and most of the light's sphere's corners whatever the sign; a test draws through a -90° camera |
 | A cube camera's faces drawn while shadows were drawn all landed in face 0 | `renderer.setRenderTarget(was)` after drawing the atlas forgets the cube face and mip level the frame was drawing into | Every target put back is `setRenderTarget(was, face, level)` from `getActiveCubeFace()` and `getActiveMipmapLevel()` |
 | 8 frames a second in a room of 19 shadowed lights | Every light's every tile was drawn every frame (84 scene draws), and the fog walked every pixel 64 steps with 9 shadow reads a lamp a step | Tiles kept and drawn again only when something there moved; the fog at a share of the frame, one shadow read a step |
-| demo_world3d's town at night ran at 15 frames a second with one torch and the light the player carries | The player's skinned body stood in the torch's reach, so both lights' 12 tiles were drawn again every frame, and each drew the whole town, one mesh, again: 25 ms of GPU a frame. A 1024 atlas instead of 4096 changed nothing | Two atlases: what never moves drawn once into the still one, what anim and crowd3d mark moving drawn each frame into the moving one; no tile draws the town again |
+| A town at night ran at 15 frames a second with one torch and the light the player carries | The player's skinned body stood in the torch's reach, so both lights' 12 tiles were drawn again every frame, and each drew the whole town, one mesh, again: 25 ms of GPU a frame. A 1024 atlas instead of 4096 changed nothing | Two atlases: what never moves drawn once into the still one, what anim and crowd3d mark moving drawn each frame into the moving one; no tile draws the town again |
 | A probe at the room's middle captured nothing but the bulbs | The probe stood inside a box; then the -90° camera above | A probe's `at` in open air |
-| Reading a probe's picture said nothing changed after `capture()` | The test tab behind other windows draws no frames, so nothing was captured until a frame was drawn | A screenshot makes the tab draw; read after it |
+| Reading a probe's picture said nothing changed after `capture()` | The test tab was a window behind others, which draws no frames, so nothing was captured until a frame was drawn; `good-webviews` has no window now | A screenshot makes the tab draw; read after it |
 | A `const` in a page `eval` threw "already declared" | The page's console keeps top-level names between evals | Wrap a page eval in `(() => { ... })()` |
 | The fog's bulbs read as dark dots | The fog dims what is behind it, and a white bulb is only 1 | Bulbs brighter than white |
 | A supershader3d program failed to compile once area lights were added | lights3d's 7 samplers (now 2), an area plugin's 8 and supershader3d's 2 came to 17 of 16 | The area lights in lights3d, three samplers: the glowmap one texture, the LTC tables side by side in one, a mesh's matrix in the glowmap's own pass |
@@ -263,9 +271,8 @@ readout of lights, shadowed lights, tiles, still and moving tiles drawn this fra
 four rectangles shining a picture, two playing it, one shadowed, with a panels folder to move them; its `glow`
 scene a pro-ng rune pillar (baked by `assets/demo_lights3d.bake.ts`) whose runes light the room, and two dancers,
 one glowing, with the glow's gain and pass resolution and a toggle for each thing on the panel. `games/demo_particle3d/`'s
-torch and searchlight are lamps. `games/demo_world3d/`'s town has wall torches, a light in the
-player's hand and a crowd; its `dev.html` `lights` folder sets how many torches and people
-(`?torches=`, `?people=`), the atlas and tile (`?atlas=`, `?tile=`), the fog (`?fog=1`), the torch's
-shadow (`?torchshadow=0`), lights3d itself (`?lights3d=0`), the torch lamp's numbers, the carried
-light, the exposure and the castle drawn flat, and its readout shows the still and moving tiles drawn
-each frame.
+torch and searchlight are lamps. `games/demo_world3d/`'s light lab has lamps in its rooms, a light in the
+player's hand and a crowd; its `dev.html` `lights` folder sets the atlas and tile (`?atlas=`, `?tile=`),
+the fog (`?fog=1`) and its numbers, the carried light, the exposure and a plain flat material in place of
+the relief one, `?lights3d=0` takes lights3d out, and its readout shows the still and moving tiles
+drawn each frame.

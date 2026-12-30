@@ -50,7 +50,7 @@ wants them on their own.
 - **render3d**: cel3d is built on render3d's `splice` and `pass`, and reads its camera and depth.
 - **skydome3d**: its cloud shadow splice lands on the light before cel3d's bands when skydome3d is
   listed first.
-- **dither3d** is another whole-frame look on render3d.
+- **postprocess3d** lays other whole-frame looks over render3d's frame.
 
 ## Keywords
 

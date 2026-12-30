@@ -8,12 +8,23 @@
 
 **Input**: User description: "$ARGUMENTS"
 
+**Performance**: EXPRESSLY FORBIDDEN
+
+## What was asked *(mandatory)*
+
+<!--
+  The user's description word for word, split into asks. Every later step checks its work against this section.
+  Every story, edge case, requirement and criterion below names the ask it pins down.
+-->
+
+- **A1**: "[the user's own words]"
+  - [What changes, where, what is seen when it is done, and what they said must stay as it is]
+
 ## User Scenarios & Testing *(mandatory)*
 
 <!--
   IMPORTANT: User stories should be PRIORITIZED as user journeys ordered by importance.
-  Each user story/journey must be INDEPENDENTLY TESTABLE - meaning if you implement just ONE of them,
-  you should still have a viable MVP (Minimum Viable Product) that delivers value.
+  Each user story/journey must be INDEPENDENTLY TESTABLE.
 
   Assign priorities (P1, P2, P3, etc.) to each story, where P1 is the most critical.
   Think of each story as a standalone slice of functionality that can be:
@@ -112,8 +123,8 @@
 
 ### Measurable Outcomes
 
-- **SC-001**: [Measurable metric, e.g., "Users can complete account creation in under 2 minutes"]
-- **SC-002**: [Measurable metric, e.g., "System handles 1000 concurrent users without degradation"]
+- **SC-001**: [Measurable metric, e.g., "A new user can create an account and sign in with it"]
+- **SC-002**: [Measurable metric, e.g., "Every account made before the change still signs in"]
 - **SC-003**: [User satisfaction metric, e.g., "90% of users successfully complete primary task on first attempt"]
 - **SC-004**: [Business metric, e.g., "Reduce support tickets related to [X] by 50%"]
 
@@ -121,8 +132,7 @@
 
 <!--
   ACTION REQUIRED: The content in this section represents placeholders.
-  Fill them out with the right assumptions based on reasonable defaults
-  chosen when the feature description did not specify certain details.
+  Only what was found to be true and an ask depends on. Nothing Claude decided to include or leave out.
 -->
 
 - [Assumption about target users, e.g., "Users have stable internet connectivity"]

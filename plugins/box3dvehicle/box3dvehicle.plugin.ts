@@ -60,8 +60,8 @@
 //   model        `{ asset, at?, scale? }`: the loader catalogue's `model` entry `asset`, drawn on the
 //                chassis row in place of the body, its cabin, the fenders, the bumpers, the grille,
 //                the spare and the lamps' housings and lenses, none of which is
-//                then drawn; the wheels, the corners (springs, dampers, upper and lower arms), the
-//                exhaust and the tracks are drawn as without it. Its origin is at `at` in the
+//                then drawn; the wheels, the corners (springs, dampers, upper and lower arms) and the
+//                exhaust are drawn as without it. Its origin is at `at` in the
 //                chassis's frame ([0, 0, 0] when left out), turned `turn` (a quaternion, none when left
 //                out), `scale` metres to one of its units (1 when left out), so that once turned its +x
 //                is the car's forward, +y up and +z its right, as the chassis's. It is
@@ -126,24 +126,8 @@
 //   exhaust      a list of tailpipes, each `{ at, dir, pipe }`: a chrome tailpipe `pipe` round ending at
 //                `at`, along `dir`, both in the chassis's frame. What it blows is particle3d's (Effects,
 //                below).
-//   tracks      `{ colour, opacity, skid, slide, clear, step, life, max, lift }`: the track each tyre
-//                leaves on the land, a ribbon its wheel's width laid `lift` metres over the land's
-//                height under each edge, a piece every `step` metres the wheel goes while its lowest
-//                point is within `clear` metres of the land, broken where it is not. A piece is
-//                `colour` at the opacity the land's `mark(x, z)` gives where it is laid (`opacity`
-//                where it gives none, or has no `mark`), plus `skid`
-//                while the tread slides over the ground faster than `slide` metres a second, a skid's
-//                rubber or a spun wheel's rut, at most 1; a piece of no opacity is not laid, and
-//                breaks the track. Each fades to nothing over `life` seconds from when it was laid,
-//                and a wheel keeps its last `max` pieces, laying each new one over its oldest. A track
-//                is the page's own, and goes with its car. The land is the one a mod hands it,
-//                `world.box3dvehicle.mods: { land: '<a>' }` (terrain3d's, `terrain3d.box3dvehicle.ts`):
-//                `land(plugins)` is an object whose `height(x, z)` is the ground there, whose
-//                `mark(x, z)` is its mark, and whose `drivers(x, z)` are the drivers its ground hands
-//                what is on it (Effects, below); undefined until it has a ground. With no land no tyre
-//                is on the ground, and none is laid. The plugin the mod is is listed before this one,
-//                so the land it asks in its `afterTick` is this frame's, and a scene with tracks that
-//                lists it after, or does not list it, throws (`ahead`).
+//   tracks       the track each tyre leaves on the land, particle3d's marks, which its mod for particle3d lays
+//                (`box3dvehicle.particle3d.ts`, Tracks).
 //   the wheels   each on its wheel row: a tyre of its axle's `wheel.radius` and `width`, revolved, its
 //                sidewalls bulging and its shoulders rounding into the tread (with `tread`, `blocks`
 //                chevron lugs round it `depth` deep, each half turned `angle` radians across it), on a
@@ -241,11 +225,12 @@ import type { Row } from '#engine/engine.ts'
 import type { Plugins } from '#engine/browser.ts'
 import { ahead, mod, provided } from '#addons/scenemanager/scenemanager.addon.ts'
 import { json } from '#plugins/loader/loader.sim.ts'
-import { cabinPoints, corners, cross, design as designOf, pedals, pointOf, turn, wheelAt, type Centred, type Corner, type Engine, type Fleet, type Lamp, type Lamps, type Lights, type Model, type Paint, type Sided, type Tracks, type Vehicle, type Wheel } from './box3dvehicle.sim.ts'
+import { cabinPoints, corners, cross, design as designOf, pedals, pointOf, turn, wheelAt, type Centred, type Corner, type Engine, type Fleet, type Lamp, type Lamps, type Lights, type Model, type Paint, type Sided, type Vehicle, type Wheel } from './box3dvehicle.sim.ts'
 import type { Quat, Vec3 } from '#plugins/box3d/box3d.sim.ts'
+import { gauges } from './box3dvehicle.gauges.ts'
 
-// What a `land` mod is: the ground the tracks are laid on and the wheels' effects are thrown at, or
-// undefined until there is one: its height, the drivers its ground hands what is on it, and its mark.
+// What a `land` mod is: the ground the tracks are laid on and the wheels' effects are thrown at
+// (`box3dvehicle.particle3d.ts`), or undefined until there is one: its height, the drivers its ground hands what is on it, and its mark.
 export type Land = (plugins: Plugins) => {
   height(x: number, z: number): number
   drivers?(x: number, z: number): Record<string, number> | undefined
@@ -277,16 +262,11 @@ function modelOf(models: Sided | Centred, c: Corner, name: string, what: string)
   if (!m) throw new Error(`world.box3dvehicle.vehicles.${name}.look.${what} gives no ${sideOf(c)} model, and a wheel of ${c.side === 0 ? 'a one-wheel axle' : `its ${sideOf(c)}`} is drawn by it`)
   return m
 }
-// One tyre's track: its mesh, the time each piece was laid and its opacity then, the next piece to
-// lay over, how many are laid, and the edges of the last place laid at, [x, y, z] left and right, or
-// undefined where the track is broken.
-type Track = { mesh: any; born: Float32Array; strength: Float32Array; next: number; laid: number; last?: number[][] }
 type Drawn = {
   chassis: any; wheels: any[]; corners: { coil: any; sleeve: any; rod: any; arm?: any }[]; owned: { dispose(): void }[]
   // With `look.wheel`: whether each wheel's model is on its row yet. With `look.hubs`: each wheel's hub, a
   // group on the scene, and whether its model is in it yet.
   fitted: boolean[]; hubs: any[]; hubbed: boolean[]
-  tracks: Track[]
   // The lamps: the tail lenses' and reverse lenses' materials and their two lights, which change, and
   // the amber lenses' material.
   lamps?: { tail: any; backup: any; amber: any; brake?: any; reverse?: any }
@@ -364,6 +344,7 @@ function same(a: unknown, b: unknown): boolean {
 }
 
 export function box3dvehicle() {
+  const dash = gauges()
   const cars = new Map<number, Drawn>()
   // A copy of world.box3dvehicle as the cars were drawn from it, taken when it changes; a change,
   // made in place or not, drops every car to be made again.
@@ -373,6 +354,7 @@ export function box3dvehicle() {
   const dressed = new WeakSet<object>()
   // With the `models` mod: each pro-ng glb as the mod unpacked it, by its catalogue name, undefined while it comes.
   const glbs = new Map<string, unknown>()
+  let coming = 0 // those on their way or being unpacked
   // A hub's steer and the up it turns about, made once with three and reused every frame.
   let steered: any, up: any
   // Each engine asked for, by its manifest's catalogue name, once a page; and each read, once it has come.
@@ -798,57 +780,12 @@ export function box3dvehicle() {
     for (const part of [chassis, ...wheels, ...drawnCorners.flatMap(c => [c.coil, c.sleeve, c.rod, c.arm])]) {
       part?.traverse((m: any) => { if (m.isMesh) { m.castShadow = !m.material.transparent; m.receiveShadow = true } })
     }
-    // Each tyre's track: `max` pieces, each its own four corners, so a piece fades alone and a break
-    // joins nothing. One material for the car's tracks, drawn over the land without hiding it.
-    const t = look.tracks
-    const ink = t && render3d.dress(new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, depthWrite: false, roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }))
-    if (ink) owned.push(ink)
-    const tracks: Track[] = t ? cs.map(() => {
-      const g = geo(new THREE.BufferGeometry())
-      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(t.max * 12), 3).setUsage(THREE.DynamicDrawUsage))
-      g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(t.max * 16), 4).setUsage(THREE.DynamicDrawUsage))
-      const index = new Uint32Array(t.max * 6)
-      for (let i = 0; i < t.max; i++) index.set([4 * i, 4 * i + 1, 4 * i + 2, 4 * i + 2, 4 * i + 1, 4 * i + 3], 6 * i)
-      g.setIndex(new THREE.BufferAttribute(index, 1))
-      g.setDrawRange(0, 0)
-      const mesh = new THREE.Mesh(g, ink)
-      mesh.name = 'box3dvehicle.track'
-      mesh.frustumCulled = false
-      mesh.receiveShadow = true
-      scene.add(mesh)
-      return { mesh, born: new Float32Array(t.max), strength: new Float32Array(t.max), next: 0, laid: 0 }
-    }) : []
-    return { chassis, wheels, fitted: cs.map(() => false), hubs, hubbed: hubs.map(() => false), corners: drawnCorners, owned, tracks, lamps, headlights, steers, points }
-  }
-
-  // Lays the next piece of `tr` from its last edges to `edges`, `strength` opaque, laid at `now`.
-  function lay(tr: Track, t: Tracks, edges: number[][], strength: number, now: number) {
-    const i = tr.next, p = tr.mesh.geometry.attributes.position, c = tr.mesh.geometry.attributes.color
-    const [a, b] = tr.last!, [d, e] = edges
-    p.array.set([...a, ...b, ...d, ...e], 12 * i)
-    const r = ((t.colour >> 16) & 255) / 255, g = ((t.colour >> 8) & 255) / 255, bl = (t.colour & 255) / 255
-    for (let k = 0; k < 4; k++) c.array.set([r, g, bl, strength], 16 * i + 4 * k)
-    p.needsUpdate = true
-    tr.born[i] = now
-    tr.strength[i] = strength
-    tr.next = (i + 1) % t.max
-    tr.laid = Math.min(tr.laid + 1, t.max)
-    tr.mesh.geometry.setDrawRange(0, tr.laid * 6)
-  }
-
-  // Every piece of `tr` faded by its age at `now`: its strength times 1 − age / life, none past it.
-  function fade(tr: Track, t: Tracks, now: number) {
-    const c = tr.mesh.geometry.attributes.color
-    for (let i = 0; i < tr.laid; i++) {
-      const alpha = tr.strength[i] * Math.max(0, 1 - (now - tr.born[i]) / t.life)
-      for (let k = 0; k < 4; k++) c.array[16 * i + 4 * k + 3] = alpha
-    }
-    c.needsUpdate = true
+    return { chassis, wheels, fitted: cs.map(() => false), hubs, hubbed: hubs.map(() => false), corners: drawnCorners, owned, lamps, headlights, steers, points }
   }
 
   function drop(scene: any, id: number) {
     const d = cars.get(id)!
-    for (const m of [d.chassis, ...d.wheels, ...d.hubs, ...d.corners.flatMap(c => [c.coil, c.sleeve, c.rod, c.arm]), ...d.tracks.map(t => t.mesh)]) if (m) scene.remove(m)
+    for (const m of [d.chassis, ...d.wheels, ...d.hubs, ...d.corners.flatMap(c => [c.coil, c.sleeve, c.rod, c.arm])]) if (m) scene.remove(m)
     for (const o of d.owned) o.dispose()
     for (const s of d.engine ?? []) for (const held of s.held) held.stop()
     cars.delete(id)
@@ -932,7 +869,8 @@ export function box3dvehicle() {
       if (!glbs.has(m.asset)) {
         glbs.set(m.asset, undefined)
         // The loader writes a failure to the console once itself.
-        loader.load(m.asset).then(async (glb: { bytes: Uint8Array }) => { glbs.set(m.asset, await maker.unpack(glb.bytes)) }).catch(() => {})
+        coming++
+        loader.load(m.asset).then(async (glb: { bytes: Uint8Array }) => { glbs.set(m.asset, await maker.unpack(glb.bytes)) }).catch(() => {}).finally(() => { coming-- })
       }
       const unpacked = glbs.get(m.asset)
       if (unpacked === undefined) return undefined
@@ -1074,6 +1012,7 @@ export function box3dvehicle() {
   }
 
   return {
+    loading: (): string | undefined => (coming ? `${coming} models` : undefined),
     afterTick(plugins: Plugins) {
       const { THREE, scene } = plugins.render3d
       steered ??= new THREE.Quaternion()
@@ -1081,19 +1020,17 @@ export function box3dvehicle() {
       const world = plugins.wire.scene.world
       const fleet: Fleet | undefined = world?.box3dvehicle
       if (!fleet) return
+      dash.draw(plugins)
       if (!same(fleet, design)) { for (const id of [...cars.keys()]) drop(scene, id); design = structuredClone(fleet) }
       const rows = new Map<number, Row>(plugins.wire.rows.map(r => [r.id, r]))
       const seen = new Set<number>()
-      const tracked = Object.values(fleet.vehicles).some(v => v.look.tracks)
-      if (tracked) ahead(plugins.wire.scene, 'box3dvehicle', 'land')
-      const ground = tracked ? mod<Land>(world!, 'box3dvehicle', 'land')?.(plugins) : undefined
       const seconds = performance.now() / 1000
       for (const car of plugins.wire.rows) {
         if (car.kind !== 'box3dvehicle' || car.data.chassis === undefined) continue
         const chassis = rows.get(car.data.chassis), wheels = (car.data.wheels as number[]).map(id => rows.get(id))
         if (!chassis || wheels.some(w => !w)) continue
         seen.add(car.id)
-        const v = designOf(world!, car), cs = corners(v), tracks = v.look.tracks
+        const v = designOf(world!, car), cs = corners(v)
         if (!cars.has(car.id)) cars.set(car.id, make(plugins.render3d, v, car.data.vehicle, fleet.lightsOff === true))
         const d = cars.get(car.id)!
         if (v.look.model && !d.model) {
@@ -1167,28 +1104,6 @@ export function box3dvehicle() {
             k.sleeve.quaternion.copy(k.rod.quaternion)
             if (k.arm) span(THREE, k.arm, place([c.mount[0], -v.body.height / 2, (c.side * v.body.width) / 2]), hub)
           }
-          const [x, y, z] = wd.pos as Vec3, [vx, , vz] = wd.vel as Vec3, r = c.axle.wheel.radius
-          const { slide } = tread(wd, r)
-          const floor = ground ? ground.height(x, z) : undefined
-          if (tracks) {
-            const tr = d.tracks[i]
-            const strength = floor === undefined || y - r - floor > tracks.clear ? 0
-              : Math.min(1, (ground!.mark?.(x, z) ?? tracks.opacity) + (slide > tracks.slide ? tracks.skid : 0))
-            if (strength <= 0) tr.last = undefined
-            else {
-              // The tyre's two edges, across the way it has gone since the last piece, on the land.
-              const from = tr.last && [(tr.last[0][0] + tr.last[1][0]) / 2, (tr.last[0][2] + tr.last[1][2]) / 2]
-              const dx = from ? x - from[0] : vx, dz = from ? z - from[1] : vz, len = Math.hypot(dx, dz)
-              if (!from || len >= tracks.step) {
-                const half = c.axle.wheel.width / 2, ax = len ? (-dz / len) * half : 0, az = len ? (dx / len) * half : half
-                const edge = (s: number) => { const ex = x + s * ax, ez = z + s * az; return [ex, ground!.height(ex, ez) + tracks.lift, ez] }
-                const edges = [edge(-1), edge(1)]
-                if (tr.last) lay(tr, tracks, edges, strength, seconds)
-                tr.last = edges
-              }
-            }
-            fade(tr, tracks, seconds)
-          }
         })
         // Each hub where its wheel is drawn, turned as the chassis is and steered about its up as far as the
         // wheel row is (its spin axis in the chassis's frame, turned about the chassis's y from the chassis's z)
@@ -1231,6 +1146,7 @@ export function box3dvehicle() {
       for (const id of [...cars.keys()]) if (!seen.has(id)) drop(scene, id)
     },
     close(plugins: Plugins) {
+      dash.close()
       for (const id of [...cars.keys()]) drop(plugins.render3d.scene, id)
       design = undefined
       asked.clear()

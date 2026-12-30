@@ -22,7 +22,7 @@ The files, in `plugins/terrain3d/`:
 | `terrain3d.worker.ts` | worker | builds rings and runs `task`s off the page |
 | `terrain3d.bake.ts` | page | the baked rings: the look rendered into textures round the camera |
 | `terrain3d.present.ts` | worker or page | which ground layers the ground round a point hits, for the near maps |
-| `terrain3d.<p>.ts` (21) | either | mods: what plugin `p` gets when a scene names terrain3d in `world.<p>.mods` |
+| `terrain3d.<p>.ts` (28) | either | mods: what plugin `p` gets when a scene names terrain3d in `world.<p>.mods` |
 
 The headers of `terrain3d.sim.ts`, `terrain3d.warp.ts`, `terrain3d.plugin.ts`, `terrain3d.rings.ts`
 and `terrain3d.bake.ts` hold the whole contract. This skill summarises them. Where they disagree with
@@ -91,10 +91,10 @@ A field with no `ground` throws `terrain3d field has no ground` when its land is
 | Key | What it is |
 |---|---|
 | `program` | `{ world, hscale, sea, flood, out, nodes }`, the height program |
-| `analysis` | metres the land record reads the ground over: `slopeStep`, `curveStep`, `positionRadius`, `occlusionRadius`, `occlusionSteps`, `cliffProbe`, `cliffSlope`, `cliffDrop`, `flatAngle` (radians), `records` (cache size, a whole number above 0) |
+| `analysis` | metres the land record reads the ground over: `slopeStep`, `curveStep`, `positionRadius`, `occlusionRadius`, `occlusionSteps`, `cliffProbe`, `cliffSlope`, `cliffDrop`, `flatAngle` (radians), `softStep` (metres between the points soft ground is read at, required where a ground layer is `soft`), `records` (cache size, a whole number above 0) |
 | `ground` | the look: texture layers with rules, noise edges and warps, and how they compose (The ground) |
-| `surfaces` | `{ name: { colour?, cover, grip?, drag?, spray?, mark?, edge? } }`, what a `surface` stroke paints |
-| `heightmaps` | `[{ map, at: [x, z], anchor: [u, v], size, scale }]`, pictures added to the program before `layers` (Heightmaps) |
+| `surfaces` | `{ name: { colour?, cover, grip?, drag?, drivers?, mark?, edge? } }`, what a `surface` stroke or a colour of a painted map paints |
+| `heightmaps` | `[{ map, at: [x, z], anchor: [u, v], size, scale, paint? }]`, pictures added to the program before `layers` (Heightmaps), each with its painted map where it has one (Painted maps) |
 | `layers` | `[{ at: [x, z], size, px, strokes }]`, painted ground: a square `size` m across centred on `at`, `px`×`px` pixels |
 
 ### The height program
@@ -151,6 +151,31 @@ the ground round it by reaching 128 at its edges; terrain3d fades nothing. The l
 PNG as its high byte). The page waits for every picture before it makes its land, and a land hands the pictures to
 its workers as `heights`. demo_terrain3d's `heights` scene (`dev.html?scene=heights`) is the example.
 
+### Painted maps
+
+A heightmap's `paint` names a second picture that says what is painted on it. It moves no ground:
+
+```json
+{ "map": "heights-hill", "at": [-360, 110], "anchor": [0.5, 0.5], "size": 460, "scale": 105,
+  "paint": { "map": "heights-hill-paint", "colours": { "#6b4a2b": "trail", "#4f8a3a": "meadow" } } }
+```
+
+- `map` is a `pixels` entry of the loader's catalogue (`preload: true`), a PNG of the same width and height in pixels as
+  the heightmap's. It lies on the same ground, pixel on pixel.
+- `colours` says which of the field's `surfaces` each colour is, as many as wanted. A pixel's colour is matched exactly.
+- A pixel's alpha is how strongly it is painted: 255 in full, 0 not at all, and its colour is then not read.
+- It leaves what a `surface` stroke leaves, for everything that reads paint. Painted maps are read first, in the
+  heightmaps' order, and then the painted layers, the stronger paint kept.
+- The texture is a ground layer with a rule on `surface:<name>`, as for a stroke.
+- Paint colours side by side with hard edges. A paint program that smooths an edge writes a colour between the two,
+  which is not listed. Fade with alpha instead.
+- Two colours that meet: give their ground layers `"hi": 0.25` in that rule and an `edge` of about 0.05, or the layer
+  under both shows along the border. A colour that fades by its alpha wants `"hi": 1` and an `edge` of 1.
+- The ground carries paint at its rings' grid points, so a ring's cell has to be finer than the narrowest shape painted
+  where that ring draws it.
+
+`games/demo_terrain3d/assets/heights.mjs` draws a hill and its painted map from one shape.
+
 ### Painted layers and the brush's strokes
 
 The strokes are the source, and no image file exists. The first time the land reads a layer it
@@ -199,7 +224,7 @@ A layer's pixel is `size / px` metres. Make it fine enough for the narrowest str
 
 ### Surfaces
 
-`paintAt` returns `{ weight, surface, cover, grip, drag, spray, mark }` for the strongest painted
+`paintAt` returns `{ weight, surface, cover, grip, drag, drivers, mark }` for the strongest painted
 surface at a point:
 
 - `colour`, when a surface has one, is drawn over the ground layers by the paint's weight, through
@@ -208,7 +233,8 @@ surface at a point:
 - `cover` = 1 + (cover − 1)·weight multiplies the share of a lod3d layer's tries kept on the land, its `density` (0 on a road clears it).
 - `grip` (1 on unpainted ground) multiplies a wheel's friction.
 - `drag` (0 unpainted) is rolling resistance, newtons lost per newton of load.
-- `spray` is a particle3d effect name, or `false` for nothing. `mark`, 0 to 1, is how dark a tyre
+- `drivers` is numbers by name, each a particle3d driver of the effects thrown there
+  (`{ "tint": 6045984, "wet": 1 }`). `mark`, 0 to 1, is how dark a tyre
   track it takes. Both are given only where the weight is at least a half, otherwise undefined, and
   the vehicle falls back to what it does on unpainted ground.
 
@@ -272,7 +298,7 @@ The look is `ground` in the field (`terrain3d.warp.ts`):
 |---|---|
 | `layers` | in order: the first covers everything, each later one lies over the ones before it where its mask is |
 | `name` | distinct; the land record's `layer:<name>` |
-| `map`, `normal` | catalogue `texture` entries: the colour (sRGB) and an OpenGL normal map (green up). No normal: drawn flat |
+| `map`, `normal` | catalogue `texture` entries: the colour (sRGB) and an OpenGL normal map (green up). No normal: drawn flat. A layer may give another word in place of `map`, delivered by a plugin `world.terrain3d.mods.behaviors` names (supershader3d's `look`) |
 | `scale` | metres a repeat |
 | `strength` | the normal map's xy multiplied, 1 when absent |
 | `tri`, `sharp` | projected along all three axes, each axis's share its normal's part to the power `sharp` (4 when absent), so a cliff does not stretch the map down its face. Cliffs want `sharp` about 12 |
@@ -280,10 +306,11 @@ The look is `ground` in the field (`terrain3d.warp.ts`):
 | `noise` | `{ freq, amp }`: the mask v moved by ±amp·4v(1 − v) of four octaves of value noise at `freq` cycles a metre, at the warped point. The edge wanders at every scale; where the rules give 0 or 1 the noise moves nothing |
 | `edge` | how wide that crossing is drawn, 0 a cut to 1; 0.3 when absent |
 | `warp` | `[{ freq, amp, stretch: [x, y, z], rotate }]`: octaves of 3D noise of world xyz adding `amp` metres of offset. The map and the mask's noise are read at the warped point, which hides the repeat. Stretching y alone draws strata |
+| `soft` | `{ depth, recover, edge }`: the layer is snow, sand or mud that what stands on it sinks into, `depth` metres where it covers all of the ground. The page throws unless `world.terrain3d.mods.bends` names a plugin that presses it down (imprint3d) |
 | `compose` | `stack` (w_k = m_k·Π_{j>k}(1 − m_j)), `normalise` (m / Σm) or `sharpened` (m⁴ / Σm⁴) |
 | `heightBlend` | `{ amount, depth }`: at a border the layer whose texture stands taller (its luminance) wins, within `depth`. The GPU's alone |
 | `far` | `{ amount, scale }`: a second read of each map at `scale` × its repeat, as a ratio to the map's mean colour, so the far ground varies at a scale no repeat has |
-| `roughness` | the ground's one roughness; no roughness map is read |
+| `roughness` | the one roughness of every `map` layer; no roughness map is read for one. A layer of another word brings its own, and the ground's is each layer's by its weight |
 
 What the experiments that made this settled (issue #20):
 
@@ -316,7 +343,7 @@ API.
    "maps": ["color", "normal"] } } }`. `set` is the set's zip name in the library's list of
    cc0-textures sets (`PATCHWORK_LIBRARY`). The ground reads `color` and `normal` only; the normal
    taken is the OpenGL one, and a set with only a DirectX normal gives none.
-4. **Bake.** `yarn bake <game>` downloads each set into the library once, then cuts each map at each
+4. **Bake.** `yarn bake <game>` downloads each set once, then cuts each map at each
    size, square, as WebP, to `assets/<folder>/<name>-<map>-<size>.webp` (`ground/rock-normal-1024.webp`).
    The game commits them (committing-a-game), so it boots with no bake; `yarn health` names a game
    whose maps are not all there.
@@ -448,16 +475,18 @@ them, 11 the baked rings (live grey, each ring its hue). A testbed sets it; no g
 `#plugins/terrain3d/terrain3d.sim.ts`. Each query takes `w` and reads the land of
 `world.terrain3d.field`. Points in 3D (`a`, `b`, `origin`, `dir`) are `[x, y, z]`. `normalAt`,
 `restsAt`, `occludes` and `ray` work over `height`, so on a flooded land they meet the water's
-surface. The bed under it is `rawAt`.
+surface. The bed under it is `rawAt`, and the ground under soft snow, sand or mud is `firmAt`.
 
 | Query | Returns |
 |---|---|
 | `heightAt(w, x, z)` | the ground, or the water's surface where the land floods |
 | `rawAt(w, x, z)` | the ground itself, under water too |
+| `firmAt(w, x, z)` | `rawAt` less the depth of the soft ground there: what a body stands on. The same as `rawAt` where no layer is `soft` |
+| `softAt(w, x, z)` | the soft ground there, `{ depth, recover, edge }` |
 | `depthAt(w, x, z)` | water depth (0 with no flood) |
 | `normalAt(w, x, z, step)` | unit normal over ±step |
 | `restsAt(w, x, z, span)` | mean of a span square's 4 corners, where a body wider than the bumps rests |
-| `paintAt(w, x, z)` | `{ weight, surface, cover, grip, drag, spray, mark }` |
+| `paintAt(w, x, z)` | `{ weight, surface, cover, grip, drag, drivers, mark }` |
 | `occludes(w, a, b)` | whether the ground rises above the segment a→b |
 | `analyse(w, x, z)` | the land record (`.read(q)` or each key as a getter) |
 | `ramp(w, rule, x, z)` | shape of a rule there |
@@ -477,20 +506,21 @@ No game writes a script of its own for this:
 node --experimental-strip-types .claude/skills/using-terrain3d/height.ts <game> [<scene>] <x> <z> [<x> <z>]… [--actors]
 ```
 
-Each point prints `height` (heightAt), `raw` (rawAt, where walker stands a body under water) and
+Each point prints `height` (heightAt), `raw` (rawAt, the ground itself, under water too) and
 `depth`. `<scene>` is the entry scene when left out. `--actors` also lists every `actors` entry whose
 `pos` is [x, y, z], with the ground under it and `above`, its y less the height there, so an entry
 sunk under the land shows up as negative.
 
 "Find the point" means run it: for the game and scene being worked on, at the x, z named (or every
 entry with `--actors`), and give back the height it prints, or write it into the entry's `pos[1]`
-when the job is placing that entry. A walker body under water stands on `raw`, everything else on
-`height`.
+when the job is placing that entry. A body that wades or swims has `raw` under it, everything
+else `height`. What stands on a `soft` ground layer stands lower by the soft depth, which `height.ts`
+does not print.
 
 **On the page**, `plugins.terrain3d` hands out:
 
-- `ground`, undefined until the field has loaded: `{ height, raw, depth, at, cover, spray, mark,
-  ramp, rules, edits, ray, mix, layers, shown, prepare, prepared, unprepare, task }` over this
+- `ground`, undefined until the field has loaded: `{ height, raw, depth, firm, soft, softens, at,
+  cover, drivers, mark, ramp, rules, edits, ray, mix, layers, shown, prepare, prepared, unprepare, task }` over this
   client's own land. `at` is the land record, and `ray(origin, dir)` marches out to the camera's far
   plane.
 - `land`, the client's land itself.
@@ -509,25 +539,31 @@ A scene switches each on with `world.<p>.mods: { <function>: 'terrain3d' }`. The
 
 | `p` | Mod key | Gives |
 |---|---|---|
-| `walker` | `height`, `depth`, `cell` | `rawAt` (bodies wade on the bed), `depthAt`, and the finest ring's cell, 2·reach/seg, so walker stands bodies on the triangles that are drawn. What a body does in that depth is walker's |
-| `box3d` | `ground` | chunk [i, j] as a height-field Static of `world.box3d.chunk.count` heights a side, `chunk.cell` m apart |
-| `box3dvehicle` | `land` (page), `grip`, `drag` (server) | dust spray and tyre marks off the painted surface, and its grip and rolling drag |
+| `walker` | `height`, `depth`, `cell` | `firmAt` (the ground under any soft layer, and the bed under water, so bodies wade), `depthAt`, and the finest ring's cell, 2·reach/seg, so walker stands bodies on the triangles that are drawn. What a body does in that depth is walker's |
+| `box3d` | `ground` | chunk [i, j] as a height-field Static of `world.box3d.chunk.count` heights a side, `chunk.cell` m apart, each `heightAt` less the soft ground's depth |
+| `box3dvehicle` | `land` (page), `grip`, `drag` (server) | the ground the tyres' tracks are laid on and the wheels' effects are thrown at, with the painted surface's `mark` and `drivers`, and its grip and rolling drag |
 | `lod3d` | `surfaces` (server), `seen` (page), `behaviors` | the land as one surface, `land`, of the word `land` (its (u, v) the world's (x, z)), which a layer stands on with `"on": ["land"]`: a foot at `heightAt`, its normal off the height half a metre either side, kept by the paint's `cover`, its rules over the land record (`layer:<name>` too), so the trunk a rule hits is the one a seat sees. `seen` hands the land as this page has it, its `version` moving with a new land and each stroke, `shown`, `prepared` (the place `prepare` holds), and `worker` (this module, with the field and unsaved strokes) for lod3d's workers. The other way round, lod3d's own `lod3d.terrain3d.ts` is terrain3d's `mods.ready`: whether every layer is held and every tile in reach of a prepared place worked |
 | `grass3d` | `land` (page) | the land a meadow stands on: `ground` (`height`, `cover`, `ramp`, `rules`), `version` moving with a new land and each stroke, `cell`, the finest ring's cell, so every blade stands on the triangle that is drawn, `shown`, `prepared`, and `worker` (this module, with the field and unsaved strokes) for grass3d's workers. The other way round, grass3d's own `grass3d.terrain3d.ts` is terrain3d's `mods.ready`: whether every block of ground round a prepared place is filled (`using-grass3d`) |
 | `gpgpu3d` | `things`, `behaviors` (page) | the land as a thing on the GPU, of the word `land`: a window of heights on the finest ring's lattice round the camera, wide enough to hold `world.gpgpu3d.reach` metres, filled in terrain3d's workers when its middle moves and when the land does, the old window handed until the new one lands. gpuparticle3d's particles bounce off it, fabric3d's cloths lie on it and hair3d's locks are kept out of it. A line that starts under the land or off the window meets nothing (`using-gpgpu3d`) |
 | `puppet3d` | `land` (page) | the ground puppet3d's bodies stand on: their feet put down on it, their trunks riding it. List terrain3d before puppet3d |
 | `solids` | `land` | models stood on the land |
+| `decal3d` | `behaviors` (page) | the word `land`: a mark on the ground cut out of the ring's triangles, and cut again when the ring is rebuilt |
+| `imprint3d` | `land` (page) | the land prints are pressed in: its drawn top, its soft ground and the finest ring's cell. List terrain3d before imprint3d |
+| `loader` | `ready` (page) | the loading screen kept up until `shown()`, so with `preload` until the camera's first place is done |
+| `particle3d` | `solids` (page) | where a particle of a layer with a `bounce` meets the land |
+| `shadow3d` | `still` (page) | how many times the rings on the scene have changed, so shadow3d draws its far part again. List terrain3d before shadow3d |
 | `hitscan3d` | `ground` | `{ t, normal }` where a shot meets the land, or undefined |
 | `flight3d` | `ground` | `heightAt`: a plane that flies into the sea has hit it |
+| `drone3d` | `meets` | where a drone, a ball, first touches the land on its way, and the land's normal there: `heightAt`, so a flooded field's water is hit |
 | `flyer3d` | `height` | `heightAt`: a bird holds its clearance over the water's surface and perches on it, never on the bed |
-| `swimmer3d` | `bed`, `depth` | `rawAt` and `depthAt`: a swimmer keeps its clearance over the bed under the flood, and a body that also walks swims once the water is deeper than its wade |
+| `swimmer3d` | `bed`, `depth` | `firmAt` and `depthAt`: a swimmer keeps its clearance over the bed under the flood, and a body that also walks swims once the water is deeper than its wade |
 | `ragdoll3d` | `land` | limp bodies laid on the land |
 | `skydome3d` | `land` | the land skydome3d checks is listed before it (`ahead`); it throws where terrain3d comes after it or is not listed |
 | `weather3d` | `land` | rain splashes on the land, and the weather of the biomes under the camera, by the land's `mix`. List terrain3d before weather3d, skydome3d and clouds3d |
 | `dismember3d` | `land` | gore laid on the land |
 | `kinematics3d` | `behaviors` | the `triangles` target: a body moved across the land, round and onto the solids `world.kinematics3d.mods.solids` names, by `world.kinematics3d.kinds.<kind>.triangles` (`radius`, `height`, `step`, `maxSlope`, `slopeBand`, `slide`, `wade`, `span`, `probe`, `bodies`) |
-| `nav3d` | `height`, `link`, `behaviors` | nav3d's bake lays its graph on the land (`rawAt`), a link refused where the water is deeper than the bake's `wade` or a piece is steeper than its `slope`, walked in pieces of `sample` metres; its `ground` ways cost their `data.nav3d.cost`, else their length along their shape |
-| `shapes3d` | `height` | `rawAt`, so a body walking shapes3d's ground stands on the land wherever no shape is |
+| `nav3d` | `height`, `link`, `behaviors` | nav3d's bake lays its graph on the land (`firmAt`), a link refused where the water is deeper than the bake's `wade` or a piece is steeper than its `slope`, walked in pieces of `sample` metres; its `ground` ways cost their `data.nav3d.cost`, else their length along their shape |
+| `shapes3d` | `height` | `firmAt`, so a body walking shapes3d's ground stands on the land wherever no shape is |
 | `ocean3d` | `land` | the seabed tile baked from `depth`, re-baked when `edits()` moves |
 | `chasecamera3d` | `reach` (page) | the third-person camera's eye kept `world.chasecamera3d.radius` over the ground itself, `raw`, so the sea's surface does not stop it: the line walked `world.chasecamera3d.step` metres at a time and halved 24 times between the last step clear and the first not. A start touching the ground is 0; where the ground is erased, or before the field has loaded, nothing is in the way. List terrain3d, since the mod reads `plugins.terrain3d.ground`; `world.chasecamera3d.mods.reach: ['shapes3d', 'terrain3d']` with its sibling shapes3d |
 | `cutscene` | `land` | points, marks and shots stood on the land on the page, as its server half stands them on `heightAt` |
@@ -552,6 +588,9 @@ Each names its culprit:
   `ground layer <k> names <x>, which is no texture entry of the loader's catalogue`.
 - Surfaces and strokes: `edge width/ragged/scale …`, `terrain3d stroke surface <s> is none of the
   surfaces`, `stroke verb <v> is none of …`.
+- Painted maps: `terrain3d heightmap <k> (<map>) is painted by <p>, which has no pixels`, `heightmap <k> (<map>) is
+  <w> × <h> pixels and its painted map <p> is <w> × <h>`, `painted map <p> colour <c> is <s>, which is none of the
+  surfaces`, `painted map <p> is <c> at pixel <i>, <j>, which its colours do not list`.
 - Rings: `terrain3d has no rings`, `ring <k> reaches <r> m, which can leave ring <k−1>'s hole
   uncovered: it needs a reach of at least <n> m`.
 - Bake: `terrain3d bake has no rings`, `bake ring <i> side … is not above 0` / `is not wider than
@@ -571,7 +610,7 @@ Each names its culprit:
 | A 3D actor left at y = 0, under the land | Only solids and walker stand a row on the land themselves, through their mods. Any other actor's `actors` entry has the land's height at its x, z written into `pos[1]`: `height.ts <game> <scene> <x> <z>` prints it, and `--actors` lists every entry's (`auditing-a-game`) |
 | A plugin field `ground: 'terrain3d'` then `plugins[ground]` | A `land` or `ground` mod named in `world.<p>.mods` |
 | `terrain3d` listed after `render3d` or after skydome3d | Before both. Listed after render3d it lags a frame silently |
-| Using `heightAt` for a walker on a flooded land | The walker mod uses `rawAt` plus `depthAt` on purpose, so bodies wade |
+| Using `heightAt` for a walker on a flooded land | The walker mod uses `firmAt` plus `depthAt` on purpose, so bodies wade |
 | Expecting a dry valley below 0 to hold water | Water only exists with `flood: true` |
 | The ground draws mid grey | Its maps have not all landed, or one failed (the loader says so in the console) |
 | A lod3d layer's rule on `biome:meadow` putting trees on the rock in the meadow | `layer:meadow`: the layer that is drawn |
@@ -585,8 +624,9 @@ Each names its culprit:
 
 Beside the plugin, in node, one happy path each: `terrain3d.sim.test.ts` (the ground a rule reads),
 `terrain3d.plugin.test.ts` (the rings a page draws), `terrain3d.present.test.ts`, and a test for the
-box3d, box3dvehicle (its page `land`), chasecamera3d (`reach`, on a real land), flight3d, flyer3d, hitscan3d, nav3d, solids, swimmer3d and walker mods (`terrain3d.<p>.test.ts`). The
-skydome3d, cutscene, ocean3d, ragdoll3d and lod3d mods are proven by their consumers' tests (lod3d's
+box3d, box3dvehicle (its page `land`), chasecamera3d (`reach`, on a real land), flight3d, flyer3d, gpgpu3d, grass3d, hitscan3d, nav3d, solids, swimmer3d and walker mods (`terrain3d.<p>.test.ts`). `terrain3d.soft.test.ts`
+proves the soft ground and what the walker, box3d, shapes3d, nav3d and ragdoll3d mods hand over it. The
+skydome3d, cutscene, ocean3d and lod3d mods are proven by their consumers' tests (lod3d's
 `lod3d.sim.test.ts` and `lod3d.plugin.test.ts` stand layers on terrain3d's `land`). Nothing proves box3dvehicle's `grip` and `drag` mods yet,
 nor the baked rings and the near maps' arrays, which need WebGL. Run only the file beside what changed:
 `yarn vitest run plugins/terrain3d/<file>`. A change to the field or the look is looked at in Chrome

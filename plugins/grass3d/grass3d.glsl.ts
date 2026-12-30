@@ -12,8 +12,8 @@
 // seed, the ground of the window (`gField`), read through the same triangles the land's finest ring is drawn
 // with, and the grass's program. The blade's shader (`blade`) reads each value through the keeper's reading
 // (`gValTall()`), whatever became of it, and works out only what moves: how thin the grass is at its distance
-// from the camera, the wind and the gusts the wind's drift carries, the things that press it and what trampled
-// it (`gField`'s other three channels). It is a quadratic Bézier from its root through a control point over it
+// from the camera, the wind and the gusts the wind's drift carries, the things near its chunk that press it
+// (`pressing`) and what trampled it (`gField`'s other three channels). It is a quadratic Bézier from its root through a control point over it
 // to its tip, kept its own length however far it is bent. A blade its level, the ground or the density leaves
 // out is drawn as a point: every vertex at one place, so no triangle of it covers a pixel.
 //
@@ -46,7 +46,9 @@ import { OUTS } from './grass3d.sim.ts'
 
 // What presses the grass, as GLSL: the `pressed` mod's GLSL, which reads the things, each word's `Press`
 // that the things' words have and the scene's `behaviors` deliver, and `gPressOf`, the `Press` of thing `s`
-// whatever its word, false for a word nothing delivers. Empty with no `pressed` mod.
+// whatever its word, false for a word nothing delivers. With them the things near a chunk (`gNear`,
+// `grass3d.plugin.ts`, Near): number 2n of it is where chunk n's list starts, 2n + 1 how many things it
+// holds, and each number of a list is a thing as `gpThing` counts them. Empty with no `pressed` mod.
 export const pressing = (pressed: { glsl: string; words: string[] } | undefined, presses: Record<string, { glsl: string }>) => {
   if (!pressed) return ''
   const words = pressed.words.map((w, i) => ({ w, i })).filter(({ w }) => presses[w])
@@ -58,6 +60,11 @@ bool gPressOf( int s, vec3 root, float tall, out float out_, out vec2 middle ) {
   int word = gpWord( s );
 ${words.map(({ w, i }) => `  if ( word == ${i} ) return ${w}Press( s, root, tall, out_, middle );`).join('\n')}
   return false;
+}
+uniform highp sampler2D gNear;
+int gNearAt( int n ) {
+  int wide = textureSize( gNear, 0 ).x;
+  return int( texelFetch( gNear, ivec2( n % wide, n / wide ), 0 ).x );
 }
 `
 }
@@ -116,7 +123,6 @@ uniform float gVary;
 uniform float gAo;
 uniform float gFrom;
 uniform float gTo;
-uniform int gBlades;
 uniform int gChunkTiles;
 `
 
@@ -239,7 +245,7 @@ export const specOf = (name: string, what: string, program: Program | undefined)
 // group `shape` for a shadow's), and `shadow` whether this is a shadow's shader, which makes no colour.
 export const blade = (press: string, reading: string, shadow: boolean) => /* glsl */ `
 ${UNIFORMS}
-attribute vec2 gChunk;
+attribute vec3 gChunk;
 varying vec3 vGrassColour;
 varying float vGrassT;
 varying float vGrassRough;
@@ -262,10 +268,13 @@ void gBlade() {
   vGrassColour = vec3( 0.0 );
   gNrm = vec3( 0.0, 1.0, 0.0 );
   gPos = vec3( gCam.x, -1e6, gCam.z );
+  // The first blade of every tile, then the second of every tile: a chunk drawn with fewer blades leaves out
+  // the last of each tile, which are the first to go as the grass thins.
   int id = gl_InstanceID;
-  int local = id / gBlades;
-  int i = id - local * gBlades;
-  ivec2 tile = ivec2( gChunk ) + ivec2( local - ( local / gChunkTiles ) * gChunkTiles, local / gChunkTiles );
+  int tiles = gChunkTiles * gChunkTiles;
+  int i = id / tiles;
+  int local = id - i * tiles;
+  ivec2 tile = ivec2( gChunk.xy ) + ivec2( local - ( local / gChunkTiles ) * gChunkTiles, local / gChunkTiles );
   vec2 t0 = vec2( tile ) * gTileSize;
   float near = distance( clamp( gCam.xz, t0, t0 + gTileSize ), gCam.xz );
   if ( near < gFrom || near >= gTo ) return;
@@ -310,10 +319,11 @@ void gBlade() {
   vec2 away = vec2( 0.0 );
   float reach = max( gTrample.y, 1e-3 );
 #ifdef G_PRESSED
-  for ( int k = 0; k < gpCount; k++ ) {
+  int list = 2 * int( gChunk.z ), first = gNearAt( list ), things = gNearAt( list + 1 );
+  for ( int k = 0; k < things; k++ ) {
     float out_;
     vec2 middle;
-    if ( !gPressOf( gpThing( k ), root, h, out_, middle ) ) continue;
+    if ( !gPressOf( gpThing( gNearAt( first + k ) ), root, h, out_, middle ) ) continue;
     float s = 1.0 - smoothstep( 0.0, reach, out_ );
     vec2 dir = xz - middle;
     if ( s > pushed && dot( dir, dir ) > 1e-8 ) { pushed = s; away = normalize( dir ); }

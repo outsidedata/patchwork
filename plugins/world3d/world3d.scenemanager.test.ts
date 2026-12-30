@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import presets from './world3d.lighting.json' with { type: 'json' }
-import { overridden } from './world3d.scenemanager.ts'
+import { overridden, scene } from './world3d.scenemanager.ts'
+import { standardScene, WORLD } from './world3d.fixture.ts'
+import { written } from '#plugins/loader/loader.sim.ts'
+import { warnings } from '#addons/warnings/warnings.addon.ts'
 
 const tavern = () => ({
   plugins: ['skydome3d', 'particle3d', 'world3d', 'shadow3d', 'render3d', 'lights3d'],
@@ -47,5 +50,46 @@ describe('world3d lighting overrides', () => {
     const done = overridden(s)
     expect(done.world!.lights3d.shadows).toEqual({ atlas: 1024, tile: 512 })
     expect(done.world!.world3d.lit).toEqual({ preset: 'tiny', out: [], place: { lamps: { casters: 1 } } })
+  })
+})
+
+describe("a place's LOD3D settings, its solver's", () => {
+  const trees = { on: ['land'], rows: { pine: {} }, cell: 10, seed: 1, spacing: 10, density: 0.5, size: [1, 0], item: { shells: 1 } }
+  // a scene on terrain3d whose place holds `holds`, its lod3d file, where it has one, at `at`
+  const yard = (at: string, holds: string[], settings?: object) => {
+    const { scene: s, world } = standardScene(at, { files: { world: { ...WORLD, holds } } })
+    delete world.lod3d
+    s.plugins.splice(1, 0, 'terrain3d')
+    world.loader.assets['yard.lod3d'] = { type: 'json', url: `${at}yard.lod3d.json`, preload: true }
+    if (settings) written(`${at}yard.lod3d.json`, JSON.stringify(settings))
+    return s
+  }
+
+  it("turns lod3d on with the place's settings, and a value the scene gives stands over them", async () => {
+    const s = yard('/world3d-scattered/', ['lod3d'], { rings: [300, 1400], budget: 2, layers: { trees }, items: { pine: { kind: 'nature/pine', lod: true } } })
+    const bare = await scene(s)
+    expect(bare.world!.lod3d).toMatchObject({ rings: [300, 1400], budget: 2, layers: { trees } })
+    expect(bare.world!.lod3d.mods).toEqual({ surfaces: ['terrain3d'], seen: ['terrain3d'], behaviors: ['terrain3d', 'instances3d', 'item3d'], hollows: ['world3d'] })
+    expect(bare.world!.item3d).toEqual({ items: { pine: { glb: 'yard.pine-glb', file: 'yard.pine-item' } } })
+    const order = ['supershader3d', 'item3d', 'instances3d', 'lod3d', 'render3d'].map(p => bare.plugins!.indexOf(p))
+    expect(order).toEqual([...order].sort((a, b) => a - b))
+    expect(order).not.toContain(-1)
+
+    ;(s.world as Record<string, any>).lod3d = { rings: [60], layers: { trees: { density: 0.1 } } }
+    const own = (await scene(s)).world!.lod3d
+    expect(own).toMatchObject({ rings: [60], budget: 2, layers: { trees: { ...trees, density: 0.1 } } })
+  })
+
+  it('gives a place whose solver has none no lod3d', async () => {
+    const done = await scene(yard('/world3d-unscattered/', []))
+    expect(done.plugins).not.toContain('lod3d')
+    expect(done.world!.lod3d).toEqual({ mods: { hollows: ['world3d'] } })
+  })
+
+  it('warns of settings that are not there, and the rest of the scene goes on', async () => {
+    const done = await scene(yard('/world3d-lost/', ['lod3d', 'lights3d']))
+    expect(done.plugins).not.toContain('lod3d')
+    expect(done.plugins).toContain('lights3d')
+    expect(warnings().some(w => w.what.includes('yard.lod3d could not be read'))).toBe(true)
   })
 })

@@ -109,6 +109,12 @@ describe('the rooms held on the GPU', () => {
     expect(l.shown()).toEqual([2])
     // with every layer wanted this frame, a third room is not held
     expect(l.want([2, 7, 9])).toEqual([])
+    // nor is one further down the list let go for one before it
+    const four = lightmaps(THREE, 4, 4, 4)
+    four.want([1, 2, 3, 4])
+    for (const n of [1, 2, 3, 4]) four.show(n, half(64), 4, 4)
+    expect(four.want([0, 1, 2, 3])).toEqual([0])
+    expect(four.shown().sort()).toEqual([1, 2, 3])
     // a room let go before its picture landed is passed over when it does
     l.show(1, half(64), 4, 4)
     expect(l.shown()).toEqual([2])

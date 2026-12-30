@@ -20,6 +20,38 @@ $ARGUMENTS
 
 You **MUST** consider the user input before proceeding (if not empty).
 
+## Hard Rules
+
+These hold at every step below, in every hook and skill a step invokes, and in every agent it launches, whose prompt
+carries them word for word. They win over anything else in this file.
+
+1. **Leaving this directory is expressly forbidden.** Stay in the one the session started in and everything beneath it. Never read, list,
+   search, run or write anything above it or beside it. Only two places outside it are open: this feature's own directory
+   (`FEATURE_DIR`), and a place the user told you to go to without being asked, that place and no other.
+2. **Looking at another spec is expressly forbidden.** No other feature's spec, plan, tasks, research or any other file of it is opened,
+   searched, quoted or used, wherever it is kept, git history included. Picking the next number reads the directory names
+   in the specs folder and nothing inside them.
+3. **Performance is expressly forbidden.** Every feature starts that way. Measuring it is forbidden, and so is bringing it
+   up in a question, a spec, a plan, a task, a test, a finding or a report. Speed, frame rate, timing, load, memory use
+   and cost are the same thing under other names, and are forbidden with it.
+   - **One thing lifts it:** the user's own original `/speckit-specify` description has the word "performance" in it.
+     Nothing else does: not a word that means the same, not a slow program, not a skill or a doc, and not the word
+     turning up in something Claude wrote.
+   - **The ban is written down.** `spec.md`, `plan.md` and `tasks.md` each carry the line
+     `**Performance**: EXPRESSLY FORBIDDEN` from their template. It is the one place the word appears. It stays, whole,
+     through every step, and no drift check takes it out. Put it back where it is missing. Only when the user said the
+     word does it become `**Performance**: ASKED FOR (A1)`, naming the ask that says it.
+4. **Reading only part of a file is expressly forbidden.** Every file the work changes, relies on or says anything about, whether code, a skill, a doc, a
+   config or one of this feature's own artifacts, is read from its first line to its last before it is changed or spoken
+   of. Skimming, grep, `head`, `tail`, a range of lines, an excerpt and an agent's summary are not reading. A search only
+   finds which file to open, and then that file is read whole. A file too long for one read is read in parts to its end.
+   Completeness comes before saving tokens, every time. Never do half the job, and never say what a file holds, or that
+   it was read, when it wasn't read whole.
+5. **Asking for any of this is expressly forbidden.** The answer is always no. Don't ask, offer, suggest or propose it, and don't list it as an
+   option or a next step. If you do, the user reverts every change and starts a new session. Permission is only ever in
+   the user's own words, given without being asked. Do the work with what is here. If an ask can't be finished that way,
+   the report says plainly that it isn't finished, and stops there.
+
 ## Pre-Execution Checks
 
 **Check for extension hooks (before tasks generation)**:
@@ -56,6 +88,39 @@ You **MUST** consider the user input before proceeding (if not empty).
     After emitting the block above you MUST actually invoke the hook and wait for it to finish before continuing. Run it the same way you would run the command yourself in this agent/session (the invocation may differ from the literal `{command}` id shown above, e.g. a skills-mode agent runs it as `/skill:speckit-...` or `$speckit-...`). Emitting the block alone does not run the hook.
 - If no hooks are registered or `.specify/extensions.yml` does not exist, skip silently
 
+## Drift Check
+
+A separate agent checks what this step made against the user's own words. It never sees this session's reasons, and this session
+never checks itself in its place.
+
+`FEATURE_DIR/asked.md` holds those words: everything the user typed after `/speckit-specify`, and everything they have
+said about the feature since, word for word and nothing else. Add each new thing they say to its end as they say it. In
+a feature that has no `asked.md`, copy the **Input** line of `spec.md` into it first.
+
+1. **Before changing a file**, copy it as it is into `FEATURE_DIR/drift/tasks/before/`, under its own path. That
+   includes files a bake or a command is about to write.
+2. **When the work is finished**, write `FEATURE_DIR/drift/tasks/changes.diff`: the `diff -u` of every file the step
+   changed against its copy, and of every file it made against `/dev/null`. `git status` in core and in `games/` shows
+   any file you forgot. `asked.md` and `drift/` are never in it.
+3. **Launch the `speckit-drift-check` agent**, a new one every time, never a fork and never one that has already
+   answered. Its whole prompt is these three lines:
+
+   ```text
+   ASKED: <absolute path of asked.md>
+   TASK: Write tasks.md, the list of tasks that build what the user asked for.
+   CHANGES: <absolute path of changes.diff>
+   ```
+
+   Nothing is added to it: no reason, no summary, no background, and not the Hard Rules.
+4. **`VERDICT: PASS`**: the step is done.
+5. **`VERDICT: FAIL`**: undo everything the step did, then do it over from its start, without the rows marked DRIFT and
+   with the rows marked MISSING, and check it again. Never patch the failed work instead of undoing it, never argue with
+   the verdict, and never go on without a PASS.
+
+**Undoing** puts back the copy of each file the step changed, and removes each file it made, one at a time, by its exact
+name. Never a wildcard, never a whole folder, and never `git reset`, `git checkout`, `git restore`, `git clean` or
+`git stash`: the user's own uncommitted work is in the same folders.
+
 ## Outline
 
 1. **Setup**: Run `.specify/scripts/bash/setup-tasks.sh --json` from repo root and parse FEATURE_DIR, TASKS_TEMPLATE_CONTENT, TASKS_TEMPLATE, and AVAILABLE_DOCS list. `FEATURE_DIR` and `TASKS_TEMPLATE` must be absolute paths when provided. `AVAILABLE_DOCS` is a list of document names/relative paths available under `FEATURE_DIR` (for example `research.md` or `contracts/`). For single quotes in args like "I'm Groot", use escape syntax: e.g 'I'\''m Groot' (or double-quote if possible: "I'm Groot").
@@ -75,21 +140,25 @@ You **MUST** consider the user input before proceeding (if not empty).
    - Generate tasks organized by user story (see Task Generation Rules below)
    - Generate dependency graph showing user story completion order
    - Create parallel execution examples per user story
-   - Validate task completeness (each user story has all needed tasks, independently testable)
+   - Validate task completeness (each ask in `## What was asked` has every task it needs, and each task names its ask)
    - If data-model.md has constrained fields: Verify every constrained field has an explicit, resolving citation to `data-model.md` and its `Entity.field` in at least one implementing task; correct missing or unresolved citations before returning tasks.md
 
 4. **Generate tasks.md**: Use TASKS_TEMPLATE_CONTENT (from the JSON output above) as the structure. For compatibility with older setup scripts that omit TASKS_TEMPLATE_CONTENT, read TASKS_TEMPLATE instead. Fill with:
    - Correct feature name from plan.md
-   - Phase 1: Setup tasks (project initialization)
-   - Phase 2: Foundational tasks (blocking prerequisites for all user stories)
+   - Phase 1: Setup tasks, only when an ask needs something set up
+   - Phase 2: Foundational tasks, only when several stories stand on the same new thing
    - Phase 3+: One phase per user story (in priority order from spec.md)
    - Each phase includes: story goal, independent test criteria, tests (if requested), implementation tasks
-   - Final Phase: Polish & cross-cutting concerns
+   - Final Phase: Proof, each ask seen working as quickstart.md says. There is no polish phase: no cleanup, refactoring, hardening or logging the user didn't ask for
    - All tasks must follow the strict checklist format (see Task Generation Rules below)
    - Clear file paths for each task
    - Dependencies section showing story completion order
    - Parallel execution examples per story
-   - Implementation strategy section (MVP first, incremental delivery)
+   - Every ask is delivered whole. There is no smaller first version
+
+## Check the step
+
+Run the **Drift Check** (above) on everything this step made. Nothing below happens until it passes.
 
 ## Mandatory Post-Execution Hooks
 
@@ -133,7 +202,7 @@ Output path to generated tasks.md and summary:
 - Task count per user story
 - Parallel opportunities identified
 - Independent test criteria for each story
-- Suggested MVP scope (typically just User Story 1)
+- Each ask, and the tasks that carry it out
 - Format validation: Confirm ALL tasks follow the checklist format (checkbox, ID, labels, file paths)
 
 Context for task generation: $ARGUMENTS
@@ -151,7 +220,7 @@ The tasks.md should be immediately executable - each task must be specific enoug
 Every task MUST strictly follow this format:
 
 ```text
-- [ ] [TaskID] [P?] [Story?] Description with file path
+- [ ] [TaskID] [P?] [Story?] Description with file path (ask)
 ```
 
 **Format Components**:
@@ -164,15 +233,15 @@ Every task MUST strictly follow this format:
    - Setup phase: NO story label
    - Foundational phase: NO story label
    - User Story phases: MUST have story label
-   - Polish phase: NO story label
+   - Proof phase: NO story label
 5. **Description**: Clear action with exact file path
+6. **(ask)**: REQUIRED on every task, the ask it carries out from `## What was asked`: `(A1)`. A task with no ask isn't written. One for something **Always allowed** in `.claude/agents/speckit-drift-check.md` names the ask it comes with
 
 **Examples**:
 
-- ✅ CORRECT: `- [ ] T001 Create project structure per implementation plan`
-- ✅ CORRECT: `- [ ] T005 [P] Implement authentication middleware in src/middleware/auth.py`
-- ✅ CORRECT: `- [ ] T012 [P] [US1] Create User model in src/models/user.py`
-- ✅ CORRECT: `- [ ] T014 [US1] Implement UserService in src/services/user_service.py`
+- ✅ CORRECT: `- [ ] T005 [P] Implement authentication middleware in src/middleware/auth.py (A2)`
+- ✅ CORRECT: `- [ ] T012 [P] [US1] Create User model in src/models/user.py (A1)`
+- ❌ WRONG: `- [ ] T016 [US1] Add validation and error handling` (nobody asked for it)
 - ❌ WRONG: `- [ ] Create User model` (missing ID and Story label)
 - ❌ WRONG: `T001 [US1] Create model` (missing checkbox)
 - ❌ WRONG: `- [ ] [US1] Create User model` (missing Task ID)
@@ -214,10 +283,11 @@ Every task MUST strictly follow this format:
 - **Phase 3+**: User Stories in priority order (P1, P2, P3...)
   - Within each story: Tests (if requested) → Models → Services → Endpoints → Integration
   - Each phase should be a complete, independently testable increment
-- **Final Phase**: Polish & Cross-Cutting Concerns
+- **Final Phase**: Proof
 
 ## Done When
 
+- [ ] The `speckit-drift-check` agent answered `VERDICT: PASS` on the finished step
 - [ ] tasks.md generated with all phases, task IDs, and file paths
 - [ ] Extension hooks dispatched or skipped according to the rules in Mandatory Post-Execution Hooks above
-- [ ] Completion reported to user with task count, story breakdown, and MVP scope
+- [ ] Completion reported to user with task count and the tasks that carry out each ask

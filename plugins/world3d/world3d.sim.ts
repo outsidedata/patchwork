@@ -38,6 +38,8 @@
 // The parts, `PARTS`, each an entry of its type, `preload`ed:
 //   glb      `binary`: the place's geometry, every mesh of it in one glb, and its moving things' skin, animations and
 //            morph targets (`world3d.place.ts`, the glb), drawn by the browser half.
+//            In a place in pieces (its root solver's `w3d_pieces`) `glb.<n>` for each piece in its place, `<place>.<n>.glb`,
+//            `n` the number of the area it is (`pieces`, `world3d.areas.ts`).
 //   looks    `json`: supershader3d's looks file of every material the place draws, handed to it by the `looks` mod
 //            (`world3d.supershader3d.ts`). Its pictures are entries of their own, each named as the file names it.
 //   clips    `json`: each moving thing's clips, `{ things: [{ thing, kind, clips: { <clip>: { about, how, start, loop,
@@ -48,9 +50,15 @@
 //            (`world3d.nav3d.ts`).
 //   hollows  `json`: `[{ at, half }]`, a box round each building standing at elevation 0, handed to lod3d by the
 //            `hollows` mod (`world3d.lod3d.ts`), so no grass, tree or stone is drawn inside one.
-//   effects  `json`: `{ spawns: [{ effect, at, dir, node? }] }`, particle3d effects that burn for as long as the place
+//   effects  `json`: `{ effects, spawns: [{ effect, at, dir, node? }] }`, particle3d effects that burn for as long as the place
 //            is drawn, each emitted by the browser half once particle3d holds every effect they name; one with a
 //            `node` (a joint of the glb's skin) goes with that joint as the clips and poses move it.
+//   pictures `json`: `{ pictures: [{ look, at, dir, up }] }`, every picture the place's kit things hang (a poster on a
+//            wall), each a mark of decal3d's of its look, at its point, pressed along its way, its top up, handed to it
+//            by the `sources` mod (`world3d.decal3d.ts`). pro-ng writes each picture as a word; the bake maps the word
+//            to a file of the game's through the game's decals table (`Game.decals`, `world3d.bake.ts`).
+//   decals   `json`: decal3d's looks file of those pictures, `{ <word> <across>x<up>: Look }`, each reading the catalogue
+//            entry `picture-<word>`, a `texture` of the game's own file.
 //   crowd    `json`: the people the place's solvers made (stronghold's NAV.md, written by pro-ng's `town_nav.py`):
 //            `verbs`, `[{ id, clips, type }]`, each verb's clips by the names the game's bodies play them by and its
 //            type, `loiter`, done parked at a landmark, or `transfer`, done on a course between landmarks;
@@ -66,6 +74,11 @@
 //            has hair3d grow it on world3d's wearers through world3d's `skins` mod (`world3d.hair3d.ts`).
 //   interactions `json`: the kit things a player can use (pro-ng's `<place>.interactions.json`, Interactions, below).
 //            A place with no usable thing has an empty one.
+//   spaces   `json`: the kit things that offer a body motion3d's activities where they stand (pro-ng's
+//            `<place>.spaces.json`, `{ things: { <whole name>: { kind, space, shape, activities, priority?, data?,
+//            points?, pos, yaw } } }`, each a shapes3d kind's own keys with where its zero stands), handed to motion3d by
+//            the `spaces` mod (`world3d.motion3d.ts`), the place's boxes' sides by its `faces`. A place with none has an
+//            empty one.
 // and, of a stronghold place, its rooms (`ROOMS`) and its world (`WORLD`); and, each exactly where the place holds some
 // (`LIVES`), catalogued as `<place>.animals` and `<place>.bugs`:
 //   animals  `json`: the animals the place's solvers made (pro-ng's `town_nav.py`), their own list beside the people's,
@@ -85,9 +98,12 @@
 // own kind over it. A game that wants some people to be another kind names a plugin `world.world3d.mods.people`, whose
 // export `people(w, person)` gives the kind of each person of the crowd file (`Person`, the solver's record as it is):
 // a kind or undefined, `world.world3d.people` for undefined. With no such mod every person is `world.world3d.people`.
-// A kind the scene's sim has not got is a warning, and no person of it is made. On its first step the `world3d` row
+// A kind the scene's sim has not got is a warning, and no person of it is made. A scene may give
+// `world.world3d.caps`, `{ <person>: <most> }`: of a person word it names only the first `<most>` of the crowd file
+// are spawned; a word it does not name, or no `caps`, spawns every person of it. On its first step the `world3d` row
 // spawns, over its kind's prefab, a row for each person,
-// standing still at the first landmark of its first chain: `pos` and `to` the landmark's `at`, `yaw` its yaw, `body`
+// standing still at the first landmark of its chains with the fewest people spawned on it, so no two share one while
+// one is free, and once all are taken it starts back at the beginning of its list: `pos` and `to` the landmark's `at`, `yaw` its yaw, `body`
 // its model, `clip` a clip of the first loiter verb the landmark has for it, any of the verb's at random (the
 // prefab's with none),
 // `chains`, `activities` its own verbs, `at` the landmark it is at, `going` the one it is at or going to, and
@@ -128,13 +144,14 @@
 //
 // The scene's side: every line `world3d.standard.ts` lists.
 import type { Kind, Row, W } from '#engine/engine.ts'
+import type { Wire } from '#engine/browser.ts'
 import { json } from '#plugins/loader/loader.sim.ts'
 import { warn } from '#addons/warnings/warnings.addon.ts'
 import { mod } from '#addons/scenemanager/scenemanager.addon.ts'
 import { linksOf, offered as offeredOf, placed, used, type Interactions, type Links } from './world3d.interactions.ts'
 import type { Look } from './world3d.rooms.ts'
 
-export const PARTS = ['glb', 'looks', 'clips', 'shapes3d', 'nav', 'hollows', 'effects', 'crowd', 'hairs', 'interactions'] as const
+export const PARTS = ['glb', 'looks', 'clips', 'shapes3d', 'nav', 'hollows', 'effects', 'crowd', 'hairs', 'interactions', 'spaces', 'pictures', 'decals'] as const
 // the parts catalogued exactly where the place holds some
 export const LIVES = ['animals', 'bugs'] as const
 export type Part = (typeof PARTS)[number]
@@ -147,19 +164,21 @@ export type Landmark = { at: number[]; yaw: number; activities: string[] }
 export type Person = { person: string; model: string | string[]; chains: string[][]; activities?: Record<string, string[]> }
 export type Crowd = { verbs: Verb[]; activities: Activity[]; landmarks: Record<string, Landmark>; people: Person[] }
 
-export const crowdOf = (w: W): Crowd => json(w, entry(w.world, 'crowd'))
+// the scene's world, read off a sim's `w` or a page's wire
+const worldIn = (w: W | Wire) => ('scene' in w ? w.scene.world : w.world)
+export const crowdOf = (w: W | Wire): Crowd => json(w, entry(worldIn(w), 'crowd'))
 
 // The animals file (Animals, above): the people's shapes under the animals' own names.
 export type Den = Landmark
 export type Animal = { animal: string; model: string; clips: Record<string, string[]>; chains: string[][]; activities?: Record<string, string[]> }
 export type AnimalVerb = { id: string; type: Verb['type'] }
 export type Animals = { verbs: AnimalVerb[]; activities: Activity[]; landmarks: Record<string, Den>; animals: Animal[] }
-export const animalsOf = (w: W): Animals => json(w, entry(w.world, 'animals'))
+export const animalsOf = (w: W | Wire): Animals => json(w, entry(worldIn(w), 'animals'))
 
 // The bugs file (Bugs, above).
 export type Bug = { bug: string; home: string; kinds: string[] }
 export type Bugs = { landmarks: Record<string, { at: number[] }>; bugs: Bug[] }
-export const bugsOf = (w: W): Bugs => json(w, entry(w.world, 'bugs'))
+export const bugsOf = (w: W | Wire): Bugs => json(w, entry(worldIn(w), 'bugs'))
 
 // The verbs of `type` a person does for an activity: its own for it (`own`, by the activity's id), else the activity's.
 // An animal's the same, of the animals file.
@@ -187,6 +206,9 @@ export const AREAS = 'areas'
 
 // The part of a stronghold place that holds its world, the root solver's `w3d_world` (the header's world file).
 export const WORLD = 'world'
+
+// The place of the root solver's walk that says the place has physics.
+export const PHYSICS = 'w3d_physics'
 
 // The light map's settings (`world3d.lightbake.ts`).
 export type Lightmap = {
@@ -216,10 +238,12 @@ export type World = {
   time: Record<string, unknown>
   lights3d?: Record<string, unknown>
   lightmap?: Lightmap
+  // `world.box3d`'s settings, of a place with physics
+  box3d?: Record<string, unknown>
 }
 
 // The catalogue entry of the scene's place's part.
-export const entry = (world: Record<string, any>, part: Part | (typeof LIVES)[number] | typeof ROOMS | typeof AREAS | typeof WORLD) => `${world.world3d.place}.${part}`
+export const entry = (world: Record<string, any>, part: Part | `glb.${number}` | (typeof LIVES)[number] | typeof ROOMS | typeof AREAS | typeof WORLD) => `${world.world3d.place}.${part}`
 
 // The place's world file.
 export const worldOf = (w: W): World => json(w, entry(w.world, WORLD))
@@ -269,17 +293,49 @@ export function offered(w: W, by: Row): string | undefined {
 export function interact(w: W, by: Row): string | undefined {
   const name = offered(w, by)
   if (!name) return undefined
+  use(w, [name, ...(linksIn(w)[name] ?? [])])
+  return name
+}
+
+// The things `names` used, each going to its next state from where it stands now.
+export function use(w: W, names: string[]) {
   const file = interactionsOf(w)
   const row = rowOf(w)!
-  const things = { ...row.data.things, [name]: used(file.things[name], row.data.things[name]) }
-  for (const target of linksIn(w)[name] ?? []) things[target] = used(file.things[target], row.data.things[target])
+  const things = { ...row.data.things }
+  for (const name of names) things[name] = used(file.things[name], row.data.things[name])
   row.data.things = things
-  return name
+}
+
+// The door `name` (Doors, below), as an NPC comes to it: the seconds until it stands open, 0 when it does; used
+// where it is not opening. A door is open in the state its start state goes to.
+export function opening(w: W, name: string): number {
+  const thing = interactionsOf(w).things[name]
+  if (!thing) throw new Error(`world3d's nav file names the door ${name}, and the place's interactions file has no ${name}`)
+  const open = thing.next[thing.start]
+  let held = rowOf(w)!.data.things[name] as { state: string; t: number }
+  if (held.state !== open) {
+    use(w, [name])
+    held = rowOf(w)!.data.things[name]
+  }
+  if (held.state !== open) throw new Error(`world3d's door ${name} goes from ${thing.start} to ${open}, and used it went to ${held.state}`)
+  return Math.max(0, thing.clips[thing.states[open].clip].seconds - held.t)
 }
 
 // The `world3d` row: the place's people spawned on its first step (People, above), and its interactive things held
 // (Interactions, above).
 export const world3d: Kind = {
+  // In a place with physics, the land box3d holds: every chunk within `world.box3d.chunk.around` of one a body stands in.
+  before(_me, _dt, w) {
+    const chunk = w.world.box3d?.chunk as { count: number; cell: number; around?: number } | undefined
+    if (chunk?.around === undefined) return
+    const span = (chunk.count - 1) * chunk.cell, n = chunk.around
+    const keys = new Map<string, number[]>()
+    for (const kind of [...Object.keys(w.world.box3d.kinds), w.world.box3dvehicle.chassis]) for (const body of w.all(kind)) {
+      const ci = Math.floor(body.data.pos[0] / span), cj = Math.floor(body.data.pos[2] / span)
+      for (let j = cj - n; j <= cj + n; j++) for (let i = ci - n; i <= ci + n; i++) keys.set(`${i} ${j}`, [i, j])
+    }
+    w.find('box3d').data.ground = [...keys.values()]
+  },
   tick(me, dt, w) {
     things(me, dt, w)
     if (me.data.peopled) return
@@ -290,11 +346,20 @@ export const world3d: Kind = {
     const crowd = crowdOf(w)
     const pick = mod<(w: W, person: Person) => string | undefined>(w.world, 'world3d', 'people')
     const ok = new Map<string, boolean>()
+    const caps = (w.world.world3d.caps ?? {}) as Record<string, number>
+    const spawned = new Map<string, number>()
+    // how many people have been spawned on each landmark: each person takes the first landmark of its chains with
+    // the fewest, so no two share one while one is free, and once all are taken it starts back at the beginning
+    const uses = new Map<string, number>()
     for (const p of crowd.people) {
+      const n = spawned.get(p.person) ?? 0
+      if (p.person in caps && n >= caps[p.person]) continue
+      spawned.set(p.person, n + 1)
       const kind = pick?.(w, p) ?? w.world.world3d.people
       if (!ok.has(kind)) ok.set(kind, made(w, kind, 'people'))
       if (!ok.get(kind)) continue
-      const at = p.chains[0][0]
+      const at = [...new Set(p.chains.flat())].reduce((best, l) => ((uses.get(l) ?? 0) < (uses.get(best) ?? 0) ? l : best))
+      uses.set(at, (uses.get(at) ?? 0) + 1)
       const l = crowd.landmarks[at]
       const own = p.activities ?? {}
       // standing on a clip of the first loiter verb its landmark has for it, any of the verb's at random, until it

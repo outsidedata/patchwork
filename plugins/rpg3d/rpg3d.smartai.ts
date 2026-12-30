@@ -10,7 +10,8 @@
 //                            and `max` after it starts, then again a time between `repeatMin` and `repeatMax` after
 //                            each (`SMART_EVENT_UPDATE_IC`)
 //                healthPct   `{ min, max }`: its health comes to between `min` and `max` percent of its most
-//                            (`SMART_EVENT_HEALTH_PCT`), each time it comes into that span
+//                            (`SMART_EVENT_HEALTH_PCT`), each time it comes into that span, a fight that starts with
+//                            it already there coming into it
 //                death       `{}`: it dies (`SMART_EVENT_DEATH`)
 //                link        `{}`: only when the row that names it as its `link` runs (`SMART_EVENT_LINK`)
 //     phases   the phases it runs in; empty: every phase (`event_phase_mask` 0)
@@ -19,8 +20,10 @@
 //     action   `{ <word>: <numbers> }`, what it does:
 //                talk        `{ line, for }`: says the line over its head for `for` seconds (`SMART_ACTION_TALK`)
 //                cast        `{ ability }`: the gas3d ability (`rpg3d.gas3d.ts`), when gas3d says it may (no cooldown
-//                            on, enough of its cost), its cost and cooldown paid and its clip played, strikes each
-//                            target (hitscan3d's `strike`, a `Struck` naming it) (`SMART_ACTION_CAST`)
+//                            on, enough of its cost) and its `delivery` gets to a target: its cost and cooldown
+//                            paid and its clip played, it strikes each target (hitscan3d's `strike`, a `Struck`
+//                            naming it) within its `reach` and in front of it, or within its `radius`, or, by
+//                            `self`, is received by the creature itself (`SMART_ACTION_CAST`)
 //                summon      `{ kind, count, spread }`: `count` rows of the kind, each within `spread` metres of it,
 //                            facing a way of their own (`SMART_ACTION_SUMMON_CREATURE`)
 //                setPhase    `{ phase }` (`SMART_ACTION_SET_EVENT_PHASE`)
@@ -43,7 +46,7 @@ import type { Row, W } from '#engine/engine.ts'
 import { def, json } from '#plugins/loader/loader.sim.ts'
 import * as math from '#plugins/math/math.sim.ts'
 import { take } from './rpg3d.mods.ts'
-import { abilityOf, blocked, commit, value } from './rpg3d.gas3d.ts'
+import { abilityOf, blocked, commit, receive, value, type Delivery } from './rpg3d.gas3d.ts'
 import { write } from './rpg3d.facts.ts'
 
 export type ScriptRow = {
@@ -91,15 +94,33 @@ const TARGETS: Record<string, (w: W, me: Row, n: any) => Row[]> = {
   playersNear: (w, me, n) => w.all('player').filter(r => !r.data.dead && gap(me, r) <= n.range),
 }
 
+// The targets an ability gets to, by its `delivery`, as the hero's and a hunting mob's do.
+function reached(me: Row, name: string, delivery: Delivery, targets: Row[]): Row[] {
+  if ('self' in delivery) return [me]
+  if ('radius' in delivery) return targets.filter(t => gap(me, t) <= delivery.radius)
+  if (!('reach' in delivery)) throw new Error(`smartai: ${me.kind} casts ${name}, delivered by ${Object.keys(delivery).join(', ')}, which smartai has no way to do`)
+  const ahead = [math.sin(me.data.yaw), math.cos(me.data.yaw)]
+  return targets.filter(t => gap(me, t) <= delivery.reach && (t.data.pos[0] - me.data.pos[0]) * ahead[0] + (t.data.pos[2] - me.data.pos[2]) * ahead[1] > 0)
+}
+
+// Whether it is knocked down (`rpg3d.npc3d.ts`'s `floored`, the key its definition's `floored` names).
+const onGround = (w: W, me: Row): boolean => {
+  const key = def(w, me.kind).floored
+  return key !== undefined && me.data.doing === key
+}
+
 const ACTIONS: Record<string, (w: W, me: Row, n: any, targets: Row[]) => void> = {
   talk: (_w, me, n) => { me.data.said = { line: n.line, until: me.data.script.time + n.for } },
   cast: (w, me, n, targets) => {
-    if (!targets.length || blocked(w, me, n.ability) !== undefined) return
+    if (onGround(w, me)) return
     const a = abilityOf(w, n.ability)
+    const near = reached(me, n.ability, a.delivery, targets)
+    if (!near.length || blocked(w, me, n.ability) !== undefined) return
     commit(w, me, n.ability)
     if (a.clip) take(w.world, 'play')(me, a.clip)
+    if ('self' in a.delivery) return receive(w, me, n.ability, me.id)
     const ahead = [math.sin(me.data.yaw), math.cos(me.data.yaw)]
-    for (const t of targets) take(w.world, 'strike')(w, t, { damage: 0, by: me.id, ability: n.ability, part: null, point: [...t.data.pos], dir: [ahead[0], 0, ahead[1]], what: 'body' })
+    for (const t of near) take(w.world, 'strike')(w, t, { damage: 0, by: me.id, ability: n.ability, part: null, point: [...t.data.pos], dir: [ahead[0], 0, ahead[1]], what: 'body' })
   },
   summon: (w, me, n) => {
     const c = me.data.pos as number[]
@@ -143,7 +164,7 @@ export function step(w: W, me: Row, dt: number) {
   const d = me.data
   const s0 = d.script as Script
   const time = s0.time + dt
-  const fighting = !d.dead && d.doing === 'hunt'
+  const fighting = !d.dead && (d.doing === 'hunt' || onGround(w, me))
   const health = (value(w, me, 'health') / value(w, me, 'maxHealth')) * 100
   d.script = { ...s0, time, fighting, health }
   if (d.said && d.said.until <= time) d.said = null
@@ -166,7 +187,7 @@ export function step(w: W, me: Row, dt: number) {
       if (eventOf(r) !== 'healthPct') continue
       const { min, max } = r.event.healthPct
       const inside = (p: number) => p >= min && p <= max
-      if (inside(health) && !inside(s0.health)) run(w, me, rows, r, false)
+      if (inside(health) && !(s0.fighting && inside(s0.health))) run(w, me, rows, r, false)
     }
   }
   if (d.dead && !d.script.died) {

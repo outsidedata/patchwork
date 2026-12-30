@@ -109,7 +109,10 @@ A top-level plugin is a folder of files named after it, each test beside the fil
   hands back an object with any of `tick(plugins)`, `afterTick(plugins)`, `close(plugins)`, and
   whatever it offers actors and other plugins; `plugins` reaches it there, never as an argument of
   `<p>`. The client imports `../plugins/<name>/<name>.plugin.ts` for every name in the scene's
-  `plugins`, so a plugin is listed there only when it has a browser half.
+  `plugins`, so a plugin is listed there only when it has a browser half. One with work of its own left after its
+  first frame (a worker, a model unpacked) also hands back `loading(plugins)`, what it still waits on in words or
+  undefined, which the dev page's signal asks (`addons/scenemanager`, `window.__loading`); one that works on as the
+  camera moves says only what its first place needs.
 - `plugins/<p>/<a>.<p>.ts` beside a plugin `a`: a mod of `a`'s for `p` (Mods, below).
 - `<p>.sim.test.ts`, `<p>.plugin.test.ts`, `<a>.<p>.test.ts` and the rest, beside each file.
 
@@ -166,8 +169,7 @@ An addon is `addons/<a>/<a>.addon.ts` with `<a>.addon.test.ts` beside it. A game
    `plugins/walker/walker.sim.ts` says, never element by element. It computes with `plugins/math`,
    `math.sin(a)` for `Math.sin(a)` and `math.pow(a, b)` for `a ** b`, and so does a mod a server half
    asks: a page that runs the scene ahead steps the same code, and engines differ in the last bit of
-   `Math`'s functions (`designing-a-kind`, Maths in a rule; `plugins/math/math.sim.test.ts` fails on
-   a top-level plugin that does not).
+   `Math`'s functions (`designing-a-kind`, Maths in a rule). No test checks a plugin for it.
 4. Write the browser half when the plugin draws, listens or plays: `<p>.plugin.ts`, its state inside
    the exported function. It reads the last packet's rows off `plugins.wire.rows`, its fixed numbers
    off `plugins.wire.scene.world.<p>` (a game's own: the definitions, `def(plugins.wire, row.kind)`),
@@ -320,8 +322,9 @@ function it is named for. So `p` never imports `a`, `a` never changes `p`, and s
 for another is changing that one value.
 
 Mod or handed. Anything `p` needs that a scene could give it from another plugin, or from none,
-comes through a mod: a ground (`land`, every `terrain3d.<p>.ts`), a sky's light and wind
-(`plugins/skydome3d/skydome3d.ocean3d.ts`), a model and its pose (`plugins/anim/anim.ragdoll3d.ts`),
+comes through a mod: a ground (`terrain3d.<p>.ts`, under the name its `p` asks for: `land`,
+`ground`, `height`), a sky's light (`plugins/skydome3d/skydome3d.ocean3d.ts`), the weather's wind
+(`plugins/weather3d/weather3d.ocean3d.ts`), a model and its pose (`plugins/anim/anim.ragdoll3d.ts`),
 the gravity of a physics world (`plugins/box3d/box3d.box3dvehicle.ts`), a sound
 (`plugins/audio/audio.cutscene.ts`). Never a field of `p`'s that names the plugin, `ground:
 'terrain3d'` then `plugins[ground]` or `w.find(world.p.sound)`; never `plugins.<a>` for it; and never
@@ -346,7 +349,7 @@ says where a mod is. Every placement is shown in the forge test of
 `addons/scenemanager/scenemanager.addon.test.ts`.
 
 Server and page. A server mod takes `w` and reads the truth (`ground(w, key)` in
-`plugins/terrain3d/terrain3d.box3d.ts`, `wind(w)` in `plugins/skydome3d/skydome3d.ocean3d.ts`). A browser
+`plugins/terrain3d/terrain3d.box3d.ts`, `wind(w)` in `plugins/weather3d/weather3d.ocean3d.ts`). A browser
 half calls a server mod through a `w`-shaped reader of the wire's rows, as `reading` in
 `plugins/ocean3d/ocean3d.plugin.ts` does. A browser mod takes `plugins` first and hands back what
 `a`'s browser half holds (`land(plugins)` in `plugins/terrain3d/terrain3d.ocean3d.ts` is terrain3d's
@@ -455,8 +458,8 @@ goes in `<p>.plugin.ts`, loaded through `shipped`, which draws every row of thos
 no `<kind>.client.ts` (`designing-a-kind`, Shared code and systems). On the UI that map is
 `ui.show` keyed by the row's id, `` ui.show(panel, `${row.id}.heading`, make) ``, which makes a row's
 drawing the first frame it is shown and destroys it after the first frame nobody shows it; two rows
-of one kind never share a key, or the second `show` throws `ui showed <panel> <key> twice in one
-frame`. Each kind imports the server half from `./plugins/<p>/<p>.sim.ts`.
+of one kind never share a key, or the second `show` hands back the first's drawing and both rows
+write to one. Each kind imports the server half from `./plugins/<p>/<p>.sim.ts`.
 
 It stays in the game. A plugin of the game's never moves into core's `plugins/`.
 
@@ -530,10 +533,7 @@ Each file has its test beside it, named after it, and each is run with `yarn vit
   `plugins/box2d/box2d.plugin.test.ts` does; or the plugin handed a `plugins` of a wire and the plugins it
   draws through, as `plugins/vision/vision.plugin.test.ts` does. No canvas is mounted in node, so what
   it drew is read off the objects it made. A page whose actors bind keys needs `globalThis.addEventListener`
-  and `removeEventListener` given functions, as `plugins/player/player.plugin.test.ts` gives them. Two
-  pages in one process share an actor's module for a row of one id, so a plugin's per-client state is
-  tested with two of its own instances, not two pages of a game whose actors keep state at the top of
-  their file.
+  and `removeEventListener` given functions, as `plugins/player/player.plugin.test.ts` gives them.
 - Each mod, `<a>.<p>.test.ts`: it loads a scene that names the mod through `load`, checks
   `mod(world, p, name)` is the function, then what it hands back, as
   `plugins/terrain3d/terrain3d.box3d.test.ts` and `plugins/chat/chat.party.test.ts` do. A test that writes a
@@ -548,7 +548,7 @@ Each file has its test beside it, named after it, and each is run with `yarn vit
   rule did to the rows, never off a `W` the test builds by hand.
 - An addon, `<a>.addon.test.ts`: it boots a scene it writes, attaches the addon, steps, and reads what
   each seat is sent (`truth.packet(seat)`) or what it wrote.
-- `yarn tsc` for the types of every file written.
+- `yarn tsc` for the types of every file written but the tests, which `tsconfig.json` leaves out.
 
 Then it is played: the game's `index.html` in Chrome, served by `yarn dev`, and `client.html`
 against the game's server under `yarn serve <game>`, where node loads every mod

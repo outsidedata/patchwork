@@ -56,6 +56,9 @@
 // the row. It places nothing before `follow`, or on a frame whose rows
 // lack the followed row: the camera stays where it was.
 //
+// The row's `look` may also give `fov`, the field of view in degrees in place of render3d's prefab's, and `roll`,
+// radians the camera turns about the way it looks.
+//
 // `eye()` is `{ pos, dir }`: where render3d's camera stands and the way it looks, its world −z,
 // whoever placed it. It throws before the first tick.
 import type * as THREE from 'three'
@@ -64,7 +67,7 @@ import { ahead, mod, modsOf } from '#addons/scenemanager/scenemanager.addon.ts'
 
 type V3 = [number, number, number]
 // What the followed row carries that this reads.
-export type Followed = { pos: V3; lift: number; look: { yaw: number; pitch: number; dist: number; side?: number } }
+export type Followed = { pos: V3; lift: number; look: { yaw: number; pitch: number; dist: number; side?: number; fov?: number; roll?: number } }
 // The ball the eye is, and the metres a mod that walks a line over the ground takes at a time.
 export type Ball = { radius: number; step: number }
 // What a `reach` mod is: how far along the unit `dir` from `from`, within `far`, a ball goes before it touches what the mod knows of.
@@ -123,7 +126,7 @@ export function chasecamera3d() {
       if (render3d.claimed() !== undefined) return
       const row = plugins.wire.rows.find(r => r.id === id)
       if (!row) return
-      const { pos, lift, look: { yaw, pitch, dist, side = 0 } } = row.data as Followed
+      const { pos, lift, look: { yaw, pitch, dist, side = 0, fov: wide, roll = 0 } } = row.data as Followed
       const y0 = pos[1] + lift
       // The shoulder: the pivot moved `side` metres right, as far as nothing stops it.
       const reachSide = side ? slide(plugins, [pos[0], y0, pos[2]], [-Math.sign(side) * Math.cos(yaw), 0, Math.sign(side) * Math.sin(yaw)], Math.abs(side), shoulder) : 0
@@ -135,10 +138,12 @@ export function chasecamera3d() {
       camera.position.set(x + out * arm[0], y + out * arm[1], z + out * arm[2])
       camera.up.set(0, 1, 0)
       camera.lookAt(x, y, z)
+      if (roll) camera.rotateZ(roll)
       // the eye mod's place, way and field of view, `k` of the way from the orbit's
       const e = eyeOf?.(plugins, row)
       const k = e ? e.k : 0
-      const want = e ? fov! + (e.fov - fov!) * k : fov!
+      const base = wide ?? fov!
+      const want = e ? base + (e.fov - base) * k : base
       if (k > 0) {
         const T = render3d.THREE as typeof THREE
         const from = camera.getWorldDirection(new T.Vector3())

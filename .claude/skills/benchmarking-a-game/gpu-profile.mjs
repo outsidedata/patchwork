@@ -11,14 +11,14 @@
 //               instead, three's MeshBasicMaterial in one colour, unlit and untextured: what is saved is
 //               what that material's shaders cost over every pixel and vertex it draws, the pixel
 //               shader most often, where it covers much of the screen. A material is named by its own
-//               name, its type, whether it is canyon3d's ground look, the keys of its `userData` in
+//               name, its type, the keys of its `userData` in
 //               braces (the plugin that made it: terrain3d's ground is `{terrain3d, terrain3dValues}`),
 //               and the name of the first mesh drawn with it (its parent's where it has none), or its
 //               geometry's type in angle brackets where neither has one;
 //   all flat    every such mesh in the plain material at once.
 // A mesh wears the plain material only inside the renderer's `render` (each of its calls in a frame: the
 // shadow map's, a plugin's own pass, the composer's), and its own again the moment that returns, so a
-// plugin that reads its mesh's material back each frame (skydome3d's precipitation writes its uniforms
+// plugin that reads its mesh's material back each frame (weather3d's precipitation writes its uniforms
 // through `mesh.material.uniforms`) never meets the plain one.
 // Every exception the page throws and every console.error it logs while a thing is taken away is
 // counted and its first message printed beside that thing: a frame that throws before it draws is a
@@ -120,16 +120,15 @@ const setup = await evaluate(`(() => {
       if (!o.isMesh || !o.visible || Array.isArray(o.material) || !o.material) return
       const m = o.material
       if (!by.has(m)) {
-        const look = m.userData && m.userData.canyon3d ? ' canyon3d ground look' : ''
         // what the material carries for the plugin that made it (terrain3d's ground its uniforms), so
         // a material neither it nor its mesh names is still known by its plugin
-        const tags = m.userData ? Object.keys(m.userData).filter(k => k !== 'canyon3d') : []
+        const tags = m.userData ? Object.keys(m.userData) : []
         const name = o.name || (o.parent && o.parent.name) || ''
-        by.set(m, { label: (m.name ? m.name + ' ' : '') + m.type + look + (tags.length ? ' {' + tags.join(', ') + '}' : '') + (name ? ' (' + name + ')' : ' <' + o.geometry.type + '>'), meshes: [] })
+        by.set(m, { label: (m.name ? m.name + ' ' : '') + m.type + (tags.length ? ' {' + tags.join(', ') + '}' : '') + (name ? ' (' + name + ')' : ' <' + o.geometry.type + '>'), meshes: [] })
       }
       by.get(m).meshes.push(o)
     })
-    // materials of the same label are one thing to take away (each pod's own, each particle sheet's)
+    // materials of the same label are one thing to take away (each row's own, each particle sheet's)
     const out = new Map()
     for (const [m, v] of by) {
       const e = out.get(v.label) || []

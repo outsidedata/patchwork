@@ -13,8 +13,8 @@
 //   motions   each a motion's name to its keys, pressed as `press` with that name: motion3d plays it in the
 //             activity the body is in
 //   target    sent as `target`: the next mob targeted
-//   talk      sent as `talk`: talking to the nearest one with something to say, or the talk ended
-//   leave     sent as `leave`: the shop, trainer or enchanter open closed; `world.ui`'s `back`, which the ui
+//   talk      sent as `talk`: the nearest speaker in reach with something to say used (closeup3d's), or the one used left
+//   leave     sent as `leave`: the shop, trainer or enchanter open closed, or with none open the speaker left; `world.ui`'s `back`, which the ui
 //             leaves to the game on a screen the game puts up
 //   choose    a list of key lists, the i-th sent as `choose` with i: the i-th choice of what was said
 //   nearer, further   the camera in and out by `camera.step` of the wheel's pixels a press

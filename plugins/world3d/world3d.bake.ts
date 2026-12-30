@@ -45,11 +45,22 @@
 //       its files are copied in, and its two light map files catalogued (`<place>.lightmap`, `<place>.lightmapbin`).
 //   held(content, lights3d)
 //       the words of what a place holds, `holds` of its world file: `people`, `animals`, `bugs`, `things` (usable
-//       things), `hair`, `lights3d` and `terrain3d` (a stronghold place standing on its solver's own terrain3d field,
+//       things), `hair`, `lights3d`, `physics` (its root solver gave `w3d_physics`) and `terrain3d` (a stronghold place standing on its solver's own terrain3d field,
 //       `<solver>/<name>.terrain3d.json` of the library's stronghold/solvers, handed in as a game's `field` at [0, 0] and
 //       written, cut, as `<place>.terrain3d.json` beside the place's other files) and `ocean3d` (that field gives the sea's
 //       numbers, its `ocean3d`, which are written into the world file; it comes before `terrain3d`, so its block's
-//       `seabed` stands), each a block of `world3d.scene.json`.
+//       `seabed` stands) and `lod3d` (a stronghold place whose solver has LOD3D settings, below), each a block of
+//       `world3d.scene.json`.
+//   the solver's LOD3D settings
+//       a stronghold solver's own, `<solver>/<name>.lod3d.json` of the library's stronghold/solvers: `world.lod3d`'s
+//       fields, and `items`, the kit item each row of its `item` layers is, as an items sheet gives it
+//       (`scripts/items.ts`). It is copied as `<place>.lod3d.json` beside the place's other files, its items built into
+//       `lod3d/` there with their materials in the place's looks file, and each model a layer's `mesh.asset` names
+//       copied there from the solver's folder, `<asset>.glb`. world3d's scene mod lays it under the scene. The
+//       solver's own file is never written, and a place whose solver has none is baked with none.
+//   scattered(assets, url, name, settings?)
+//       the scene's catalogue `assets` with those settings, their items and their models in it, an earlier bake's taken
+//       out first. A model's entry has the name its layer gives it, and one the scene has under that name stands.
 //   animals and bugs
 //       a place's animals given bodies and clips, and its bugs their bugs of the sheet, from the game's tables
 //       (`animaled`, `bugged`); an animal or a bug the game gives none of is a warning (`addons/warnings`) and is left
@@ -60,29 +71,43 @@
 //       `<place>.<part>`; and, not
 //       catalogued, its terrain layer and a stronghold place's refusals. A part added to world3d's is copied and
 //       catalogued by every game's bake with no line of the game's changed.
-//   catalogue(assets, url, name, place)
+//       In a place in pieces (its root solver's `w3d_pieces`; `pieces`, `world3d.areas.ts`, handed in as `files(place,
+//       pieces)`) the glb is one file a piece, `<place>.<n>.glb`, catalogued as `<place>.glb.<n>`, and the glbs of an
+//       earlier bake are taken out of the folder and the catalogue.
+//   catalogue(assets, url, name, place, pieces?)
 //       the scene's catalogue `assets` with each catalogued file of the place an entry named as world3d reads it,
 //       standing where the entry of its file stood, or after the rest, in the order of `files`.
 //   `game` (`Game`): the game's `assets` folder (absolute), the `url` its catalogue names it by (`/games/<game>/assets/`),
 //       and for a place with people its verbs table `verbs` (absolute: each verb's clips and each person's body, by
 //       the names the rig `rig` gives them). With no `verbs`, the crowd file is left as the solver wrote it. The crowd
 //       file is given its clips and bodies in the bake's scratch folder, before any file of the place is copied in.
+//       Its decals table `decals` (absolute, `<game>.decals.json`, `scripts/decals.ts`) maps each word a picture the
+//       place's kit things hang is named by (a poster's `Picture`) to a file of the game's own: the `decals` step writes
+//       the place's `pictures` part as decal3d's marks and its `decals` part as decal3d's looks, and the scene files'
+//       catalogues name each word's file `picture-<word>`, a `texture` at the game's own url. The library holds no
+//       picture. A word the table does not map throws; a place that hangs pictures and a game with no table is a
+//       warning, and none is baked in.
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 import type { Looks, Material, Skip, Tools } from '#scripts/bake.ts'
-import { AREAS, LIVES, PARTS, ROOMS, WORLD, type World } from './world3d.sim.ts'
+import type { Layer, Lod3d } from '#plugins/lod3d/lod3d.sim.ts'
+import { AREAS, LIVES, PARTS, PHYSICS, ROOMS, WORLD, type World } from './world3d.sim.ts'
 import { bakeLooks, listStack } from '#plugins/supershader3d/supershader3d.bake.ts'
 import { bakeLight } from './world3d.lightbake.ts'
+import { pieces as piecesOf } from './world3d.areas.ts'
 import { section } from '#scripts/section.ts'
+import { look, lookOf, mapped, pictureOf } from '#scripts/decals.ts'
 import { warn } from '#addons/warnings/warnings.addon.ts'
 import defaults from './world3d.scene.json' with { type: 'json' }
 
 const root = path.join(import.meta.dirname, '..', '..')
 export type Place = { pro?: string; stronghold?: string; folder: string; scene: string; scenes?: string[]; field?: string; at?: [number, number]; overrides?: string; materials?: Record<string, Material> }
-export type Game = { assets: string; url: string; verbs?: string; rig?: string; animals?: string; bugs?: string }
+export type Game = { assets: string; url: string; verbs?: string; rig?: string; animals?: string; bugs?: string; decals?: string }
 type Entry = { type: string; url: string; preload: boolean }
+// a solver's LOD3D settings (the header's): `world.lod3d`'s fields, and the kit items its layers draw
+export type Scatter = Partial<Lod3d> & { items?: Record<string, { kind: string; keys?: Record<string, unknown>; lod?: boolean }> }
 
 // the place's name, pro-ng's: a pro-ng scene's last word, a stronghold run's solver's last word and `.art`
 const nameOf = (place: Place) => {
@@ -94,16 +119,17 @@ const nameOf = (place: Place) => {
 // pack make the model's, the ways the nav, the visibility tree the rooms and the world, the crowd step the crowd's
 export const SKIP: Record<(typeof PARTS)[number] | (typeof LIVES)[number] | typeof ROOMS | typeof WORLD | typeof AREAS | 'terrain3d_layers', Skip> = {
   glb: 'model', looks: 'model', clips: 'model', shapes3d: 'model', hollows: 'model', effects: 'model', hairs: 'model',
-  interactions: 'model', areas: 'model', terrain3d_layers: 'model', nav: 'nav', crowd: 'crowd', rooms: 'rooms', world: 'rooms',
+  interactions: 'model', spaces: 'model', pictures: 'model', decals: 'model', areas: 'model', terrain3d_layers: 'model', nav: 'nav', crowd: 'crowd', rooms: 'rooms', world: 'rooms',
   animals: 'crowd', bugs: 'crowd',
 }
 
 // every file of the place, as the build writes it beside its name; a catalogued one with its part, and each but the
-// refusals with the skip word that leaves it as it is (`SKIP`)
-export function files(place: Place): { part?: string; file: string; skip?: Skip }[] {
+// refusals with the skip word that leaves it as it is (`SKIP`); the glb one for each of `pieces`, in a place in pieces
+export function files(place: Place, pieces: number[] = []): { part?: string; file: string; skip?: Skip }[] {
   const parts: (keyof typeof SKIP)[] = [...PARTS, ...(place.stronghold ? [ROOMS, WORLD] as const : []), AREAS]
   return [
-    ...parts.map(part => ({ part, file: part === 'glb' ? '.glb' : `.${part}.json`, skip: SKIP[part] })),
+    ...parts.flatMap(part => (part === 'glb' && pieces.length ? pieces.map(n => ({ part: `glb.${n}`, file: `.${n}.glb`, skip: SKIP.glb }))
+      : [{ part, file: part === 'glb' ? '.glb' : `.${part}.json`, skip: SKIP[part] }])),
     { file: '.terrain3d_layers.json', skip: SKIP.terrain3d_layers },
     ...(place.stronghold ? [{ file: '.refusals.json' }] : []),
     // the animals and the bugs, copied always, catalogued only where the place holds some (`lived`)
@@ -111,28 +137,60 @@ export function files(place: Place): { part?: string; file: string; skip?: Skip 
   ]
 }
 
+// the pieces of the place `name` baked in the folder `from`, none in a place of one glb or before its areas file is there
+const piecesIn = (from: string, name: string) => {
+  const file = path.join(from, `${name}.${AREAS}.json`)
+  return fs.existsSync(file) ? piecesOf(JSON.parse(fs.readFileSync(file, 'utf8'))) : []
+}
+
 // the first file a skipped part leaves as it is that the game's folder `into` has not got, or none: each file of a
 // skipped part (`files`), the crowd file when the ways are skipped and the crowd is not (the crowd step reads the game's
-// own), and the light maps when they are skipped and the world gives `lightmap`
-export function lacking(place: Place, name: string, into: string, skip: ReadonlySet<Skip>, lightmap: boolean): string | undefined {
-  const needed = files(place).filter(f => f.skip && skip.has(f.skip)).map(f => f.file)
+// own), the light maps when they are skipped and the world gives `lightmap`, and the `items` its solver scatters when the
+// model is skipped
+export function lacking(place: Place, name: string, into: string, skip: ReadonlySet<Skip>, lightmap: boolean, items: string[] = []): string | undefined {
+  const needed = files(place, piecesIn(into, name)).filter(f => f.skip && skip.has(f.skip)).map(f => f.file)
   if (skip.has('nav') && !skip.has('crowd')) needed.push('.crowd.json', ...LIVES.map(life => `.${life}.json`))
   if (skip.has('lightmap') && lightmap) needed.push('.lightmap.json', '.lightmap.bin')
-  return needed.map(f => path.join(into, name + f)).find(f => !fs.existsSync(f))
+  const scattered = skip.has('model') ? items.flatMap(item => [`${item}.glb`, `${item}.item.json`]).map(f => path.join(into, SCATTER, f)) : []
+  return [...needed.map(f => path.join(into, name + f)), ...scattered].find(f => !fs.existsSync(f))
+}
+
+// the folder of a place's that its solver's scattered items and models are written into
+const SCATTER = 'lod3d'
+
+// the models a solver's LOD3D settings name, each layer's `mesh.asset`
+const modelsOf = (settings: Scatter): string[] =>
+  [...new Set(Object.values(settings.layers ?? {}).flatMap(l => ((l as Layer).mesh as { asset?: string } | undefined)?.asset ?? []))]
+
+// the scene's catalogue with its place's scattered things in it (the header's), `url` the folder the place is under
+export function scattered(assets: Record<string, { url: string }>, url: string, name: string, settings?: Scatter) {
+  delete assets[`${name}.lod3d`]
+  for (const [asset, a] of Object.entries(assets)) if (a.url.startsWith(`${url}${SCATTER}/`)) delete assets[asset]
+  if (!settings) return
+  const put = (asset: string, type: string, file: string) => { assets[asset] ??= { type, url: `${url}${file}`, preload: true } as Entry }
+  put(`${name}.lod3d`, 'json', `${name}.lod3d.json`)
+  for (const item of Object.keys(settings.items ?? {})) {
+    put(`${name}.${item}-glb`, 'binary', `${SCATTER}/${item}.glb`)
+    put(`${name}.${item}-item`, 'json', `${SCATTER}/${item}.item.json`)
+  }
+  for (const model of modelsOf(settings)) put(model, 'model', `${SCATTER}/${model}.glb`)
 }
 
 // the scene's catalogue with the place's catalogued files in it, `url` the folder they are named under
-export function catalogue(assets: Record<string, { url: string }>, url: string, name: string, place: Place): Record<string, { url: string }> {
+export function catalogue(assets: Record<string, { url: string }>, url: string, name: string, place: Place, pieces: number[] = []): Record<string, { url: string }> {
   const parts: Record<string, { name: string; entry: Entry }> = {}
-  for (const { part, file } of files(place)) {
+  for (const { part, file } of files(place, pieces)) {
     if (!part) continue
     const at = `${url}${name}${file}`
-    parts[at] = { name: `${name}.${part}`, entry: { type: part === 'glb' ? 'binary' : 'json', url: at, preload: true } }
+    parts[at] = { name: `${name}.${part}`, entry: { type: file.endsWith('.glb') ? 'binary' : 'json', url: at, preload: true } }
   }
   const out: Record<string, { url: string }> = {}
+  // a glb of an earlier bake, in more pieces or fewer, is no part of the place now
+  const glb = (asset: string) => asset === `${name}.glb` || (asset.startsWith(`${name}.glb.`) && /^\d+$/.test(asset.slice(`${name}.glb.`.length)))
   for (const [asset, a] of Object.entries(assets)) {
     const part = parts[a.url]
     if (part) out[part.name] = part.entry
+    else if (glb(asset)) continue
     else out[asset] = a
   }
   for (const part of Object.values(parts)) out[part.name] ??= part.entry
@@ -181,6 +239,9 @@ const placed = async (given: Place, tools: Tools, game: Game) => {
   const { skip } = tools
   const baked = (word: Skip) => !skip.has(word)
   const name = nameOf(place)
+  // the solver's own LOD3D settings, `<name>.lod3d.json` in its folder, where it has them (the header's)
+  const scatterFile = given.stronghold && path.join(library, 'stronghold', 'solvers', given.stronghold, `${path.basename(given.stronghold)}.lod3d.json`)
+  const scatter: Scatter | undefined = scatterFile && fs.existsSync(scatterFile) ? JSON.parse(fs.readFileSync(scatterFile, 'utf8')) : undefined
   const out = scratch(name)
   if (skip.size) console.log(`${name}: skipping ${[...skip].join(', ')}, each left as it is in the game`)
   // the build's own skips: what it makes is the model, the ways and the rooms, and with all three skipped it does not run
@@ -190,7 +251,7 @@ const placed = async (given: Place, tools: Tools, game: Game) => {
   // a skipped part's file the game has not got stops the place before anything runs; the light maps, which only the
   // world says the place has, once the world is known, below
   const refuse = (lightmap: boolean) => {
-    const lacks = lacking(place, name, into, skip, lightmap)
+    const lacks = lacking(place, name, into, skip, lightmap, Object.keys(scatter?.items ?? {}))
     if (lacks) throw new Error(`world3d's bake: ${name} skips the part of ${path.relative(root, lacks)}, which the game has not got; bake it once without that skip`)
   }
   refuse(false)
@@ -232,11 +293,36 @@ const placed = async (given: Place, tools: Tools, game: Game) => {
     animaled(game, out, name)
     bugged(game, out, name)
   })
+  // the pictures the place's kit things hang, each named by a word: the game's decals table maps each to a file of the
+  // game's own; the `pictures` part rewritten as decal3d's marks, the `decals` part written as its looks; the game's
+  // own where the model is skipped. A game with no table hangs none, a warning, as with its animals (`animaled`)
+  let decalFiles: Record<string, string> = {}
+  if (baked('model')) await section('decals', () => {
+    const file = path.join(out, `${name}.pictures.json`)
+    let hung = (JSON.parse(fs.readFileSync(file, 'utf8')) as { pictures: { thing: string; picture: string; size: number[]; at: number[]; dir: number[]; up: number[] }[] }).pictures
+    if (hung.length && !game.decals) {
+      warn({ from: 'world3d', at: `the bake of ${name}`, what: `the place hangs ${hung.length} pictures (${[...new Set(hung.map(p => p.picture))].join(', ')}), and the game gives no decals table, so none is baked in`, fix: 'give the game\'s bake a decals table (GAME.decals), each picture\'s file' })
+      hung = []
+    }
+    decalFiles = mapped(game.decals, hung.map(p => p.picture), `the place ${name}`)
+    fs.writeFileSync(file, JSON.stringify({ pictures: hung.map(p => ({ look: lookOf(p.picture, p.size), at: p.at, dir: p.dir, up: p.up })) }, null, 1) + '\n')
+    fs.writeFileSync(path.join(out, `${name}.decals.json`), JSON.stringify(Object.fromEntries(hung.map(p => [lookOf(p.picture, p.size), look(p.picture, p.size)])), null, 1) + '\n')
+    console.log(`${name}: ${hung.length} pictures hung, ${Object.keys(decalFiles).length} files of the game's mapped`)
+  })
+  else {
+    const kept = JSON.parse(fs.readFileSync(path.join(into, `${name}.decals.json`), 'utf8')) as Record<string, { map: string }>
+    decalFiles = mapped(game.decals, Object.values(kept).map(l => l.map.replace(/^picture-/, '')), `the place ${name}`)
+  }
   fs.mkdirSync(into, { recursive: true })
   // every file of the place (`files`): world3d's parts, its terrain layer, and a stronghold run's refusals, every one
   // of the run with the path to the solver that said it
+  const pieces = piecesIn(baked('model') ? out : into, name)
   await section('copy files', () => {
-    for (const { file, skip: word } of files(place)) {
+    // no glb of an earlier bake left beside this one's
+    if (baked('model')) for (const file of fs.readdirSync(into)) {
+      if (file.startsWith(`${name}.`) && /^\.(\d+\.)?glb$/.test(file.slice(name.length))) fs.rmSync(path.join(into, file))
+    }
+    for (const { file, skip: word } of files(place, pieces)) {
       if (word ? skip.has(word) : !built) continue
       fs.copyFileSync(path.join(out, name + file), path.join(into, name + file))
       console.log('wrote', path.relative(root, path.join(into, name + file)))
@@ -252,12 +338,27 @@ const placed = async (given: Place, tools: Tools, game: Game) => {
     fs.copyFileSync(path.join(h.from, `${h.map}.png`), path.join(here, given.folder, `${h.map}.png`))
     if (!maps.includes(h.map)) maps.push(h.map)
   }
+  // the solver's LOD3D settings copied in, with the models they name, and the items they name built, unless the model
+  // is skipped; the materials the items are drawn in, for the place's looks file
+  const items = scatter && await section('lod3d', async () => {
+    const folder = path.join(into, SCATTER)
+    if (baked('model')) fs.rmSync(folder, { recursive: true, force: true })
+    fs.mkdirSync(folder, { recursive: true })
+    fs.copyFileSync(scatterFile!, path.join(into, `${name}.lod3d.json`))
+    console.log('wrote', path.relative(root, path.join(into, `${name}.lod3d.json`)))
+    for (const model of modelsOf(scatter)) fs.copyFileSync(path.join(path.dirname(scatterFile!), `${model}.glb`), path.join(folder, `${model}.glb`))
+    if (!scatter.items || !baked('model')) return undefined
+    const sheet = scratch(`${name}.items.json`)
+    fs.writeFileSync(sheet, JSON.stringify({ items: scatter.items }))
+    return (await tools.items({ sheet, out: folder })).materials
+  })
+  const materials = place.materials || items ? { ...items, ...place.materials } : undefined
   // the looks file made supershader3d's, its pictures copied and made one stack (`bakeLooks`,
-  // `plugins/supershader3d/supershader3d.bake.ts`); with the game's own materials, composed by the `looks` tool from
-  // the place's materials as the library's sheets give them, in the place's order, then the game's
+  // `plugins/supershader3d/supershader3d.bake.ts`); with the game's own materials or its solver's items', composed by
+  // the `looks` tool from the place's materials as the library's sheets give them, in the place's order, then those
   // the game's own where the model is skipped
   const stacked: Looks = !baked('model') ? JSON.parse(fs.readFileSync(path.join(into, `${name}.looks.json`), 'utf8'))
-    : place.materials ? await composed(tools, out, name, into, place.materials) : await bakeLooks(tools, { from: out, name, into })
+    : materials ? await composed(tools, out, name, into, materials) : await bakeLooks(tools, { from: out, name, into })
   // its lamps baked into its light maps where the world gives `lightmap`
   if (world?.lightmap && baked('lightmap')) await section('light bake', () => bakeLight({ assets: here, folder: place.folder, name, settings: world.lightmap! }))
   // the hairs file made whole for hair3d: the library writes each hair's look and where it grows (`grows`), and
@@ -279,14 +380,20 @@ const placed = async (given: Place, tools: Tools, game: Game) => {
   }
   // what the place holds, for the lines that follow from it
   const read = (part: string) => JSON.parse(fs.readFileSync(path.join(into, `${name}.${part}.json`), 'utf8'))
+  // the root solver's `w3d_physics`, its settings
+  const physics = read('nav').places.find((p: { data?: Record<string, any> }) => p.data?.nav3d?.tags?.includes(PHYSICS))?.data
   const content = {
     things: Object.keys(read('interactions').things ?? {}).length > 0,
+    spaces: Object.keys(read('spaces').things ?? {}).length > 0,
     people: (read('crowd').people ?? []).length > 0,
     hair: (read('hairs').grows ?? []).length > 0,
+    decals: (read('pictures').pictures ?? []).length > 0,
     animals: (read('animals').animals ?? []).length > 0,
     bugs: (read('bugs').bugs ?? []).length > 0,
+    physics: physics !== undefined,
     terrain3d,
     ocean3d: sea !== undefined,
+    lod3d: scatter !== undefined,
   }
   // what the place holds, written into its world file: world3d gives a scene of the place the lines of each
   // (`world3d.scene.json`, `world3d.scenemanager.ts`), so no scene file holds them
@@ -300,6 +407,14 @@ const placed = async (given: Place, tools: Tools, game: Game) => {
     // the sea's numbers, the solver's field's
     delete own.ocean3d
     if (sea !== undefined) own.ocean3d = sea
+    // the physics: its settings, and how deep the place's planes are, which shapes3d makes them solid by
+    delete own.box3d
+    if (physics) {
+      own.box3d = physics.box3d
+      const shapes = read('shapes3d')
+      for (const k of Object.values(shapes.kinds) as { shape: Record<string, unknown>; look?: unknown }[]) if (k.shape.plane) k.look = physics.plane
+      fs.writeFileSync(path.join(into, `${name}.shapes3d.json`), JSON.stringify(shapes) + '\n')
+    }
     fs.writeFileSync(worldInto, JSON.stringify(own, null, 2) + '\n')
     console.log('wrote', path.relative(root, worldInto), `holds ${own.holds.join(', ') || 'nothing'}`)
   })
@@ -312,7 +427,7 @@ const placed = async (given: Place, tools: Tools, game: Game) => {
       const sceneFile = path.join(here, '..', each)
       const scene = JSON.parse(fs.readFileSync(sceneFile, 'utf8'))
       scene.world.world3d = { ...scene.world.world3d, place: name }
-      scene.world.loader.assets = catalogue(scene.world.loader.assets, folder, name, place)
+      scene.world.loader.assets = catalogue(scene.world.loader.assets, folder, name, place, pieces)
       // the light maps' index and split, where the world gives them, and no earlier bake's
       const assets = scene.world.loader.assets as Record<string, Entry>
       delete assets[`${name}.lightmap`]
@@ -322,6 +437,7 @@ const placed = async (given: Place, tools: Tools, game: Game) => {
       if (terrain3d) assets[`${name}.terrain3d`] = { type: 'json', url: `${folder}${name}.terrain3d.json`, preload: true }
       // its heightmaps' pictures, each the `pixels` entry the field names, from the place's folder
       for (const map of maps) assets[map] = { type: 'pixels', url: `${folder}${map}.png`, preload: true }
+      scattered(assets, folder, name, scatter)
       if (world?.lightmap) {
         assets[`${name}.lightmap`] = { type: 'json', url: `${folder}${name}.lightmap.json`, preload: true }
         assets[`${name}.lightmapbin`] = { type: 'binary', url: `${folder}${name}.lightmap.bin`, preload: true }
@@ -330,8 +446,11 @@ const placed = async (given: Place, tools: Tools, game: Game) => {
       // pictures and stack
       listStack(scene.world.loader.assets, `${folder}looks/`, stacked)
       lived(assets, folder, name, content)
+      // each picture's file, the game's own, as its decals table maps it; no earlier bake's
+      for (const key of Object.keys(assets)) if (key.startsWith(pictureOf(''))) delete assets[key]
+      for (const [word, file] of Object.entries(decalFiles)) assets[pictureOf(word)] = { type: 'texture', url: `${game.url}${path.relative(here, file).split(path.sep).join('/')}`, preload: true }
       fs.writeFileSync(sceneFile, JSON.stringify(scene, null, 2) + '\n')
-      console.log('wrote', path.relative(root, sceneFile), `world3d's place ${name}, its catalogue's ${files(place).filter(f => f.part).length} parts and its pictures' stack`)
+      console.log('wrote', path.relative(root, sceneFile), `world3d's place ${name}, its catalogue's ${files(place, pieces).filter(f => f.part).length} parts and its pictures' stack`)
     }
   })
   // the place's flatten laid into its field, its one painted layer; a place with no field stands on no land
@@ -360,10 +479,11 @@ export function lived(assets: Record<string, Entry>, folder: string, name: strin
 // the wind and gusts a place's hair blows in, hair3d's (`hair3d.sim.ts`, The hairs file)
 const HAIR = { wind: { toward: 210, speed: 1.5 }, gust: { scale: 3, strength: 0.7, rate: 1.6 } }
 
-export const held = (content: { things: boolean; people: boolean; hair: boolean; animals: boolean; bugs: boolean; terrain3d?: boolean; ocean3d?: boolean }, lights3d: boolean): string[] => [
+export const held = (content: { spaces?: boolean; things: boolean; people: boolean; hair: boolean; decals?: boolean; animals: boolean; bugs: boolean; physics?: boolean; terrain3d?: boolean; ocean3d?: boolean; lod3d?: boolean }, lights3d: boolean): string[] => [
   ...(content.people ? ['people'] : []), ...(content.animals ? ['animals'] : []), ...(content.bugs ? ['bugs'] : []),
-  ...(content.things ? ['things'] : []), ...(content.hair ? ['hair'] : []), ...(lights3d ? ['lights3d'] : []),
+  ...(content.things ? ['things'] : []), ...(content.spaces ? ['spaces'] : []), ...(content.hair ? ['hair'] : []), ...(content.decals ? ['decals'] : []), ...(lights3d ? ['lights3d'] : []), ...(content.physics ? ['physics'] : []),
   ...(content.ocean3d ? ['ocean3d'] : []), ...(content.terrain3d ? ['terrain3d'] : []),
+  ...(content.lod3d ? ['lod3d'] : []),
 ]
 
 // the crowd file's verbs and people given the game's clips and bodies, where the game's verbs table names them: each
@@ -457,9 +577,9 @@ function bugged(game: Game, out: string, name: string) {
   fs.writeFileSync(file, JSON.stringify(bugs))
 }
 
-// the place's one looks file with the game's own materials after its own: the place's materials, by the names pro-ng
-// wrote them in, as the library's sheets give them, then each of the game's the place has not, composed by the bake's
-// `looks` tool
+// the place's one looks file with the game's own materials, and its solver's scattered items', after its own: the
+// place's materials, by the names pro-ng wrote them in, as the library's sheets give them, then each of `own` the place
+// has not, composed by the bake's `looks` tool
 async function composed(tools: Tools, out: string, name: string, into: string, own: Record<string, Material>) {
   const built = JSON.parse(fs.readFileSync(path.join(out, `${name}.looks.json`), 'utf8')) as { materials: { name: string }[] }
   const { loadMaterials } = await import(pathToFileURL(path.join(tools.library, 'pro-ng', 'materials.mjs')).href) as { loadMaterials: () => Record<string, Material> }

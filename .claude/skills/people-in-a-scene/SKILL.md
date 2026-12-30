@@ -40,7 +40,7 @@ rest.
 - `aim`, its upper body pitched by the row's aim;
 - props, loader models hung on bones (`world.anim.kinds.<kind>.props`);
 - `ragdoll3d` when it goes limp, blown by `blow`;
-- `ik3d` and `interact` (boarding a mech, a hand on a rifle's stock);
+- `ik3d` and `interact` (getting into a car, a hand on a rifle's stock);
 - hair, a cape, and capsules for them to lie on (Hair, fabric and grass, below).
 
 ### crowd3d person
@@ -55,7 +55,8 @@ the end of a walk.
 - It plays the one clip its row names, looped, or held on its last frame when the clip is in
   `world.crowd3d.hold`, or a pose, a frame of a clip held, named in `clip` as a clip is
   (`world.crowd3d.poses`). With `world.crowd3d.fade` a change of clip or pose fades over that many
-  seconds; without it, it snaps. No upper layer, no aim, no ragdoll.- It faces its `yaw`; whoever writes the course faces it the way it walks. A turn is a new course.
+  seconds; without it, it snaps. No upper layer, no aim, no ragdoll.
+- It faces its `yaw`; whoever writes the course faces it the way it walks. A turn is a new course.
 - It walks straight, through everything. Nothing keeps it apart from anything. With `through`, a list
   of [x, y, z], its course is the shapes3d spline through `pos`, each of them and `to` (a curved
   stair), walked a straight piece at a time.
@@ -82,8 +83,9 @@ the end of a walk.
   atlas, in each face of a shadowed light whose view holds it.
 - **crowd3d.** A body's meshes are merged by material, and each group is drawn once for all the people
   of that body: one draw call per material, however many people. A group is never culled and is marked
-  moving, so its shadow is one more draw every frame for every face of every shadowed light, wherever
-  its people stand (`using-lights3d`). One bake of every clip is shared by every body. The pose is one
+  moving, so its shadow is one more draw every frame for each face of a shadowed light its people are in
+  reach of: crowd3d writes the sphere round where they all stand (`userData.bounds`) each frame, so one
+  group spread over the whole scene is in reach of every light (`using-lights3d`). One bake of every clip is shared by every body. The pose is one
   pass on the GPU over every person. The pool is `poolSize` slots, 512 when left out, and more people
   than that throws.
 
@@ -132,8 +134,8 @@ meets a body only where a mod hands it over. `writing-the-look` has each of thos
 
 | body | hair grown on it | fabric held to it | what the GPU meets of it |
 | ---- | ---------------- | ----------------- | ------------------------ |
-| walker, drawn by anim | `world.hair3d.mods: { skins: ['anim'], behaviors: ['render3d'] }` | `world.fabric3d.mods: { sources: ['anim'] }` | its bones' capsules, `world.anim.kinds.<kind>.capsules`, with `world.gpgpu3d.mods: { things: ['anim'], behaviors: ['anim'] }`; and one upright cylinder of its `radius` and `height`, `things: ['walker'], behaviors: ['shapes3d']`, which presses grass with `world.grass3d.mods: { pressed: 'gpgpu3d', behaviors: ['walker'] }` |
-| crowd3d person | `world.hair3d.mods: { skins: ['crowd3d'], behaviors: ['crowd3d'] }`, every person of a body in one draw | none | nothing: crowd3d hands gpgpu3d no thing, so a person presses no grass and its hair meets no body |
+| walker, drawn by anim | `world.hair3d.mods: { skins: ['anim'], behaviors: ['render3d'], keeper: 'gpgpu3d' }` | `world.fabric3d.mods: { sources: ['anim'] }` | its bones' capsules, `world.anim.kinds.<kind>.capsules`, with `world.gpgpu3d.mods: { things: ['anim'], behaviors: ['anim'] }`; and one upright cylinder of its `radius` and `height`, `things: ['walker'], behaviors: ['shapes3d']`, which presses grass with `world.grass3d.mods: { land: 'terrain3d', keeper: 'gpgpu3d', pressed: 'gpgpu3d', behaviors: ['walker'] }` |
+| crowd3d person | `world.hair3d.mods: { skins: ['crowd3d'], behaviors: ['crowd3d'], keeper: 'gpgpu3d' }`, every person of a body in one draw | none | nothing: crowd3d hands gpgpu3d no thing, so a person presses no grass and its hair meets no body |
 
 A capsule is `{ from, to, radius }` between two bones, or `{ bone, at, radius }`, a ball a bone
 carries. A limp walker hands no cylinder. Hair and fabric lie on what gpgpu3d holds only once hair3d
@@ -145,7 +147,7 @@ and fabric3d each name `solids: 'gpgpu3d'` in their mods. The whole of each: `us
 ### terrain3d
 
 - **Walker**: `world.walker.mods: { height: 'terrain3d', depth: 'terrain3d', cell: 'terrain3d' }`. It
-  stands on `rawAt`, the bed under water too, so it wades and `depth` says how deep; `cell` stands it on
+  stands on `firmAt`, the ground under soft snow, sand or mud and the bed under water, so it wades and `depth` says how deep; `cell` stands it on
   the triangles the page draws.
 - **Person**: its course's line from `pos[1]` to `to[1]`. Whoever writes the course writes the ground's
   height at both ends.
@@ -203,23 +205,27 @@ goes round things only along a route.
 
 ## Being shot: hitscan3d
 
-A shot meets a body that a `bodies` mod hands hitscan3d: one upright cylinder per row, its part named
-as its kind.
+A shot meets a body that the `bodies` mod hands hitscan3d, as the shapes that mod gives it, each with its
+`part`. walker's and npc3d's give one upright cylinder per row, its part named as its kind.
 
 - `walker.hitscan3d.ts`: every walker kind's rows at their `pos`, of the kind's `radius` and `height`.
 - `npc3d.hitscan3d.ts`: every row of a kind whose definition names a `body`, standing where that body
   says it is now on npc3d's clock, of the definition's `radius` and `tall`.
+- `ragdoll3d.hitscan3d.ts`: a standing anim body's bones, a capsule each, its part the bone's name.
+- `dismember3d.hitscan3d.ts`: a body's joints, a sphere each, its part the segment's name.
+- `rpg3d.hitscan3d.ts`: one upright cylinder per row, its part `body`.
 - A person's cylinder must stand where the person is now, by the course formula, never at its `pos`.
 - `world.hitscan3d.kinds.<kind>.off` names the field that takes it out of the shooting (`limp`).
 
 A shot calls the row's `hit(struck)`. A walker dies into a ragdoll (`ragdoll3d`'s `die`). A person dies
 on a clip in `hold`, held on its last frame, which leaves it lying.
 
-## npc3d: one definition, either body
+## npc3d: one definition, any body
 
 npc3d's NPCs see, hear, notice, remember, choose and act, and every order goes to the body the
-definition's `body` names, `walker` or `crowd3d`. A body does what it can of an order and drops the
-rest:
+definition's `body` names: `walker`, `flyer` (flyer3d's), `swimmer` (swimmer3d's, walking on land) or
+`crowd3d`, or one a plugin in `world.npc3d.mods.bodies` delivers. A body does what it can of an order and drops the
+rest. The two people have:
 
 | order | walker | crowd3d |
 | ----- | ------ | ------- |
@@ -247,7 +253,8 @@ One model serves both: the player's body a walker, and people on the same model 
 ## Setting up a crowd3d person
 
 1. `plugins`: `loader` before `crowd3d`, `crowd3d` before `render3d`.
-2. `world.crowd3d`: `bodies` `{ <body>: <model> }`, glbs on one skeleton with the clips baked on:
+2. `world.crowd3d`: `rig`, the name of the loader `rig` entry whose bodies are the crowd's (each `<word>.glb` beside the
+   rig, never listed in the scene), or, for bodies no rig names, `bodies` `{ <body>: <model> }`, glbs on one skeleton with the clips baked on:
    Mixamo characters (anim's export), or bodies puppet3d poses, their `walk` and `idle` written by
    `puppet3d.clips.ts` (`using-puppet3d`); `clips`, every clip played; `rate`; `hold`, the clips held on their last frame;
    `kinds`, the kinds whose rows are people; `poolSize`; `items`; and where they are used, `poses`

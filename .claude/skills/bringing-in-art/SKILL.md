@@ -151,7 +151,7 @@ with no client file has no actor (`engine/browser.ts`). Each plugin's header giv
   `render2d` in `plugins`.
 - `sprite3d` draws billboards of a sheet in render3d. Its table is `world.sprite3d: { ppm,
   alphaTest, kinds }`, and it is listed before `render3d`, or it throws.
-- `anim` draws a `model` per row, posed by skeletal clips from a rig file, a `json` entry. Its table
+- `anim` draws a `model` per row, posed by skeletal clips from a rig file, a loader `rig` entry, which also gives each of the rig's bodies as a `model` named by its word (`<word>.glb` beside the rig); a scene never lists a body. Its table
   is `world.anim.kinds.<kind>: { rig, model, ... }` (`plugins/anim/anim.sim.ts`).
 - Others draw from the entries their tables name. `particle2d` and `particle3d` draw sheets named in
   an effects file. `grid` and `volley2d` draw sheets. `terrain3d` draws textures. `instances3d`
@@ -175,13 +175,13 @@ export const coin: Kind = {
 }
 ```
 
-Its prefab holds `pos`, `frame` and `ft`, and the sheet's entry has `preload`, so the rule finds the
-sheet on its first step.
+Its prefab holds `pos`, `frame` and `ft`, and the sheet's entry does not say `"preload": false`, so the
+rule finds the sheet on its first step.
 
 **The kind's own actor.** `<kind>.client.ts` draws through the renderer the scene lists and asks
 the loader for the thing. The thing a seat plays as is its `player` row (`designing-a-seat`), so its
-look is `player.client.ts`, which the page loads once for every `player` row it is sent and which
-draws the thing for every one of them, so each seat sees the others. `yarn new-game` still writes a
+look is `player.client.ts`, which the page loads once and hands every `player` row it is sent a copy
+of, so the thing is drawn for every one of them and each seat sees the others. `yarn new-game` still writes a
 `body.client.ts` that the `player` row's spawned `body` draws with; that is never the model, and it is folded into `player.client.ts` first, with the rest of the `body`. Its
 square of the definition's colour, drawn from a picture instead, is:
 
@@ -230,8 +230,8 @@ export function remove(plugins: Plugins) {
 - Its definition in `assets/<game>.json` holds every number it draws by: `{ "speed": 240, "size":
   32, "image": "hero", "anchor": [0.5, 0.5] }`. Where the picture stands on `pos` is one of them,
   never a number in the actor.
-- What it draws is made in `setup` and held in a variable at the top of the file, since the page
-  imports the file once per row. The variable is set in `setup`, never where it is declared.
+- What it draws is made in `setup` and held in a variable at the top of the file, since each row is
+  set up on a copy of the file of its own (`engine/browser.ts`). The variable is set in `setup`, never where it is declared.
 - It asks `plugins.loader.get(name)` each frame and `plugins.loader.load(name)` while that hands
   nothing, as sprite2d does, or hands `plugins.loader.on(name, f)` a callback. Until then it draws
   nothing, or something else. A name asked for before the loader's first tick waits for it. A
@@ -392,8 +392,7 @@ size differs from the drawn size so the check means something. Its anchor is the
 its position where the row stands, and it follows the row as the row moves. When the row ends,
 `room.end(row)` then a frame or two, the sprite is destroyed and the texture is not. For
 `player.client.ts`, a second seat joins the same truth with `connection(manager(truth), () => {})`,
-and the page draws a sprite for both `player` rows while it binds keys for its own row alone. (Two
-pages on one truth in one node process share each row's module, so one page is read.)
+and the page draws a sprite for both `player` rows while it binds keys for its own row alone.
 
 A kind a plugin draws has its rule's test, `<kind>.sim.test.ts`. It shows the frame moves on by
 the durations the sheet gives, every number read from the sheet file, and goes round again. In the

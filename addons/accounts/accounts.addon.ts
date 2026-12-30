@@ -32,7 +32,7 @@
 //               seated twice and never loads its characters into two truths at once. It may log
 //               in again, and is seated on the entry scene anew.
 //
-// A name is folded (NFKC, lower case) before anything reads it, so `Bill` and `bill` are one
+// A name is folded (NFKC, lower case) before anything reads it, so `Ada` and `ada` are one
 // account; the folded name is the one kept. A register or login whose name or secret is not a
 // string is dropped whole, as a malformed message is.
 //

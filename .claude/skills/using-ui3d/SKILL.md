@@ -33,8 +33,8 @@ thing from the model, with materials of its own, once the file and the model hav
 frame nobody shows it, it is taken out, and its effects end.
 
 The file is never named `looks.json`: the dev server answers every `<folder>/looks.json` with the
-engine's list of kinds that have a look, so the page reads `[]`. starfighter's is `assets/ui3d.json`,
-its catalogue key `ui3d`.
+engine's list of kinds that have a look, so the page reads `[]`. Name it `assets/ui3d.json`,
+its catalogue key `ui3d`:
 
 ```json
 "ui3d": {
@@ -54,8 +54,8 @@ A word is what a look does to its thing each frame. ui3d's own are `grow`, `glow
 other comes from a mod, `<a>.ui3d.ts` exporting `behaviors()`, named in `world.ui3d.mods.behaviors`
 (`connecting-plugins-using-mods`). A game's own word is a mod beside a plugin of the game's,
 `games/<game>/plugins/<a>/<a>.ui3d.ts`, `<a>` listed in `world.shipped.plugins`. A word knows its one
-thing: starfighter's `logo` (`plugins/look/look.ui3d.ts`) is the whole of how its name flies in, sways,
-burns and is lit, its numbers the look's.
+thing: a title's `logo` word is the whole of how the name flies in, sways, burns and is lit, its numbers
+the look's.
 
 ## Particles and the thing's state
 
@@ -77,8 +77,7 @@ whose embers rise faster under the pointer names `{ "rise": "selected" }` and it
 
 The attract mode a title plays on its own is a look, its words and its particles. To make one:
 
-1. The name as a model: a Blender script in the game's `assets/`, starfighter's `logo.py` the one to
-   copy. It extrudes and bevels the name in the game's font (a `.ttf` beside it, with its licence)
+1. The name as a model: a Blender script in the game's `assets/`. It extrudes and bevels the name in the game's font (a `.ttf` beside it, with its licence)
    and gives each face one of two materials by the way it points: `face` for the fronts and backs,
    `EMIT_rim` for the walls and the bevel, the light a word drives. Exported as a glb, catalogued as a
    `model` (`making-3d-assets-in-blender`, `bringing-in-art`).

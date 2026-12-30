@@ -4,7 +4,7 @@
 // `{ grip: 'terrain3d' }` has its wheels grip by the surface painted under them, and one with
 // `{ drag: 'terrain3d' }` has them roll as hard as it drags.
 //
-// `land(plugins)` is the land as this page has it, terrain3d's browser half's `ground`: undefined
+// `land(plugins)` is the land as this page has it, terrain3d's browser half's `ground`, its height the firm ground (`terrain3d.firm.ts`): undefined
 // until its field has loaded. Its `drivers(x, z)` and `mark(x, z)` are the `drivers` and `mark` of the
 // surface painted at [x, z].
 // `grip(w, x, z)` is the `grip` of the surface painted at [x, z] (`paintAt`), 1 on unpainted ground.
@@ -12,9 +12,10 @@
 import type { W } from '#engine/engine.ts'
 import type { Plugins } from '#engine/browser.ts'
 import type { Ground } from './terrain3d.plugin.ts'
+import { firm } from './terrain3d.firm.ts'
 import { paintAt } from './terrain3d.sim.ts'
 
-export const land = (plugins: Plugins): Ground | undefined => plugins.terrain3d.ground
+export const land = (plugins: Plugins): Ground | undefined => firm(plugins)
 
 export const grip = (w: W, x: number, z: number): number => paintAt(w, x, z).grip
 

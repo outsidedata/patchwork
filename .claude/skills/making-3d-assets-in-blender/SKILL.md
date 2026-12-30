@@ -8,7 +8,7 @@ description: Use in core, or any clone of it, when a game's 3D thing (a vehicle,
 A model is a Python script run headless in Blender that writes a `.glb`. The script, its kit and its
 viewer sit beside the glb in the game's `assets/`, so the model can always be made again. The engine
 and the plugins stay as they are: a look that needs something the export cannot carry is baked into
-the model (the user skill `making-game-assets` holds that law and the pipeline for levels and props).
+the model (the `making-game-assets` skill holds that law and the pipeline for levels and props).
 
 Blender: `/Applications/Blender.app/Contents/MacOS/Blender -b --python <script.py> -- <args>`.
 One plain command per call. Logic goes in a script file, never in `-c`.
@@ -26,7 +26,7 @@ checks.py   what the two share: the frame change, a ray tree that names the node
 ```
 
 Run them by their path here; a model's own `look.py` adds only what is the model's own (a vehicle's
-wheels against its body, below).
+wheels against its body).
 
 ## The whole of it, in one line each
 
@@ -70,7 +70,7 @@ be true from there; each item becomes a viewer line in step 4.
 - **A vehicle, seen from the chase camera and from beside it:** its size against the physics shapes
   it stands for; every wheel clear of the body at rest, at full lock each way, at full bump, at bump
   and lock; room for what the plugin draws round it (springs, arms, tailpipes); no faces lying on
-  faces. Its viewer is its own `look.py` (SIZE, CLEAR, ROOM, TYRE, below) and `view.py`.
+  faces. Its viewer is its own `look.py`, a line for each of these, and `view.py`.
 - **An interior, seen from one eye:** room for the head; nothing but glass above the line the world
   shows over (a glareshield's lip); every screen seen whole, all four corners, by the eye, turned to
   it, big enough to read, inside the view held level; every screen's picture the right way round; no
@@ -97,7 +97,7 @@ is written in the viewer's header with its reason; it is never moved to turn a F
 - Screenshot the thing as it is now in the game (the game's `dev.html?tab`, headless, the
   `good-webviews` skill), from the angles of step 1. Say what is wrong in what you see.
 - Read the plugin that draws it, all of it: what the model replaces, what the plugin still draws
-  round it, and how it finds the model's parts (by node name: lamps, `beam.L/R`, `screen.*`).
+  round it, and how it finds the model's parts (by node name: `beam.L/R`, the lamps, `steer`).
   For a vehicle that is `plugins/box3dvehicle/box3dvehicle.plugin.ts`; for a game's interior, the
   game's own plugin that puts the cabin round the camera.
 - Work out the hard numbers by arithmetic, before drawing anything.
@@ -115,7 +115,7 @@ is written in the viewer's header with its reason; it is never moved to turn a F
 
 ```
 games/<game>/assets/<model>/
-  kit.py        the building blocks (copied from a game that has one, then the game's own)
+  kit.py        the building blocks (`B()`, `Part`, `block`, `slab`, `solid`, `screen`, below), the game's own
   <model>.py    the build: Blender -b --python <model>.py  → writes <model>.glb beside it
   look.py       the model's own viewer, for what view.py and eye.py do not check
   <model>.glb
@@ -138,13 +138,14 @@ reads.
   part from the eye: its distance, its yaw and pitch from there.
 - The header says what the frame's numbers make the model (why the front is narrower, why the hood
   falls where it does, where the drawn parts stand), the nodes it exports, and the command.
-- One `Part` per node. Parts the plugin finds by name are their own nodes, named as it asks: `beam.L/R`
-  empties (+x along the beam, turned nose-down by `lights.beam.dip`), `tail.*`, `reverse.*`, `amber.*`,
-  `screen.*`, and `steer`, the steering wheel without its column, at its hub, its +x down the column
-  into the dash, +y up its face and +z right (a kit `Part` given a `turn`), which box3dvehicle turns
+- One `Part` per node. Parts the plugin finds by name are their own nodes, named as it asks. box3dvehicle
+  finds, by the start of the name: `beam.L/R` empties (+x along the beam, turned nose-down by `lights.beam.dip`), `tail.*`, `reverse.*`, `amber.*`,
+  and `steer`, the steering wheel without its column, at its hub, its +x down the column
+  into the dash, +y up its face and +z right (a kit `Part` given a `turn`), which it turns
   about its x with the steering.
-- A screen something is drawn on is its own node with UVs running 0 to 1 over its face, u to the
-  viewer's right and v up, its corners at the UV square's corners. The plugin lays its picture over
+- A screen something is drawn on is its own node (`screen.<name>`, the prefix `eye.py` looks for, found in
+  the game by the game's own plugin) with UVs running 0 to 1 over its face, u to the
+  viewer's right and v up, its corners at the UV square's corners. That plugin lays its picture over
   those UVs.
 - Give it an inside where there is glass: a hollow cab with a floor, seat, dash and wheel, not a
   solid block with glass painted on.
@@ -221,12 +222,12 @@ RENDER <name>-eye.png          from the eye: level, --down, 45° left, 45° righ
 RENDER <name>-out.png          from outside: front three-quarter, side, above, behind
 ```
 
-A box3dvehicle vehicle is a pro-ng kit item of the library, not a script of core's: it is held to the
-contract in the library's `pro-ng/kit/modern/vehicles/BOX3DVEHICLE.md` (its body rigged, its clips `steer`
-and `travel <axle> <side>`, its lamps lit twins) and checked by the game's standard tests, as
-`games/vehicles/vehicles.models.test.ts` (the lamps, the steering wheel, the wheels as round and as wide
-as the physics wheels, the clips) and `vehicles.rig.test.ts` (each wheel's carrier rising with its spring
-and steering as box3dvehicle steers it) check every car of that game.
+box3dvehicle draws a car in one of three ways (`plugins/box3dvehicle/box3dvehicle.plugin.ts`, its header):
+in code from its `look`, with no model; from a plain glb its `look.model` names, the one built here
+(demo_audio's truck); or from a pro-ng kit item of the library, a model that names its own `looks`. A kit
+item is not built by this skill: it is held to the contract in the library's
+`pro-ng/kit/modern/vehicles/BOX3DVEHICLE.md` (its body rigged, its clips `steer` and `travel <axle>
+<side>`, its lamps lit twins).
 
 Check a thing where it can fail, not where it is easy to check. A screen seen at its middle can still
 have its top edge behind the hood: the cockpit's first SCREEN line cast one ray to each middle and

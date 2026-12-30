@@ -14,6 +14,7 @@ import type * as THREE from 'three'
 import { modsOf, prepare } from '#addons/scenemanager/scenemanager.addon.ts'
 import { render3d } from '#plugins/render3d/render3d.plugin.ts'
 import { land, type Field, type Program, type Stroke } from './terrain3d.sim.ts'
+import { arrays, build, finish, layoutOf, slotsOf } from './terrain3d.rings.ts'
 import { terrain3d } from './terrain3d.plugin.ts'
 
 // The baker draws with WebGL, which node has not: each one made is a stand-in that counts the bakes
@@ -216,6 +217,55 @@ test('a preloading scene puts nothing of the land on the scene until the camera\
   expect(me.ground!.shown()).toBe(true)
   expect(ready(plugins)).toBe(true)
   for (const r of me.rings) expect(scene.children).toContain(r.mesh)
+})
+
+test('a preloading scene whose camera flies on faster than its workers build the rings still puts its land on the scene, and the rings then follow the camera', () => {
+  // workers whose rings come back eight frames after they are asked for, but for those dropped meanwhile
+  const LATE = 8
+  let now = 0
+  let due: { at: number; id: number; send: () => void }[] = []
+  vi.stubGlobal('Worker', class {
+    held: ReturnType<typeof land> | undefined
+    hear: ((e: unknown) => void) | undefined
+    addEventListener(type: string, f: (e: unknown) => void) { if (type === 'message') this.hear = f }
+    terminate() {}
+    postMessage(m: any) {
+      if (m.type === 'land') this.held = land(m.field)
+      if (m.type === 'drop') due = due.filter(d => !m.ids.includes(d.id))
+      if (m.type !== 'ring') return
+      const on = this.held!
+      due.push({ at: now + LATE, id: m.id, send: () => {
+        const b = build(on, layoutOf(m.rings), slotsOf(on.field), m.k, m.C, m.hole, m.seabed)
+        finish(b)
+        this.hear!({ data: { type: 'ring', id: m.id, ...arrays(b).out } })
+      } })
+    }
+  })
+  try {
+    const { me, frame, move, plugins } = page({ preload: true, budget: 20 })
+    let x = 0
+    const fly = () => {
+      now++
+      const back = due.filter(d => d.at <= now)
+      due = due.filter(d => d.at > now)
+      for (const d of back) d.send()
+      move(x += 4, 0)
+      frame()
+    }
+    for (let n = 0; n < 60 && !me.shown(); n++) fly()
+    expect(me.shown()).toBe(true)
+    const scene = plugins.render3d.scene as THREE.Scene
+    for (let n = 0; n < 60; n++) {
+      fly()
+      for (const r of me.rings) expect(scene.children).toContain(r.mesh)
+      const far = me.rings[2]
+      expect(Math.abs(far.at[0] - x)).toBeLessThan(far.half)
+    }
+    expect(me.rings[0].at[0]).toBeGreaterThan(200)
+    me.close()
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })
 
 test('a place prepared ahead of a jump is built off the scene, and the camera arriving there swaps it in that frame; a jump nobody prepared takes many', () => {

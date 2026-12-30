@@ -24,6 +24,8 @@
 //               cliffDrop        the rise or drop in metres at which it counts as a whole cliff;
 //               flatAngle        radians: a direction whose horizon is within this of level is flat,
 //                                for the geomorphon `form`;
+//               softStep         metres between the points the soft ground is read at, blended between them
+//                                (Soft ground); required where a ground layer is `soft`;
 //               records          how many land records a land keeps: past it, the one asked for
 //                                longest ago goes first, and is made again if it is asked for.
 //   ground    the ground's look: its texture layers, each with its rules, its noise edge and its
@@ -31,7 +33,7 @@
 //             `q`s and its numbers are checked when a land is made (`looks`). The land record answers
 //             each layer's weight as `layer:<name>`, the weight the ground's shader draws there.
 //   surfaces  `{ name: { colour?, cover, grip?, drag?, drivers?, mark?, edge? } }`: what a `surface` stroke
-//             paints. `colour`, when it has one, is drawn over the ground layers by the paint's
+//             or a colour of a painted map paints. `colour`, when it has one, is drawn over the ground layers by the paint's
 //             weight, through `edge` when it has one (a ground layer can instead lay a texture where
 //             `surface:<name>` is); `cover` multiplies scatter's density, 0 on a road; `grip` (1 if left out, and on
 //             unpainted ground) multiplies the friction of a wheel's contact with it; `drag` (0 if left
@@ -59,6 +61,14 @@
 //             beside the field, `land(field, from, heights)` and `landOf(field, heights)`, as
 //             `{ <map>: pixels }` (`heightsOf(field, get)`); the queries read them through the loader's
 //             `pixels`, and a land hands them on as `heights` to whatever makes a land in a worker.
+//             `paint: { map, colours }`, optional, is the heightmap's painted map: a second picture of the same
+//             width and height in pixels, on the same ground, that says what is painted there and moves
+//             nothing. `map` names its `pixels` entry, and `colours` says what each colour in it stands for,
+//             `{ "#6b4a2b": "road" }`, a name of `surfaces`. A pixel's colour is matched exactly, and its alpha is
+//             how strongly it is painted: 255 in full, 0 not at all, and its colour is then not read. The paint is
+//             what a `surface` stroke of that surface leaves (Painted layers). A land throws for a painted map of
+//             another size than its heightmap, a colour painted and not listed, and one listed as no surface.
+//             `picturesOf(field)` names every picture a field reads, the heightmaps' and their painted maps'.
 //   layers    `[{ at: [x, z], size, px, strokes }]`: painted ground. A layer is a square `size`
 //             metres across centred on `at`, of `px` × `px` pixels.
 //
@@ -138,10 +148,20 @@
 //                 The strokes, the land record and the look read the ground as if nothing were erased
 //                 (`whole`), so the ground round a hole stays as it was; the finest ring alone leaves
 //                 out the cells over it (`terrain3d.rings.ts`). `erased(x, z)` says which.
-// `paintAt` stacks the layers' surfaces the same way, each layer's surface the nearest pixel's and
-// its weight that surface's bilinear weight, and its `cover` is 1 + (surfaces[s].cover − 1)·weight,
-// its `grip` the same of surfaces[s].grip, its `drag` surfaces[s].drag·weight, and its `drivers` and
-// `mark` surfaces[s]'s where the weight is at least a half, undefined where it is less.
+// `paintAt` stacks the heightmaps' painted maps, in order, and then the layers' surfaces the same way,
+// each one's surface the nearest pixel's and its weight that surface's bilinear weight, and its `cover`
+// is 1 + (surfaces[s].cover − 1)·weight, its `grip` the same of surfaces[s].grip, its `drag`
+// surfaces[s].drag·weight, and its `drivers` and `mark` surfaces[s]'s where the weight is at least a
+// half, undefined where it is less.
+//
+// Soft ground. A ground layer that gives `soft` (`terrain3d.warp.ts`) is snow, sand or mud that things sink into.
+// The land's height is its top, which is what is drawn; `soft(x, z)` is `{ depth, recover, edge }` there: how many
+// metres of it lie under the top, each soft layer's depth by its weight, times the paint's `cover` (a road has
+// none), and the layers' `recover` and `edge` blended by their weights. `firm(x, z)` is the ground under it,
+// `raw` less that depth, which is what a thing stands on. Every mod of terrain3d's that stands something on the
+// land hands it the firm ground (walker, box3d, shapes3d, kinematics3d, nav3d, swimmer3d, ragdoll3d, dismember3d,
+// puppet3d, solids, box3dvehicle), so everything agrees where the ground is; what flies over it, looks at it,
+// grows on it or is shot at it is handed the top. On a land with no soft layer the two are one.
 //
 // The land record, `analyse(x, z)`, is made on first asking and kept, up to `records` of them; each
 // key is worked out when it is first read. The keys (`keys`, which a rule's `q` may name):
@@ -203,6 +223,7 @@
 // it saw last. Nothing is called back.
 //
 // The queries each take `w` and read the land of the field `world.terrain3d` names: heightAt, rawAt, depthAt,
+// firmAt and softAt (Soft ground),
 // normalAt(x, z, step), restsAt(x, z, span) (the mean of the four corners of a span square, so a
 // body stands still over ground rougher than itself), paintAt, occludes(a, b) (whether the ground
 // rises above the segment between two points), analyse, ramp(rule, x, z), edits and
@@ -222,15 +243,17 @@ export type Node = { id: string; op: string; [param: string]: any }
 export type Program = { world: number; hscale: number; sea: number; flood: boolean; out: string; nodes: Node[] }
 export type Analysis = {
   slopeStep: number; curveStep: number; positionRadius: number; occlusionRadius: number; occlusionSteps: number
-  cliffProbe: number; cliffSlope: number; cliffDrop: number; flatAngle: number; records: number
+  cliffProbe: number; cliffSlope: number; cliffDrop: number; flatAngle: number; records: number; softStep?: number
 }
+// The soft ground at a point (Soft ground).
+export type Soft = { depth: number; recover: number; edge: number }
 export type Edge = { width: number; ragged: number; scale: number }
 export type Stroke = { verb: 'raise' | 'lower' | 'flatten' | 'smooth' | 'bench' | 'surface' | 'erase'; radius: number; hardness: number; strength: number; level: number; surface: string; path: number[][]; box?: number[] }
 export type Layer = { at: number[]; size: number; px: number; strokes: Stroke[] }
 export type Surface = { colour?: string; cover: number; grip?: number; drag?: number; drivers?: Record<string, number>; mark?: number; edge?: Edge }
-export type Heightmap = { map: string; at: number[]; anchor: number[]; size: number | number[]; scale: number }
+export type Heightmap = { map: string; at: number[]; anchor: number[]; size: number | number[]; scale: number; paint?: { map: string; colours: Record<string, string> } }
 export type Field = { program: Program; analysis: Analysis; ground: Look; surfaces: Record<string, Surface>; heightmaps?: Heightmap[]; layers: Layer[] }
-// The pictures a field's heightmaps name, by name: the loader's `pixels`, RGBA bytes a row at a time from the top.
+// The pictures a field reads (`picturesOf`), by name: the loader's `pixels`, RGBA bytes a row at a time from the top.
 export type Picture = { width: number; height: number; data: ArrayLike<number> }
 export type Heights = Record<string, Picture>
 export type Paint = { weight: number; surface: string | undefined; cover: number; grip: number; drag: number; drivers: Record<string, number> | undefined; mark: number | undefined }
@@ -686,10 +709,14 @@ export class LandRecord {
 // ---------------------------------------------------------------- painted layers
 
 type Pixels = { T: Float64Array; W: Float64Array; S: Int32Array; SW: Float64Array; E: Float64Array }
+// Painted surfaces on a grid of pixels: how many each way, their spacing, pixel 0's centre, and each one's surface,
+// -1 for none, and its weight.
+type Painted = { nx: number; nz: number; dx: number; dz: number; x0: number; z0: number; S: Int32Array; SW: Float64Array }
 type Raster = {
   n: number; d: number; x0: number; z0: number // pixels across, their spacing, pixel 0's centre
   T: Float64Array; W: Float64Array; S: Int32Array; SW: Float64Array
   E: Float64Array // how erased each pixel is, 0 to 1
+  painted: Painted // its S and SW
   base: Float64Array // the ground under the layer at each pixel's centre
   version: number
 }
@@ -775,9 +802,8 @@ const falloff = (d: number, r: number, hardness: number) => (d >= r ? 0 : hardne
 
 const pair = (v: unknown) => Array.isArray(v) && v.length === 2 && v.every(n => typeof n === 'number' && Number.isFinite(n))
 
-// Heightmap k's offset at (x, z), 0 outside its picture: scale·(red − 128)/128, the red read bilinear between
-// pixel centres and held at the edge pixels inside the picture.
-function offsetOf(h: Heightmap, k: number, heights: Heights) {
+// Heightmap k's picture and where it lies: metres a pixel along x and along z, and its top-left corner.
+function placed(h: Heightmap, k: number, heights: Heights) {
   if (typeof h.map !== 'string' || !h.map) throw new Error(`terrain3d heightmap ${k} names no map`)
   if (!pair(h.at)) throw new Error(`terrain3d heightmap ${k} (${h.map}) at ${JSON.stringify(h.at)} is not two numbers`)
   if (!pair(h.anchor)) throw new Error(`terrain3d heightmap ${k} (${h.map}) anchor ${JSON.stringify(h.anchor)} is not two numbers`)
@@ -787,10 +813,16 @@ function offsetOf(h: Heightmap, k: number, heights: Heights) {
   const p = heights[h.map]
   if (!p) throw new Error(`terrain3d heightmap ${k} names ${h.map}, which has no pixels: give it a pixels entry in the loader's catalogue`)
   const { width: nx, height: nz, data } = p
-  // metres a pixel along x and along z: one size the picture's width, its depth following; two the picture stretched
+  // one size is the picture's width, its depth following; two are the picture stretched
   const dx = typeof h.size === 'number' ? h.size / nx : h.size[0] / nx
   const dz = typeof h.size === 'number' ? h.size / nx : h.size[1] / nz
-  const x0 = h.at[0] - h.anchor[0] * nx * dx, z0 = h.at[1] - h.anchor[1] * nz * dz
+  return { nx, nz, data, dx, dz, x0: h.at[0] - h.anchor[0] * nx * dx, z0: h.at[1] - h.anchor[1] * nz * dz }
+}
+
+// Heightmap k's offset at (x, z), 0 outside its picture: scale·(red − 128)/128, the red read bilinear between
+// pixel centres and held at the edge pixels inside the picture.
+function offsetOf(h: Heightmap, k: number, heights: Heights) {
+  const { nx, nz, data, dx, dz, x0, z0 } = placed(h, k, heights)
   const x1 = x0 + nx * dx, z1 = z0 + nz * dz
   const red = (i: number, j: number) => data[(Math.min(nz - 1, Math.max(0, j)) * nx + Math.min(nx - 1, Math.max(0, i))) * 4]
   return (x: number, z: number) => {
@@ -802,13 +834,43 @@ function offsetOf(h: Heightmap, k: number, heights: Heights) {
   }
 }
 
-// The pictures `field`'s heightmaps name, each asked of `get`.
+// Heightmap k's painted map, on the heightmap's own pixels: each one's surface, by its colour, and its weight, by its
+// alpha. `names` are the field's surfaces.
+function paintedOf(h: Heightmap, k: number, heights: Heights, names: string[]): Painted {
+  const { map, colours } = h.paint!
+  const { nx, nz, dx, dz, x0, z0 } = placed(h, k, heights)
+  const p = heights[map]
+  if (!p) throw new Error(`terrain3d heightmap ${k} (${h.map}) is painted by ${map}, which has no pixels: give it a pixels entry in the loader's catalogue`)
+  if (p.width !== nx || p.height !== nz) throw new Error(`terrain3d heightmap ${k} (${h.map}) is ${nx} × ${nz} pixels and its painted map ${map} is ${p.width} × ${p.height}: the two must be the same size`)
+  const listed = new Map(Object.entries(colours).map(([colour, name]) => {
+    const s = names.indexOf(name)
+    if (s < 0) throw new Error(`terrain3d painted map ${map} colour ${colour} is ${name}, which is none of the surfaces: ${names.join(', ')}`)
+    return [parseInt(colour.slice(1), 16), s]
+  }))
+  const S = new Int32Array(nx * nz).fill(-1), SW = new Float64Array(nx * nz)
+  for (let i = 0; i < nx * nz; i++) {
+    const [r, g, b, a] = [p.data[i * 4], p.data[i * 4 + 1], p.data[i * 4 + 2], p.data[i * 4 + 3]]
+    if (a === 0) continue
+    const rgb = (r << 16) | (g << 8) | b, s = listed.get(rgb)
+    if (s === undefined) throw new Error(`terrain3d painted map ${map} is #${rgb.toString(16).padStart(6, '0')} at pixel ${i % nx}, ${Math.floor(i / nx)}, which its colours do not list: ${Object.keys(colours).join(', ')}`)
+    S[i] = s
+    SW[i] = a / 255
+  }
+  return { nx, nz, dx, dz, x0: x0 + dx / 2, z0: z0 + dz / 2, S, SW }
+}
+
+// The name of every picture `field` reads: each heightmap's, and its painted map's.
+export const picturesOf = (field: Field): string[] => (field.heightmaps ?? []).flatMap(h => (h.paint ? [h.map, h.paint.map] : [h.map]))
+
+// Those pictures, each asked of `get`.
 export const heightsOf = (field: Field, get: (name: string) => Picture): Heights =>
-  Object.fromEntries((field.heightmaps ?? []).map(h => [h.map, get(h.map)]))
+  Object.fromEntries(picturesOf(field).map(name => [name, get(name)]))
 
 // ---------------------------------------------------------------- the land
 
 export type Land = ReturnType<typeof land>
+
+const FIRM: Soft = Object.freeze({ depth: 0, recover: 0, edge: 0 })
 
 export function land(field: Field, from?: { unsaved(k: number): Stroke | undefined }, heights: Heights = {}) {
   const program = compile(field.program)
@@ -821,6 +883,7 @@ export function land(field: Field, from?: { unsaved(k: number): Stroke | undefin
   const grow = reach(analysis)
   const rasters: (Raster | undefined)[] = layers.map(() => undefined)
   const records = new Map<string, { x: number; z: number; record: LandRecord }>()
+  const softAt = new Map<number, number[]>()
   // Each layer's unsaved stroke, and its pixels from before it.
   const unsaved: (Stroke | undefined)[] = layers.map((l, k) => {
     const s = from?.unsaved(k)
@@ -832,6 +895,7 @@ export function land(field: Field, from?: { unsaved(k: number): Stroke | undefin
   const sealevel = hscale * (2 * sea - 1)
   // The program, then every heightmap's offset added on top of it.
   const offsets = (field.heightmaps ?? []).map((h, k) => offsetOf(h, k, heights))
+  const paintedMaps = (field.heightmaps ?? []).flatMap((h, k) => (h.paint ? [paintedOf(h, k, heights, names)] : []))
   const bare = (x: number, z: number) => {
     let h = program.run(x, z) * hscale - sealevel
     for (const o of offsets) h += o(x, z)
@@ -850,7 +914,8 @@ export function land(field: Field, from?: { unsaved(k: number): Stroke | undefin
     const d = size / px, x0 = at[0] - size / 2 + d / 2, z0 = at[1] - size / 2 + d / 2
     const base = new Float64Array(px * px)
     for (let j = 0; j < px; j++) for (let i = 0; i < px; i++) base[j * px + i] = under(k, x0 + i * d, z0 + j * d)
-    return { n: px, d, x0, z0, T: new Float64Array(px * px), W: new Float64Array(px * px), S: new Int32Array(px * px).fill(-1), SW: new Float64Array(px * px), E: new Float64Array(px * px), base, version: 0 }
+    const S = new Int32Array(px * px).fill(-1), SW = new Float64Array(px * px)
+    return { n: px, d, x0, z0, T: new Float64Array(px * px), W: new Float64Array(px * px), S, SW, E: new Float64Array(px * px), painted: { nx: px, nz: px, dx: d, dz: d, x0, z0, S, SW }, base, version: 0 }
   }
 
   // Bakes a stroke into raster k.
@@ -940,6 +1005,7 @@ export function land(field: Field, from?: { unsaved(k: number): Stroke | undefin
       dirty = union(dirty, it)
       areas.push(it)
     }
+    softAt.clear()
     const reads = areas.map(a => [a[0] - grow, a[1] - grow, a[2] + grow, a[3] + grow])
     for (const [key, { x, z }] of records) if (reads.some(a => x >= a[0] && x <= a[2] && z >= a[1] && z <= a[3])) records.delete(key)
   }
@@ -993,9 +1059,38 @@ export function land(field: Field, from?: { unsaved(k: number): Stroke | undefin
     return record
   }
 
+  // The soft ground (Soft ground): each soft layer and its place, and what is read at each point of a grid
+  // `softStep` metres apart: the depth, and the weights' sum with the recover and the edge by them.
+  const softs = field.ground.layers.flatMap((l, k) => (l.soft ? [{ k, ...l.soft }] : []))
+  const every = analysis.softStep ?? 0
+  if (softs.length && !(every > 0)) throw new Error(`terrain3d ground layer ${field.ground.layers[softs[0].k].name} is soft, and analysis softStep ${analysis.softStep} is not a number of metres above 0`)
+  const softPoint = (a: number, b: number): number[] => {
+    const key = (a + 1048576) * 2097152 + (b + 1048576)
+    let got = softAt.get(key)
+    if (!got) {
+      const x = a * every, z = b * every, w = new LandRecord(ground, x, z).layers, cover = clamp01(me.paint(x, z).cover)
+      got = [0, 0, 0, 0]
+      for (const s of softs) { const v = w[s.k] * cover; got[0] += v * s.depth; got[1] += v; got[2] += v * s.recover; got[3] += v * s.edge }
+      if (softAt.size >= analysis.records) softAt.clear()
+      softAt.set(key, got)
+    }
+    return got
+  }
+  const soft = (x: number, z: number): Soft => {
+    if (!softs.length) return FIRM
+    const a = Math.floor(x / every), b = Math.floor(z / every), u = x / every - a, v = z / every - b
+    const p = softPoint(a, b), q = softPoint(a + 1, b), r = softPoint(a, b + 1), s = softPoint(a + 1, b + 1)
+    const at = (i: number) => (p[i] * (1 - u) + q[i] * u) * (1 - v) + (r[i] * (1 - u) + s[i] * u) * v
+    const w = at(1)
+    return w > 0 ? { depth: at(0), recover: at(2) / w, edge: at(3) / w } : FIRM
+  }
+
   const me = {
     field,
     heights,
+    softens: softs.length > 0,
+    soft,
+    firm: softs.length ? (x: number, z: number) => raw(x, z) - soft(x, z).depth : raw,
     program,
     raw,
     height,
@@ -1009,24 +1104,25 @@ export function land(field: Field, from?: { unsaved(k: number): Stroke | undefin
     },
     paint(x: number, z: number): Paint {
       let surface = -1, weight = 0
-      for (let k = 0; k < layers.length; k++) {
-        const r = baked(k)
-        const u = (x - r.x0) / r.d, v = (z - r.z0) / r.d
-        if (!(u > -1 && v > -1 && u < r.n && v < r.n)) continue
+      const stack = ({ nx, nz, dx, dz, x0, z0, S, SW }: Painted) => {
+        const u = (x - x0) / dx, v = (z - z0) / dz
+        if (!(u > -1 && v > -1 && u < nx && v < nz)) return
         const ni = Math.round(u), nj = Math.round(v)
-        if (ni < 0 || nj < 0 || ni >= r.n || nj >= r.n) continue
-        const s = r.S[nj * r.n + ni]
-        if (s < 0) continue
+        if (ni < 0 || nj < 0 || ni >= nx || nj >= nz) return
+        const s = S[nj * nx + ni]
+        if (s < 0) return
         const i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = v - j
         let f = 0
         for (let b = 0; b < 2; b++) for (let a = 0; a < 2; a++) {
           const pi = i + a, pj = j + b
-          if (pi < 0 || pj < 0 || pi >= r.n || pj >= r.n || r.S[pj * r.n + pi] !== s) continue
-          f += (a ? fu : 1 - fu) * (b ? fv : 1 - fv) * r.SW[pj * r.n + pi]
+          if (pi < 0 || pj < 0 || pi >= nx || pj >= nz || S[pj * nx + pi] !== s) continue
+          f += (a ? fu : 1 - fu) * (b ? fv : 1 - fv) * SW[pj * nx + pi]
         }
         if (s === surface || weight === 0) { surface = s; weight = 1 - (1 - weight) * (1 - f) }
         else if (f > weight) { surface = s; weight = f }
       }
+      for (const p of paintedMaps) stack(p)
+      for (let k = 0; k < layers.length; k++) stack(baked(k).painted)
       if (surface < 0) return { weight: 0, surface: undefined, cover: 1, grip: 1, drag: 0, drivers: undefined, mark: undefined }
       const name = names[surface], s = field.surfaces[name], over = weight >= 0.5
       return {
@@ -1147,6 +1243,8 @@ const landIn = (w: W) => {
 
 export const heightAt = (w: W, x: number, z: number) => landIn(w).height(x, z)
 export const rawAt = (w: W, x: number, z: number) => landIn(w).raw(x, z)
+export const firmAt = (w: W, x: number, z: number) => landIn(w).firm(x, z)
+export const softAt = (w: W, x: number, z: number) => landIn(w).soft(x, z)
 export const depthAt = (w: W, x: number, z: number) => landIn(w).depth(x, z)
 export const normalAt = (w: W, x: number, z: number, step: number) => landIn(w).normal(x, z, step)
 export const restsAt = (w: W, x: number, z: number, span: number) => landIn(w).rests(x, z, span)

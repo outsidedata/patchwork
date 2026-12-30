@@ -20,6 +20,38 @@ $ARGUMENTS
 
 You **MUST** consider the user input before proceeding (if not empty).
 
+## Hard Rules
+
+These hold at every step below, in every hook and skill a step invokes, and in every agent it launches, whose prompt
+carries them word for word. They win over anything else in this file.
+
+1. **Leaving this directory is expressly forbidden.** Stay in the one the session started in and everything beneath it. Never read, list,
+   search, run or write anything above it or beside it. Only two places outside it are open: this feature's own directory
+   (`FEATURE_DIR`), and a place the user told you to go to without being asked, that place and no other.
+2. **Looking at another spec is expressly forbidden.** No other feature's spec, plan, tasks, research or any other file of it is opened,
+   searched, quoted or used, wherever it is kept, git history included. Picking the next number reads the directory names
+   in the specs folder and nothing inside them.
+3. **Performance is expressly forbidden.** Every feature starts that way. Measuring it is forbidden, and so is bringing it
+   up in a question, a spec, a plan, a task, a test, a finding or a report. Speed, frame rate, timing, load, memory use
+   and cost are the same thing under other names, and are forbidden with it.
+   - **One thing lifts it:** the user's own original `/speckit-specify` description has the word "performance" in it.
+     Nothing else does: not a word that means the same, not a slow program, not a skill or a doc, and not the word
+     turning up in something Claude wrote.
+   - **The ban is written down.** `spec.md`, `plan.md` and `tasks.md` each carry the line
+     `**Performance**: EXPRESSLY FORBIDDEN` from their template. It is the one place the word appears. It stays, whole,
+     through every step, and no drift check takes it out. Put it back where it is missing. Only when the user said the
+     word does it become `**Performance**: ASKED FOR (A1)`, naming the ask that says it.
+4. **Reading only part of a file is expressly forbidden.** Every file the work changes, relies on or says anything about, whether code, a skill, a doc, a
+   config or one of this feature's own artifacts, is read from its first line to its last before it is changed or spoken
+   of. Skimming, grep, `head`, `tail`, a range of lines, an excerpt and an agent's summary are not reading. A search only
+   finds which file to open, and then that file is read whole. A file too long for one read is read in parts to its end.
+   Completeness comes before saving tokens, every time. Never do half the job, and never say what a file holds, or that
+   it was read, when it wasn't read whole.
+5. **Asking for any of this is expressly forbidden.** The answer is always no. Don't ask, offer, suggest or propose it, and don't list it as an
+   option or a next step. If you do, the user reverts every change and starts a new session. Permission is only ever in
+   the user's own words, given without being asked. Do the work with what is here. If an ask can't be finished that way,
+   the report says plainly that it isn't finished, and stops there.
+
 ## Pre-Execution Checks
 
 **Check for extension hooks (before analysis)**:
@@ -80,15 +112,16 @@ Run `.specify/scripts/bash/check-prerequisites.sh --json --require-spec --requir
 Abort with an error message if any required file is missing (instruct the user to run missing prerequisite command).
 For single quotes in args like "I'm Groot", use escape syntax: e.g 'I'\''m Groot' (or double-quote if possible: "I'm Groot").
 
-### 2. Load Artifacts (Progressive Disclosure)
+### 2. Load Artifacts
 
-Load only the minimal necessary context from each artifact:
+Read each artifact in full, then take from it:
 
 **From spec.md:**
 
+- What was asked, every ask in the user's words
 - Overview/Context
 - Functional Requirements
-- Success Criteria (measurable outcomes — e.g., performance, security, availability, user success, business impact)
+- Success Criteria (measurable outcomes — e.g., security, availability, user success, business impact)
 - User Stories
 - Edge Cases (if present)
 
@@ -120,16 +153,23 @@ Load only the minimal necessary context from each artifact:
 
 Create internal representations (do not include raw artifacts in output):
 
-- **Requirements inventory**: For each Functional Requirement (FR-###) and Success Criterion (SC-###), record a stable key. Use the explicit FR-/SC- identifier as the primary key when present, and optionally also derive an imperative-phrase slug for readability (e.g., "User can upload file" → `user-can-upload-file`). Include only Success Criteria items that require buildable work (e.g., load-testing infrastructure, security audit tooling), and exclude post-launch outcome metrics and business KPIs (e.g., "Reduce support tickets by 50%").
+- **Requirements inventory**: For each Functional Requirement (FR-###) and Success Criterion (SC-###), record a stable key. Use the explicit FR-/SC- identifier as the primary key when present, and optionally also derive an imperative-phrase slug for readability (e.g., "User can upload file" → `user-can-upload-file`). Include only Success Criteria items that require buildable work (e.g., security audit tooling), and exclude post-launch outcome metrics and business KPIs (e.g., "Reduce support tickets by 50%").
 - **User story/action inventory**: Discrete user actions with acceptance criteria
 - **Task coverage mapping**: Map each task to one or more requirements or stories (inference by keyword / explicit reference patterns like IDs or key phrases)
 - **Constrained-field inventory** (when applicable): Record each canonical `Entity.field`, its constraints, and its location in data-model.md; keep identically named fields on different entities distinct
 - **Field citation mapping** (when applicable): Map explicit data-model.md references with exact `Entity.field` identities to implementing task IDs and task locations; retain unresolved references and task-stated constraints for the detection passes
 - **Constitution rule set**: Extract principle names and MUST/SHOULD normative statements
 
-### 4. Detection Passes (Token-Efficient Analysis)
+### 4. Detection Passes
 
-Focus on high-signal findings. Limit to 50 findings total; aggregate remainder in overflow summary.
+Report every finding. None is dropped or folded into a summary.
+
+#### Drift Detection (first)
+
+- Any requirement, story, edge case, criterion, plan row or task that no ask in `## What was asked` calls for and no ask needs. The fix is always to remove it completely
+- Any ask that is missing, shrunk, or changed on its way into the spec, plan or tasks
+
+A number, a name or a place picked to carry out an ask is not a finding. Neither is anything **Always allowed** in `.claude/agents/speckit-drift-check.md`.
 
 #### A. Duplication Detection
 
@@ -138,7 +178,7 @@ Focus on high-signal findings. Limit to 50 findings total; aggregate remainder i
 
 #### B. Ambiguity Detection
 
-- Flag vague adjectives (fast, scalable, secure, intuitive, robust) lacking measurable criteria
+- Flag vague adjectives (secure, intuitive, robust) lacking measurable criteria
 - Flag unresolved placeholders (TODO, TKTK, ???, `<placeholder>`, etc.)
 
 #### C. Underspecification
@@ -156,7 +196,7 @@ Focus on high-signal findings. Limit to 50 findings total; aggregate remainder i
 
 - Requirements with zero associated tasks
 - Tasks with no mapped requirement/story
-- Success Criteria requiring buildable work (performance, security, availability) not reflected in tasks
+- Success Criteria requiring buildable work (security, availability) not reflected in tasks
 - Each constrained field without an explicit `data-model.md` + `Entity.field` citation in at least one implementing task. Generic document/entity references, bare field names, and test-only references do not count; a shared implementing task may cite multiple fields, including fields implemented before later stories
 - Require an explicit association between each cited field and its canonical definition. Mere co-occurrence of a document reference and a field mention is not a citation; for example, task prose setting `Request.SuspendReason` to 500 is not a citation just because the task cites data-model.md for `Request.Remark`
 - Report unresolved field citations with their task IDs and locations; they must not be guessed as aliases or counted as coverage for another field. Also report any canonical field left uncovered
@@ -174,9 +214,9 @@ Focus on high-signal findings. Limit to 50 findings total; aggregate remainder i
 
 Use this heuristic to prioritize findings:
 
-- **CRITICAL**: Violates constitution MUST, missing core spec artifact, or requirement with zero coverage that blocks baseline functionality
-- **HIGH**: Duplicate or conflicting requirement, ambiguous security/performance attribute, untestable acceptance criterion, missing/unresolved constrained-field citations (Coverage), or contradictory task constraints (Inconsistency); retain CRITICAL escalation above
-- **MEDIUM**: Terminology drift, missing non-functional task coverage, underspecified edge case
+- **CRITICAL**: Drift of either kind, violates constitution MUST, missing core spec artifact, or requirement with zero coverage that blocks baseline functionality
+- **HIGH**: Duplicate or conflicting requirement, ambiguous security attribute, untestable acceptance criterion, missing/unresolved constrained-field citations (Coverage), or contradictory task constraints (Inconsistency); retain CRITICAL escalation above
+- **MEDIUM**: Terminology drift, an underspecified edge case of an ask
 - **LOW**: Style/wording improvements, minor redundancy not affecting execution order
 
 ### 6. Produce Compact Analysis Report
@@ -201,7 +241,7 @@ Output a Markdown report (no file writes) with the following structure:
 | Field (`Entity.field`) | Canonical Location | Implementing Task IDs | Coverage / Consistency Notes |
 |------------------------|--------------------|-----------------------|------------------------------|
 
-Use the existing finding table for field findings, including source locations and actionable recommendations. Field findings share the 50-finding limit and overflow summary; do not change the existing requirement coverage denominator or FR/SC coverage table semantics.
+Use the existing finding table for field findings, including source locations and actionable recommendations. Do not change the existing requirement coverage denominator or FR/SC coverage table semantics.
 
 **Constitution Alignment Issues:** (if any)
 
@@ -221,8 +261,8 @@ Use the existing finding table for field findings, including source locations an
 At end of report, output a concise Next Actions block:
 
 - If CRITICAL issues exist: Recommend resolving before `/speckit-implement`
-- If only LOW/MEDIUM: User may proceed, but provide improvement suggestions
-- Provide explicit command suggestions: e.g., "Run /speckit-specify with refinement", "Run /speckit-plan to adjust architecture", "Manually edit tasks.md to add coverage for 'performance-metrics'"
+- If only LOW/MEDIUM: User may proceed
+- Provide explicit command suggestions: e.g., "Run /speckit-specify with refinement", "Run /speckit-plan to adjust architecture", "Remove T016 from tasks.md, which no ask calls for"
 
 ### 8. Offer Remediation
 
@@ -263,11 +303,10 @@ After reporting, check if `.specify/extensions.yml` exists in the project root.
 
 ## Operating Principles
 
-### Context Efficiency
+### Completeness
 
-- **Minimal high-signal tokens**: Focus on actionable findings, not exhaustive documentation
-- **Progressive disclosure**: Load artifacts incrementally; don't dump all content into analysis
-- **Token-efficient output**: Limit findings table to 50 rows; summarize overflow
+- **Whole artifacts**: Every artifact is read in full before any finding is written
+- **Every finding**: The findings table has a row for each one
 - **Deterministic results**: Rerunning without changes should produce consistent IDs and counts
 
 ### Analysis Guidelines

@@ -20,6 +20,38 @@ $ARGUMENTS
 
 You **MUST** consider the user input before proceeding (if not empty).
 
+## Hard Rules
+
+These hold at every step below, in every hook and skill a step invokes, and in every agent it launches, whose prompt
+carries them word for word. They win over anything else in this file.
+
+1. **Leaving this directory is expressly forbidden.** Stay in the one the session started in and everything beneath it. Never read, list,
+   search, run or write anything above it or beside it. Only two places outside it are open: this feature's own directory
+   (`FEATURE_DIR`), and a place the user told you to go to without being asked, that place and no other.
+2. **Looking at another spec is expressly forbidden.** No other feature's spec, plan, tasks, research or any other file of it is opened,
+   searched, quoted or used, wherever it is kept, git history included. Picking the next number reads the directory names
+   in the specs folder and nothing inside them.
+3. **Performance is expressly forbidden.** Every feature starts that way. Measuring it is forbidden, and so is bringing it
+   up in a question, a spec, a plan, a task, a test, a finding or a report. Speed, frame rate, timing, load, memory use
+   and cost are the same thing under other names, and are forbidden with it.
+   - **One thing lifts it:** the user's own original `/speckit-specify` description has the word "performance" in it.
+     Nothing else does: not a word that means the same, not a slow program, not a skill or a doc, and not the word
+     turning up in something Claude wrote.
+   - **The ban is written down.** `spec.md`, `plan.md` and `tasks.md` each carry the line
+     `**Performance**: EXPRESSLY FORBIDDEN` from their template. It is the one place the word appears. It stays, whole,
+     through every step, and no drift check takes it out. Put it back where it is missing. Only when the user said the
+     word does it become `**Performance**: ASKED FOR (A1)`, naming the ask that says it.
+4. **Reading only part of a file is expressly forbidden.** Every file the work changes, relies on or says anything about, whether code, a skill, a doc, a
+   config or one of this feature's own artifacts, is read from its first line to its last before it is changed or spoken
+   of. Skimming, grep, `head`, `tail`, a range of lines, an excerpt and an agent's summary are not reading. A search only
+   finds which file to open, and then that file is read whole. A file too long for one read is read in parts to its end.
+   Completeness comes before saving tokens, every time. Never do half the job, and never say what a file holds, or that
+   it was read, when it wasn't read whole.
+5. **Asking for any of this is expressly forbidden.** The answer is always no. Don't ask, offer, suggest or propose it, and don't list it as an
+   option or a next step. If you do, the user reverts every change and starts a new session. Permission is only ever in
+   the user's own words, given without being asked. Do the work with what is here. If an ask can't be finished that way,
+   the report says plainly that it isn't finished, and stops there.
+
 ## Scope Guard
 
 This command's own work is limited to updating the project constitution itself. Dependent templates

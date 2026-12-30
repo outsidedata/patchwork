@@ -9,7 +9,7 @@
 //   Each class's body is its `look` in the classes file: `model`, a loader model with its clips; `clip`, the clip of
 // that model it plays, looping; and `prop`, `{ model, bone, at, turn }`, a loader model put at the world frame of the
 // first bone whose name ends with `bone`, that frame's scale taken off, moved by `at` metres and turned by `turn`
-// degrees (an XYZ Euler) in the bone's frame, as motion3d hangs a prop.
+// degrees (an XYZ Euler) in the bone's frame, as motion3d hangs a prop; a class whose look gives none stands bare-handed.
 //   It has no numbers of its own: every place, size, colour and light is the `player` definition's `lineup`:
 //   depth        metres in front of the camera the bodies stand
 //   across       each body's place across the screen, -1 to 1 (left to right), in the file's order
@@ -36,8 +36,7 @@ type Body = {
   id: string
   root: THREE.Object3D
   mixer: THREE.AnimationMixer
-  hand: THREE.Object3D
-  prop: THREE.Object3D
+  held?: { hand: THREE.Object3D; prop: THREE.Object3D }
   disc: THREE.Mesh
   rim: THREE.PointLight
 }
@@ -66,7 +65,7 @@ export function lineup() {
         ;(m.material as THREE.Material).dispose()
       }
     })
-    for (const b of bodies) { b.mixer.stopAllAction(); b.prop.removeFromParent() }
+    for (const b of bodies) { b.mixer.stopAllAction(); b.held?.prop.removeFromParent() }
     stage.removeFromParent()
     stage = undefined
     backdrop = undefined
@@ -77,8 +76,9 @@ export function lineup() {
   const build = (p: Plugins, classes: Record<string, Class>): boolean => {
     const T: typeof THREE = p.render3d.THREE
     const looks = Object.values(classes).map(c => c.look)
-    if (!looks.every(l => p.loader.ready(l.model) && p.loader.ready(l.prop.model))) {
-      for (const l of looks) { p.loader.load(l.model); p.loader.load(l.prop.model) }
+    const models = looks.flatMap(l => (l.prop ? [l.model, l.prop.model] : [l.model]))
+    if (!models.every(m => p.loader.ready(m))) {
+      for (const m of models) p.loader.load(m)
       return false
     }
     const me = possessed(p.wire.rows)!
@@ -129,8 +129,8 @@ export function lineup() {
       const clip = (made.animations as THREE.AnimationClip[]).find(a => a.name === c.look.clip)
       if (!clip) throw new Error(`lineup: ${c.look.model} has no clip ${c.look.clip}`)
       mixer.clipAction(clip).play()
-      const prop = p.loader.model(c.look.prop.model).scene as THREE.Object3D
-      p.render3d.overlay.scene.add(prop)
+      const prop = c.look.prop && (p.loader.model(c.look.prop.model).scene as THREE.Object3D)
+      if (prop) p.render3d.overlay.scene.add(prop)
       const colour = new T.Color(colours[id])
       const disc = new T.Mesh(new T.CylinderGeometry(L.disc.radius, L.disc.radius, L.disc.height, 48), new T.MeshBasicMaterial({ color: colour, transparent: true, opacity: L.disc.alpha, blending: T.AdditiveBlending, depthWrite: false }))
       disc.position.set(x, y - L.disc.height / 2, z)
@@ -138,7 +138,7 @@ export function lineup() {
       const rim = new T.PointLight(colour, L.dim.rim, l.distance)
       rim.position.set(x + l.rimAt[0], y + l.rimAt[1], z + l.rimAt[2])
       stage!.add(rim)
-      bodies.push({ id, root, mixer, hand: socket(root, c.look.prop.bone), prop, disc, rim })
+      bodies.push({ id, root, mixer, held: prop && { hand: socket(root, c.look.prop!.bone), prop }, disc, rim })
     })
     return true
   }
@@ -170,14 +170,17 @@ export function lineup() {
       }
       const at = new T.Vector3(), turn = new T.Quaternion(), scale = new T.Vector3(), offset = new T.Vector3()
       for (const b of bodies) {
-        const c = classes[b.id].look.prop
         b.mixer.update(dt)
         b.root.updateMatrixWorld(true)
         // the prop at the hand's world frame, its scale taken off, moved and turned in that frame
-        b.hand.matrixWorld.decompose(at, turn, scale)
-        b.prop.position.copy(at.add(offset.fromArray(c.at).applyQuaternion(turn)))
-        b.prop.quaternion.copy(turn).multiply(new T.Quaternion().setFromEuler(new T.Euler(...(c.turn as [number, number, number]).map(a => (a * Math.PI) / 180))))
-        b.prop.userData.teleport = true
+        const c = classes[b.id].look.prop
+        if (b.held && c) {
+          const { hand, prop } = b.held
+          hand.matrixWorld.decompose(at, turn, scale)
+          prop.position.copy(at.add(offset.fromArray(c.at).applyQuaternion(turn)))
+          prop.quaternion.copy(turn).multiply(new T.Quaternion().setFromEuler(new T.Euler(...(c.turn as [number, number, number]).map(a => (a * Math.PI) / 180))))
+          prop.userData.teleport = true
+        }
         const lit = focusedOf(b.id) ? L.lit : L.dim
         ;(b.disc.material as THREE.MeshBasicMaterial).opacity = L.disc.alpha * lit.disc
         b.rim.intensity = lit.rim

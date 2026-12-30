@@ -1,6 +1,6 @@
 ---
 name: building-the-hud
-description: Use in core, or any clone of it, when drawing anything over the game - a score, health, lives, ammo, a timer, a health bar or nameplate over a thing, a minimap, an inventory, a menu, a pause or game-over screen, a dialog or modal, a settings screen for the volume or mute, chat and party frames, a cutscene's bars and lines. That covers the `ui` plugin (`world.ui` panels, keys and styles, `show`, `button`, `bar`, `iris`, `pin`, `surface`, modals, `open`/`dismiss`/`opened`, focus), the `store` plugin for values only the page keeps, a picture the HUD shows (`"for": "ui"`), reading what the HUD shows off the rows the seat is sent (the seat's own score, health, ammo and lives off its own `player` row, `possessed` or `mine`, drawn the frame after the key on a page that runs ahead), testing a HUD on a page in node, and tuning a game's title screen, HUD and messages live in the UI workshop (`tools/workshop/ui.html`, a game's `<game>.screens.ts`). Also use it when the HUD does not show, throws `ui has not ticked yet` or `holds a child show did not hand out`, a menu takes no keys, or Escape will not leave a pause screen.
+description: Use in core, or any clone of it, when drawing anything over the game - a score, health, lives, ammo, a timer, a health bar or nameplate over a thing, a minimap, an inventory, a menu, a pause or game-over screen, a dialog or modal, a settings screen for the volume or mute, chat and party frames, a cutscene's bars and lines. That covers the `ui` plugin (`world.ui` panels, keys and styles, `show`, `button`, `bar`, `iris`, `pin`, `surface`, modals, `open`/`dismiss`/`opened`, focus), the `store` plugin for values only the page keeps, a picture the HUD shows (`"for": "ui"`), reading what the HUD shows off the rows the seat is sent (the seat's own score, health, ammo and lives off its own `player` row, `possessed` or `mine`, drawn the frame after the key on a page that runs ahead), how a menu, a map picker and their buttons should look and the two finished designs in `games/demo_gameui` to copy one from, the four role-playing designs there (a bag and what is worn, a skill tree, a conversation, a quest log), testing a HUD on a page in node, and tuning a game's title screen, HUD and messages live in the UI workshop (`tools/workshop/ui.html`, a game's `<game>.screens.ts`). Also use it when the HUD does not show, throws `ui has not ticked yet` or `holds a child show did not hand out`, a menu takes no keys, Escape will not leave a pause screen, or a menu or its buttons look plain or unfinished.
 ---
 
 # Building the HUD
@@ -128,7 +128,7 @@ The HUD can only show what the seat is sent:
 
 ## What the ui plugin does
 
-`world.ui` has three tables:
+`world.ui` has three tables, beside its `mods`:
 
 ```json
 "ui": {
@@ -146,6 +146,8 @@ The HUD can only show what the seat is sent:
   }
 }
 ```
+
+The styles there only show the fields; they are not a look to copy (How it should look, below).
 
 - A panel is a PIXI.Container placed by its entry: `anchor` is a point of the canvas and the same
   point of the panel (`top-left`, `top`, `top-right`, `left`, `center`, `right`, `bottom-left`,
@@ -174,8 +176,8 @@ the thing shown. `make` runs the first time and the same object comes back every
 actor to write this frame's values on. After a frame in which nobody showed it, the thing is destroyed
 with its children and its Graphics contexts; a texture it draws is the loader's and stays. So a row
 that ends takes its HUD with it, a thing drawn only sometimes is shown behind an `if`, and nothing is
-torn down in `remove`. A key shown twice in one frame throws `ui showed <panel> <key> twice in one
-frame`, and a child put on a panel any other way throws `ui panel <name> holds a child show did not
+torn down in `remove`. A key shown again in the same frame hands back the same thing and throws
+nothing, so two rows that show one key write on one thing, and it is drawn as the last left it. A child put on a panel any other way throws `ui panel <name> holds a child show did not
 hand out` at the end of the frame. The key is the thing's PixiJS `label`, so a test reads it back with
 `ui.panel(name).getChildByLabel(key)`.
 
@@ -208,12 +210,10 @@ game key.
 The order:
 
 - The ui reads `world.ui` once it has ticked. An actor's `tick` runs after every plugin's `tick`, so a
-  look shows things in its `tick`, wherever `ui` stands in the scene's `plugins`. `ui.show` in `setup`
-  never works (`engine/browser.ts`): a row in the first packet is set up before any plugin has ticked,
-  and `ui` throws `ui has not ticked yet`; a row born later is set up in the same frame, before the
-  plugins tick, so the `tick` that shows the same key that frame throws `ui showed <panel> <key> twice
-  in one frame`, and a thing shown in `setup` alone is drawn that one frame and destroyed at the end of
-  the next. `store.get` in `setup` throws `store has not ticked yet` for a row in the first packet and
+  look shows things in its `tick`, wherever `ui` stands in the scene's `plugins`. It never shows
+  one in `setup` (`engine/browser.ts`): a row in the first packet is set up before any plugin has ticked,
+  and `ui` throws `ui has not ticked yet`; and for a row born later, a thing shown in `setup` alone is
+  drawn that one frame and destroyed at the end of the next. `store.get` in `setup` throws `store has not ticked yet` for a row in the first packet and
   works for a row born later; a look reads the store in its `tick` too.
 - A plugin that shows things in its `afterTick` is listed before `ui`, whose `afterTick` destroys what
   nobody showed and draws; chat, party and cutscene throw when listed after it. One that shows in its
@@ -224,6 +224,48 @@ The order:
 With no canvas, as in a node test or for a bot, the ui shows, destroys, places and hit-tests the same
 things and draws and listens for nothing. It listens for keys and the pointer from its first tick
 after the page gave it a canvas.
+
+## How it should look
+
+The styles in the example above show the fields and nothing else. Grey boxes with monospace labels are what a
+menu looks like before anybody has designed it, and they are never what a game ships.
+
+`games/demo_gameui` holds two finished designs to start from. Each is the menu a game opens on and the screen
+where a map is picked, with photographs, set type and buttons that answer the player:
+
+- `stagerally`: flat leaning plates, yellow, black and blue, heavy wide italic lettering, photographs that
+  fill the screen. One map shows at a time and a bank of buttons changes it.
+- `grandhotel`: pink, bottle green and brass, fine serif lettering, photographs in arched frames. The maps
+  stand side by side.
+
+For a role-playing game's screens (an inventory, equipment, a character and a skill tree, a conversation, a quest log),
+start from one of its four role-playing designs instead: `hearthguard` (classic fantasy), `ashenvigil` (dark fantasy),
+`azurepromise` (Japanese) and `perihelion` (science fiction), The four role-playing designs in its `AGENTS.md`.
+
+Look at both, `/games/demo_gameui/dev.html?scene=stagerally` and `?scene=grandhotel`, start from the one
+nearer the game, and follow `games/demo_gameui/AGENTS.md`: The two designs says where each part is, Copying a
+design into a game how to take it, and The buttons what each kind is for. Then give it the game's own colours,
+type and photographs.
+
+These hold in any design:
+
+- **Buttons come in a few kinds**, each a named style with one size and one job: the main one, the other thing
+  to do, one of a few choices, going back. A screen never makes a button that is none of them.
+- **One main button to a screen**, in a colour nothing else on it has.
+- **Every kind looks different at rest, with the player on it, pressed, and chosen.** Core's `button` has two
+  fills, `fill` and `focus`, and no pressed or chosen look, so a designed menu draws its buttons in a plugin of
+  the game's own, as `plugins/rallykit` and `plugins/hotelkit` of `demo_gameui` do.
+- **A bank of buttons is one kind with one gap**, the gap written once. Nothing in it moves as the player goes
+  through it.
+- **A button on a picture names the thing or says what happens to it**: "Harbour House", "Drive Frost Fjord".
+  Never "OK" or "Select".
+- **Words never stand straight on a photograph.** They stand on a plate, a panel or a plain part of the design.
+- **Type is chosen**: one family in two or three cuts, each with its jobs and its sizes, every one a `font`
+  entry of the catalogue. A font the computer happens to have is not a choice.
+- **The arrows reach every button.** The ui moves the focus to the nearest one within 45 degrees of the arrow's
+  way, so the far end of a long row has no way up to a button at its other end. Go to every button with the keys.
+- **A screen with photographs shows nothing until they are in.** A thing shown later is drawn over what is
+  shown already, so a background that lands late covers the screen.
 
 ## Menus the player opens, and screens the game puts up
 
@@ -292,8 +334,8 @@ of one game's (`plugins/shipped/shipped.plugin.ts`, and the prime directive's th
 - Drawing several rows, it shows each thing by a key that holds the row's id,
   `` ui.show(panel, `${row.id}.heading`, make) ``. That key is its map from row id to drawing: `make`
   runs the first frame a row is shown, and a row no longer there takes its drawing with it after the
-  first frame nobody shows it. Two rows of one kind never share a key, or the second `show` throws
-  `ui showed <panel> <key> twice in one frame` (`designing-a-kind`, Shared code and systems).
+  first frame nobody shows it. Two rows of one kind never share a key, or they share one
+  drawing, which shows only the last row's (`designing-a-kind`, Shared code and systems).
 - Its test is `games/<game>/plugins/<name>/<name>.plugin.test.ts`. It boots the game's manager with
   `load` and a page with `view(link(loopback(accept(manager(truth)))), file, base, () => {})`, `base`
   the game's folder, `new URL('../../', import.meta.url).href`, so `shipped` finds the plugin there.
@@ -319,8 +361,8 @@ one). The full account is the header of `tools/workshop/ui.ts`.
 A game with no screens file is drawn from its config alone: a screen per scene that gives a
 `world.ui`, each laying out every style of it as the ui draws it (a button style as a `button`, a bar
 style as a `bar`, a text style as words, any other as a box), and the things its definitions place on
-a panel, each where its `at` puts it (the header of `tools/workshop/ui.ts` says how a definition names
-its panel and its things).
+a panel, each where its `at` puts it (the comment above `type Placed` in `tools/workshop/ui.ts` says how a
+definition names its panel and its things).
 
 A game whose looks draw its screens joins it with one file, `games/<game>/<game>.screens.ts`. It
 exports:
@@ -360,7 +402,8 @@ into `player.client.ts`, and `body` gone from the sim, the scene, the data file 
 (`designing-a-seat`). The template is never the model.
 
 1. Ask the person making the game what the HUD shows, where, and what each screen does. That is
-   content, and it is theirs.
+   content, and it is theirs. A menu, a picker or any other full screen starts from one of the two designs
+   in `games/demo_gameui` (How it should look).
 2. The value on a row. Here the seat's own score: a `score` field of the `player` prefab,
    `"player": { "seat": 0, "pos": [0, 0], "move": [0, 0], "score": 0 }`, beside the fields of the thing
    the seat plays as (`designing-a-seat`). The coin's rule raises it through an act of the `player` row
@@ -543,6 +586,8 @@ into `player.client.ts`, and `body` gone from the sim, the scene, the data file 
 
 ## What goes wrong
 
+- A menu shipped in the example's grey boxes and monospace labels, or its buttons made one by one, each its
+  own size and colour. It starts from a design, with a few kinds of button (How it should look).
 - The HUD drawn in `index.html`, or a readout or listener added to a page. A page mounts things; the
   HUD is a kind's look or a plugin of the game's own.
 - The seat's own score, health, ammo or lives kept on a row of another kind, a tally or a body the
@@ -551,13 +596,13 @@ into `player.client.ts`, and `body` gone from the sim, the scene, the data file 
   came first, so a seat's HUD shows another seat's score. `player.client.ts` draws the HUD behind
   `if (row.data.mine)`; anything else uses `possessed(plugins.wire.rows)`.
 - The HUD drawn for every `player` row in `player.client.ts`. Every seat's readout is shown on one
-  key, and the second `show` throws `ui showed <panel> <key> twice in one frame`. It is drawn only for
-  the row that is `mine`.
+  key, so they all write on one thing and it shows the last row's, whichever seat that is. It is drawn
+  only for the row that is `mine`.
 - A hit flash or a pickup's glow of the seat's own thing raised on a ledger or a row of its own: a
   second row for what the look already has. The look sees the change on the seat's own `player` row's fields, health
   lower than it last drew it, and works the flash out itself, as local state in its module.
 - `ui.show` in `setup`. It throws `ui has not ticked yet` for a row in the first packet, and for a row
-  born later the `tick` that shows the same key throws `ui showed <panel> <key> twice in one frame`.
+  born later a thing shown only there is gone after a frame.
   `store.get` in `setup` throws for a row in the first packet. Everything is shown and read in `tick`.
 - Building the HUD once in `setup` and adding it to a panel, or tearing it down in `remove`. A panel
   takes only what `show` hands out, every frame.
@@ -587,7 +632,7 @@ into `player.client.ts`, and `body` gone from the sim, the scene, the data file 
   modal showed.
 - A layout that measures text. Nothing in core does; places are numbers.
 - The volume, the mute or a theme put on a row or sent in a message. They are the store's.
-- A key the game reads with no starting value in `world.store`: `store has no <key>`.
+- A key the game reads with no starting value in the scene's `store` prefab: `store has no <key>`.
 - A row's value copied into the store to show it on the next scene, a score on a game-over screen.
   The store holds only what the page alone keeps; what a seat carries crosses a move as `go`'s args
   (`scene-flow`, What crosses a move).
@@ -635,10 +680,11 @@ Each file written has its test beside it, named after it, `.test.ts`, run in nod
   a screen whose tap calls `plugins.player.<act>()` (the Resume button), pins the step the press
   lands on: the row as it was on the step before, and changed on that step (`input-and-seats`, How it
   is proven). It never steps a count of frames, `step(2)` say, and reads the rows within a few steps.
-- A readout of the seat's own state is checked on a page that runs the scene ahead, as `client.html`
-  runs it, beside the game's `<game>.predict.test.ts` (`designing-a-seat`, The proof): two pages made
+- A readout of the seat's own state is checked on a page that runs the scene ahead, a
+  `client.html` that wraps `predict`, beside the game's `<game>.predict.test.ts` (`designing-a-seat`, The proof): two pages made
   with `predict(link(loopback(accept(manager(truth)), time, net)), file, base, mount)` on a clock the
-  test moves, one on a clean wire and one on each of the network panel's bad ones. The seat presses
+  test moves, one on a clean wire and one on each bad one the test lists (`wires` in
+  `games/demo_gameui/demo_gameui.predict.test.ts`). The seat presses
   what changes the field, a shot that spends ammo or a walk onto a coin; on the frame after the frame
   the press was sent on, its page's `player` row (`possessed(page.client.plugins.wire.rows)`) holds
   the new value and its HUD shows it, read off the panel by key, and the other seat's page shows its
@@ -647,7 +693,7 @@ Each file written has its test beside it, named after it, `.test.ts`, run in nod
 - Once the tests pass, break the thing on purpose and see its test fail: change `world.ui`'s `back`,
   or point the HUD at the game's catalogue entry (which the test sees only through a stand-in that
   makes a new texture per call).
-- `yarn tsc` checks the game's files.
+- `yarn tsc` checks the game's files but its tests, which `tsconfig.json` leaves out.
 
 Then play it: `yarn dev`, open `localhost:5173/games/<game>/index.html`, take a coin and see
 the score change, pause, move through the screen with the keys and the pointer, change the volume and

@@ -26,6 +26,16 @@
 //   draw    one mesh a batch (a page of a sheet, gpuparticle3d's own shapes, or flat squares), each instance a
 //           sorted slot, its corner read off the look
 //
+// A layer with `ribbon` is drawn as particle3d draws it, one strip through its particles in the order thrown. The
+// CPU keeps that order (`strands.ts`) and uploads each slot's neighbours when it changes; the look works out the
+// piece from each particle to the next, laid by the distance of its middle.
+//
+// A layer with `mark` is laid as particle3d lays it (its header, Marks): a particle as any other, with a slot of the
+// `cap`, put on its surface by the spawn, the surface what `solids` meets there, and only aged by the step. It is of a
+// record of the table with the numbers its layer had when it was laid, kept while any mark laid with them lies. A
+// layer thrown by distance (`apart`) is thrown from where the CPU has its effect's point, so in an effect a particle
+// carries, whose point only the GPU knows, it throws nothing.
+//
 // The slots are handed out the lowest free first, so the particles held sit low: the step, the keys, the sort
 // and the look run over the slots up to the highest held alone, and each batch draws as many instances as
 // particles are held, not as many as the cap.
@@ -40,7 +50,8 @@
 //            source of that word the `sources` mods hand back, checked and played as particle3d plays them
 //   mods     sources    plugins whose `sources(plugins)` hand back, once a frame, the sources `attach` throws
 //                       from, particle3d's `Source`s (box3dvehicle's wheels and tailpipes,
-//                       `box3dvehicle.gpuparticle3d.ts`)
+//                       `box3dvehicle.gpuparticle3d.ts`); one whose `effect` is a list of layers brings its
+//                       own, kept running on it with no attachment written, read each frame (its tyres' tracks)
 //            solids     one plugin, whose `solids(plugins)` hands back what a particle that bounces bounces
 //                       off, as the GPU meets it: `{ glsl, uniforms }`, `glsl` defining `meet` (`glsl.ts`,
 //                       MOVE), where a line first meets a solid, and `uniforms` what it reads, written by
@@ -96,14 +107,15 @@
 // are the word's own to draw.
 import type { Plugins } from '#engine/browser.ts'
 import { ahead, mod, modsOf } from '#addons/scenemanager/scenemanager.addon.ts'
-import type { Anchor, Attach, Channels, Driven, Effects, Emitter, Force, Lamp, Layer, Lit, Sources } from '#plugins/particle3d/particle3d.plugin.ts'
+import type { Anchor, Attach, Channels, Driven, Effects, Emitter, Force, Lamp, Layer, Lit, Source, Sources } from '#plugins/particle3d/particle3d.plugin.ts'
 import { CELL, SHAPES, corners, strip } from './shapes.ts'
+import { Strands } from './strands.ts'
 import { driven, plan, type Compiled, type Values } from './drivers.ts'
 import { flight, type Entry, type Land, type Spawn } from './gpuparticle3d.sim.ts'
-import { E, NONE, ROLL } from './layout.ts'
+import { E, L, NONE, ROLL } from './layout.ts'
 import { roll } from './hash.ts'
 import { pack, type Framed, type In, type Visual } from './pack.ts'
-import { CARRY, KEYS, LOOK, NOTHING, PRELUDE, QUAD, QUAD_AFTER, QUAD_MAIN, QUAD_PARS, SORT, SPAWN, SPAWN_VERTEX, STEP, TW } from './glsl.ts'
+import { BURST, CARRY, KEYS, LOOK, NOTHING, PRELUDE, QUAD, QUAD_AFTER, QUAD_MAIN, QUAD_PARS, SORT, SPAWN, SPAWN_VERTEX, STEP, TW } from './glsl.ts'
 
 export type View = {
   S: number; slots: number
@@ -120,8 +132,8 @@ export type Drawer = {
 
 // The fields of the file, particle3d's, in its header's order.
 export const FIELDS = [
-  'n', 'every', 'after', 'life', 'lasts', 'skip', 'start', 'blend', 'channels', 'erode', 'sheet', 'clip', 'play', 'shape', 'size', 'grow', 'grows', 'dir', 'spread', 'speed', 'outward', 'jitter', 'box',
-  'g', 'drag', 'pull', 'swirl', 'axis', 'pace', 'bounce', 'follow', 'flips', 'tint', 'tint1', 'tints', 'gain', 'a0', 'a1', 'fade', 'alphas', 'spin', 'origin', 'add', 'stretch', 'face', 'beam', 'carry', 'inherit', 'forces',
+  'n', 'every', 'apart', 'after', 'life', 'lasts', 'skip', 'start', 'blend', 'channels', 'erode', 'sheet', 'clip', 'play', 'shape', 'size', 'grow', 'grows', 'dir', 'spread', 'speed', 'outward', 'jitter', 'box',
+  'g', 'drag', 'pull', 'swirl', 'axis', 'pace', 'bounce', 'follow', 'flips', 'tint', 'tint1', 'tints', 'gain', 'a0', 'a1', 'fade', 'alphas', 'spin', 'origin', 'add', 'stretch', 'face', 'beam', 'ribbon', 'mark', 'carry', 'inherit', 'forces',
 ] as const satisfies readonly (keyof Emitter)[]
 export const CHANNELS = ['value', 'alpha', 'hot'] as const satisfies readonly (keyof Channels)[]
 export const REF = ['effect', 'at'] as const
@@ -136,11 +148,11 @@ export const FILE = ['cap', 'alphaTest', 'ppm', 'files', 'forceGenerators', 'dri
 export const WORLD = ['effects', 'hold', 'attach', 'mods'] as const
 export const ATTACH = ['on', 'effect', 'of', 'when'] as const satisfies readonly (keyof Attach)[]
 export const NAMES = ['sheet', 'clip', 'shape', 'carry'] as const satisfies readonly (keyof Emitter)[]
-export const SWITCHES = ['lasts', 'play', 'blend', 'follow', 'add', 'stretch', 'face', 'beam'] as const satisfies readonly (keyof Emitter)[]
+export const SWITCHES = ['lasts', 'play', 'blend', 'follow', 'add', 'stretch', 'face', 'beam', 'ribbon', 'mark'] as const satisfies readonly (keyof Emitter)[]
 const INSTEAD: Record<(typeof STOPS)[number], (keyof Emitter)[]> = { grows: ['grow'], tints: ['tint', 'tint1'], alphas: ['a0', 'a1', 'fade'], erode: [] }
 // What a number driven is kept within, by its field: [least, most].
 const LIMITS: Record<string, [number, number]> = {
-  every: [0, Infinity], bounce: [0, 1], intensity: [0, Infinity], distance: [0, Infinity], decay: [0, Infinity], flicker: [0, 1],
+  every: [0, Infinity], apart: [0, Infinity], bounce: [0, 1], intensity: [0, Infinity], distance: [0, Infinity], decay: [0, Infinity], flicker: [0, 1],
   angle: [0, Math.PI / 2], penumbra: [0, 1],
   falloff: [0, Infinity], range: [0, Infinity], noiseFrequency: [0, Infinity], noiseAmplitude: [0, Infinity],
   dragBySpeed: [0, Infinity], shell: [0, Infinity],
@@ -234,6 +246,8 @@ export function check(file: Effects, own: Record<string, unknown>, words: Record
         if (k === 'shape' && 'sheet' in l) throw new Error(`${at} has a shape and a sheet, and it is drawn as one or the other`)
         if (k === 'bounce' && typeof v !== 'string' && !(typeof v === 'number' && v >= 0 && v <= 1)) throw new Error(`${at} has a bounce of ${JSON.stringify(v)}, and a bounce is from 0 to 1`)
         if (k === 'carry' && !(typeof v === 'string' && v in file.effects)) throw new Error(`${at} carries ${JSON.stringify(v)}, which there is none of`)
+        if (k === 'ribbon' && v) for (const o of ['beam', 'stretch', 'face'] as const) if ((l as Emitter)[o]) throw new Error(`${at} has ribbon and ${o}, and a ribbon is drawn as one strip through its particles`)
+        if (k === 'ribbon' && v && wordsOf(l as Emitter).length) throw new Error(`${at} has ribbon and ${wordsOf(l as Emitter)[0]}, a word, and a ribbon is drawn by gpuparticle3d as one strip through its particles`)
         if ((SWITCHES as readonly string[]).includes(k) && typeof v === 'string') throw new Error(`${at} has a ${k} of ${JSON.stringify(v)}, and ${k} is on or off, which no driver drives`)
         if (k === 'forces') {
           if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error(`${at} has forces of ${JSON.stringify(v)}, and its forces are { <force generator>: strength }`)
@@ -344,9 +358,11 @@ export type Effect = { readonly name: string; at: number[]; dir?: number[]; to?:
 type Live = Effect & {
   age: number; tint?: number; scale: number
   from?: number; fly?: number; land?: Land[]; landed: boolean
+  given?: Layer[] // the layers its source handed it this frame, for an effect no file has
   layers?: Emitter[]; bursts: number[]; lamps?: Lamp[]
   last: number[] // per layer, the seconds into the effect its last burst was thrown at
   held: boolean[] // per layer, whether it is a stream held at an `every` of 0
+  tread: (Tread | undefined)[] // per layer thrown by distance, where its last burst was thrown, while it is not held
   play?: Play // what its layers are played from now: the page's, or its drivers' own
   uses: Set<Play> // every play its layers have been played from, which its particles may still be of
   parts: number; server?: number
@@ -358,11 +374,14 @@ type Live = Effect & {
   holds: number // the carried effects running whose chain of carrying began from it
   depth: number // how deep it is carried: 0 for one thrown, 1 for one a particle of that carries, and on
 }
+// Where a layer thrown by distance last threw, and, of the edge the last mark laid there ended at, half its width out
+// to its side.
+type Tread = { at: number[]; side?: number[] }
 // One particle thrown this frame: its slot, its burst and its seed.
 type Birth = { slot: number; burst: number; seed: number }
 // How a layer's picture is drawn beyond its colour and opacity (particle3d's How): its `channels`, whether it
-// lays one frame into the next, whether it erodes; layers drawn alike share a batch, and `key` says which.
-type How = { key: string; channels?: Channels; blend: boolean; erode: boolean }
+// lays one frame into the next, whether it erodes, whether it is a mark; layers drawn alike share a batch, and `key` says which.
+type How = { key: string; channels?: Channels; blend: boolean; erode: boolean; mark: boolean }
 // One batch: the particles drawn from one page of one sheet, from gpuparticle3d's own shapes, or as flat
 // squares, one way, by one mesh.
 type Batch = { id: number; sheet?: string; page: number; how: How; mesh?: any }
@@ -382,6 +401,7 @@ const unit = (a: number[]) => {
   const l = Math.hypot(a[0], a[1], a[2])
   return [a[0] / l, a[1] / l, a[2] / l]
 }
+const cross = (a: number[], b: number[]) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 const lerp = (r: number[] | undefined, u: number, fallback: number) => (r ? r[0] + (r[1] - r[0]) * u : fallback)
 
 // A min-heap of slots by a number: the times slots are freed at, and the free slots, the lowest first.
@@ -472,8 +492,19 @@ export function gpuparticle3d() {
   const carried = new Map<number, Live>() // the effect each held slot's particle carries
   const worded = new Map<Emitter, Map<number, number>>() // a layer drawn by words: its particles' slots and picks
   const wordOf = new Map<number, Emitter>() // the layer drawn by words each held slot's particle is of
+  const strands = new Strands() // each ribbon's particles in the order thrown
+  // A mark's layer with the numbers it was laid with: each set of them once, by its text, and each held slot's.
+  const laid = new Map<string, Emitter>()
+  const markOf = new Map<number, Emitter>()
+  const recordOf = (l: Emitter): Emitter => {
+    if (!l.mark) return l
+    const key = JSON.stringify(l)
+    let r = laid.get(key)
+    if (!r) laid.set(key, (r = structuredClone(l)))
+    return r
+  }
   let births: Birth[] = []
-  let bursts: number[] = [] // four numbers a burst: effect row, layer offset, its time, seconds since
+  let bursts: number[] = [] // BURST texels a burst (`glsl.ts`, SPAWN's `burstOf`)
   let seeds = 1
 
   // The effects table's rows.
@@ -522,10 +553,11 @@ export function gpuparticle3d() {
     if (!g) play.generators.set(name, (g = (file!.forceGenerators?.[name] ?? []).map((f, i) => live(play, f, `gpuparticle3d force generator ${name} entry ${i}`, ['anchor']) as Force)))
     return g
   }
-  const playing = (play: Play, name: string) => {
-    let p = play.played.get(name)
+  const playing = (play: Play, { name, given }: Live) => {
+    const key = given ? JSON.stringify(given) : name
+    let p = play.played.get(key)
     if (p) return p
-    const raw = split(file!.effects, name)
+    const raw = split(given ? { ...file!.effects, [name]: given } : file!.effects, name)
     const layers = raw.layers.map(l => {
       const e: Emitter = live(play, l, `gpuparticle3d effect ${name}`, [...NAMES, 'channels', ...Object.keys(l).filter(k => !(FIELDS as readonly string[]).includes(k))])
       // each entry of each generator it is in, at a strength (a range rolled once a generator)
@@ -538,7 +570,7 @@ export function gpuparticle3d() {
       return e
     })
     const lamps = raw.lamps.map(l => live(play, l, `gpuparticle3d effect ${name}'s lamp`) as Lamp)
-    play.played.set(name, (p = { layers, lamps }))
+    play.played.set(key, (p = { layers, lamps }))
     dirty = true
     return p
   }
@@ -564,13 +596,24 @@ export function gpuparticle3d() {
   }
 
   // Attachments (particle3d's header): each source's effect of each attachment, by the attachment's place in
-  // the list and the source's key, and each attachment's `when` read, by its text.
+  // the list and the source's key, each effect a source hands as layers, by the source's key, and each attachment's `when` read, by its text.
   const attached = new Map<string, Live>()
   let whens = new Map<string, Compiled>()
   const attach = (plugins: Plugins, list: Attach[]) => {
     const { world } = plugins.wire.scene
     const sources = modsOf<Sources>(world!, 'gpuparticle3d', 'sources').flatMap(f => f(plugins))
     const kept = new Set<string>()
+    const keep = (key: string, effect: string | Layer[], s: Source) => {
+      kept.add(key)
+      let fx = attached.get(key)
+      if (!fx) attached.set(key, (fx = spawn(typeof effect === 'string' ? effect : s.on, s.at, { dir: s.dir, floor: s.floor, life: Infinity, drivers: s.drivers })))
+      if (typeof effect !== 'string') fx.given = effect
+      fx.at = [...s.at]
+      fx.dir = s.dir && [...s.dir]
+      fx.floor = s.floor
+      for (const n of Object.keys(fx.drivers)) if (!(n in s.drivers)) delete fx.drivers[n]
+      Object.assign(fx.drivers, s.drivers)
+    }
     list.forEach((a, i) => {
       for (const s of sources) {
         if (s.on !== a.on || (a.of !== undefined && s.of !== a.of)) continue
@@ -583,17 +626,10 @@ export function gpuparticle3d() {
           if (!run) whens.set(a.when, (run = driven(a.when, solver!.names, `world.gpuparticle3d.attach ${i}'s when`)))
           if (run(solver!.run({ ...over, ...s.drivers }, time)) === 0) continue
         }
-        const key = `${i}:${s.key}`
-        kept.add(key)
-        let fx = attached.get(key)
-        if (!fx) attached.set(key, (fx = spawn(a.effect, s.at, { dir: s.dir, floor: s.floor, life: Infinity, drivers: s.drivers })))
-        fx.at = [...s.at]
-        fx.dir = s.dir && [...s.dir]
-        fx.floor = s.floor
-        for (const n of Object.keys(fx.drivers)) if (!(n in s.drivers)) delete fx.drivers[n]
-        Object.assign(fx.drivers, s.drivers)
+        keep(`${i}:${s.key}`, a.effect, s)
       }
     })
+    for (const s of sources) if (Array.isArray(s.effect)) keep(`:${s.key}`, s.effect, s)
     for (const [key, fx] of attached) {
       if (kept.has(key)) continue
       fx.life = fx.age
@@ -642,7 +678,7 @@ export function gpuparticle3d() {
   const spawn = (name: string, at: number[], s: Spawn, drivers?: Record<string, number>): Live => {
     const fx: Live = {
       name, at: [...at], dir: s.dir ? [...s.dir] : undefined, to: s.to ? [...s.to] : undefined, life: s.life ?? 0, drivers: drivers ?? { ...s.drivers }, age: 0,
-      tint: s.tint, scale: s.scale ?? 1, floor: s.floor, bursts: [], last: [], held: [], uses: new Set(), parts: 0,
+      tint: s.tint, scale: s.scale ?? 1, floor: s.floor, bursts: [], last: [], held: [], tread: [], uses: new Set(), parts: 0,
       from: s.from, fly: s.fly, land: s.land && structuredClone(s.land), landed: false, vel: [0, 0, 0], row: takeRow(), lasting: new Set(), holds: 0, depth: 0,
     }
     if (fx.from !== undefined) fx.life = Infinity
@@ -687,6 +723,8 @@ export function gpuparticle3d() {
       wordsAt++
     }
     fx.lasting.delete(slot)
+    markOf.delete(slot)
+    strands.leave(slot)
     const c = carried.get(slot)
     if (c) {
       carried.delete(slot)
@@ -698,15 +736,22 @@ export function gpuparticle3d() {
   let dtNow = 0
 
   // One burst of a layer, thrown at `t` seconds into the effect: its particles' slots and seeds, each life and
-  // skip rolled as the GPU rolls them, so the CPU knows when each dies.
-  const burst = (fx: Live, l: Emitter, layer: number, t: number, dt: number) => {
+  // skip rolled as the GPU rolls them, so the CPU knows when each dies. For one thrown by distance, thrown at `to`,
+  // from where the last was, and a mark laid between the two (particle3d's `lay`), the side it ended at handed back.
+  const burst = (fx: Live, l: Emitter, layer: number, t: number, dt: number, from?: Tread, to?: number[]): number[] | undefined => {
+    let side: number[] | undefined
+    if (from && l.mark) {
+      const n = unit(l.dir ?? fx.dir ?? [0, 1, 0]), half = (lerp(l.size, roll(seeds, ROLL.size), 1) * fx.scale) / 2
+      side = unit(cross(n, unit(to!.map((c, k) => c - from.at[k])))).map(c => c * half)
+    }
     const n = Math.round(lerp(l.n, Math.random(), 1))
-    if (!n) return
+    if (!n) return side
     if (l.spread !== undefined && !l.dir && !fx.dir && !fx.carrier) throw new Error(`a gpuparticle3d layer of ${fx.name} has a spread and no dir, and neither has its spawn`)
     if (l.beam && !fx.to && !fx.carrier) throw new Error(`gpuparticle3d effect ${fx.name} has a beam and was spawned with no to`)
-    const b = bursts.length / 4
+    const b = bursts.length / (BURST * 4)
     const ahead = fx.age - t
-    bursts.push(fx.row, layer, t, ahead)
+    const start = from ? from.at : [0, 0, 0], end = side ?? [0, 0, 0], begun = from?.side ?? end
+    bursts.push(fx.row, layer, t, ahead, ...(to ? [to[0], to[1], to[2], 1] : [0, 0, 0, 0]), start[0], start[1], start[2], 0, begun[0], begun[1], begun[2], 0, end[0], end[1], end[2], 0)
     for (let i = 0; i < n; i++) {
       const seed = seeds
       seeds = (seeds + 1) % 16777216 || 1
@@ -726,6 +771,8 @@ export function gpuparticle3d() {
       fx.parts++
       if (l.lasts) fx.lasting.add(slot)
       else deaths.push(time + (life - age), slot)
+      if (l.mark) markOf.set(slot, recordOf(l))
+      if (l.ribbon) strands.join(fx, layer, slot, time - age)
       if (wordsOf(l).length) {
         let of = worded.get(l)
         if (!of) worded.set(l, (of = new Map()))
@@ -744,6 +791,23 @@ export function gpuparticle3d() {
       c.carrier = { slot, death: l.lasts ? Infinity : time + (life - age), live: true }
       carried.set(slot, c)
     }
+    return side
+  }
+  // particle3d's: the bursts of a layer thrown by distance, one each `apart` metres its effect's point has gone from
+  // the last.
+  const stride = (fx: Live, l: Emitter, i: number, layer: number, dt: number) => {
+    if (!l.apart || fx.age < (l.after ?? 0) || fx.age >= fx.life) {
+      fx.tread[i] = undefined
+      return
+    }
+    const now = point(fx)
+    let from: Tread = (fx.tread[i] ??= { at: [...now] })
+    for (;;) {
+      const way = now.map((c, k) => c - from.at[k]), far = Math.hypot(...way)
+      if (far < l.apart - 1e-9) return
+      const at = from.at.map((c, k) => c + (way[k] * l.apart!) / far)
+      from = fx.tread[i] = { at, side: burst(fx, l, layer, fx.age, dt, from, at) }
+    }
   }
 
   // particle3d's pacing: a layer's next burst, its first at its `after` (or when a stream held before it is let
@@ -754,6 +818,10 @@ export function gpuparticle3d() {
   const fire = (fx: Live, dt: number, offsets: Map<Emitter, number>) => {
     const due: [number, number][] = []
     fx.layers!.forEach((l, i) => {
+      if (l.apart !== undefined) {
+        if (wordsOf(l).length) word(l)
+        return stride(fx, l, i, offsets.get(recordOf(l))!, dt)
+      }
       if (paused(fx, l)) {
         fx.held[i] = true
         return
@@ -777,14 +845,14 @@ export function gpuparticle3d() {
     for (const [t, i] of due) {
       const l = fx.layers![i]
       if (wordsOf(l).length) word(l)
-      burst(fx, l, offsets.get(l)!, t, dt)
+      burst(fx, l, offsets.get(recordOf(l))!, t, dt)
     }
   }
   // An effect's layers read again from the play it plays from now: the effects file written again, or its
   // drivers' play another than the one it played from.
   const relayer = (fx: Live) => {
     const play = playOf(fx)
-    const { layers: next, lamps } = playing(play, fx.name)
+    const { layers: next, lamps } = playing(play, fx)
     fx.bursts = next.map((_, i) => fx.bursts[i] ?? 0)
     fx.last = next.map((_, i) => fx.last[i] ?? 0)
     fx.held = next.map((_, i) => fx.held[i] ?? false)
@@ -794,7 +862,7 @@ export function gpuparticle3d() {
     fx.uses.add(play)
   }
   const more = (fx: Live) => fx.layers!.some((l, i) =>
-    paused(fx, l) ? fx.age < fx.life - 1e-9 : fx.bursts[i] === 0 || (!!l.every && next(fx, l, i) < fx.life))
+    paused(fx, l) || l.apart !== undefined ? fx.age < fx.life - 1e-9 : fx.bursts[i] === 0 || (!!l.every && next(fx, l, i) < fx.life))
 
   // The word drawings: one for each word's numbers, made the first time a layer of them bursts.
   const word = (l: Emitter) => {
@@ -819,7 +887,7 @@ export function gpuparticle3d() {
     quad: any; scene: any; camera: any
     passes: { step: any; spawn: any; carry: any; keys: any; sort: any; look: any; clear: any }
     points: any; pointScene: any; room: number
-    tableTex?: any; effectsTex?: any; burstsTex?: any
+    tableTex?: any; effectsTex?: any; burstsTex?: any; linksTex?: any
     effects: Float32Array; sent: Float32Array // the effects table, and as it was last uploaded
   } | undefined
   let packed: ReturnType<typeof pack> | undefined
@@ -873,6 +941,9 @@ export function gpuparticle3d() {
     carried.clear()
     worded.clear()
     wordOf.clear()
+    markOf.clear()
+    laid.clear()
+    strands.clear()
     for (const fx of ledger) { fx.parts = 0; fx.lasting.clear() }
     const raw = (fragmentShader: string, uniforms: Record<string, any>, vertexShader = QUAD) =>
       new three.RawShaderMaterial({ glslVersion: three.GLSL3, vertexShader, fragmentShader, uniforms, depthTest: false, depthWrite: false, blending: three.NoBlending })
@@ -908,15 +979,19 @@ void main() { oA = vec4(0.0); oB = vec4(0.0); oC = vec4(0.0); oD = vec4(0.0, 0.0
         step: raw(STEP(meet), common()),
         spawn: raw(SPAWN(meet), { ...common(), burstsTex: { value: null } }, SPAWN_VERTEX),
         carry: raw(CARRY, common()),
-        keys: raw(KEYS, { ...common(), eye: { value: new three.Vector3() }, back: { value: new three.Vector3() }, top: { value: 0 } }),
+        keys: raw(KEYS, { ...common(), eye: { value: new three.Vector3() }, back: { value: new three.Vector3() }, top: { value: 0 }, linksTex: { value: null } }),
         sort: raw(SORT, { keys: { value: null }, S: { value: S }, stage: { value: 0 }, span: { value: 0 } }),
-        look: raw(LOOK, { ...common(), camR: { value: new three.Vector3() }, camU: { value: new three.Vector3() }, camB: { value: new three.Vector3() } }),
+        look: raw(LOOK, { ...common(), camR: { value: new three.Vector3() }, camU: { value: new three.Vector3() }, camB: { value: new three.Vector3() }, eye: { value: new three.Vector3() }, linksTex: { value: null } }),
         clear: raw(clearFrag, common()),
       },
       points, pointScene, room: 0,
       effects: new Float32Array(0), sent: new Float32Array(0),
     }
+    // the clear binds the state targets: the target bound before is bound again, or the page's own draw goes into
+    // the five-output state target with a one-output shader (GL_INVALID_OPERATION, the draw dropped)
+    const was = renderer.getRenderTarget()
     for (const t of gpu.state) run(gpu.passes.clear, t)
+    renderer.setRenderTarget(was)
     dirty = true
     return gpu
   }
@@ -949,6 +1024,7 @@ void main() { oA = vec4(0.0); oB = vec4(0.0); oC = vec4(0.0); oD = vec4(0.0, 0.0
     gpu.tableTex?.dispose()
     gpu.effectsTex?.dispose()
     gpu.burstsTex?.dispose()
+    gpu.linksTex?.dispose()
     for (const b of batches.values()) if (b.mesh) {
       plugins.render3d.scene.remove(b.mesh)
       b.mesh.geometry.dispose()
@@ -970,7 +1046,7 @@ void main() { oA = vec4(0.0); oB = vec4(0.0); oC = vec4(0.0); oD = vec4(0.0, 0.0
     return own
   }
   const howOf = (l: Emitter): How =>
-    ({ key: JSON.stringify([l.channels ?? null, !!l.blend, !!l.erode]), channels: l.channels, blend: !!l.blend, erode: !!l.erode })
+    ({ key: JSON.stringify([l.channels ?? null, !!l.blend, !!l.erode, !!l.mark]), channels: l.channels, blend: !!l.blend, erode: !!l.erode, mark: !!l.mark })
   const batchOf = (sheet: string | undefined, page: number, how: How) => {
     const key = `${sheet ?? ''}|${page}|${how.key}`
     let b = batches.get(key)
@@ -982,6 +1058,7 @@ void main() { oA = vec4(0.0); oB = vec4(0.0); oC = vec4(0.0); oD = vec4(0.0, 0.0
     const plain: Visual = { word: false, frames: [], play: false, loop: false, timed: false, durations: [], ppm: 1, ready: true }
     if (wordsOf(l).length) return { ...plain, word: true, ready: false }
     const how = howOf(l)
+    if (l.ribbon) return { ...plain, frames: [{ batch: batchOf(OWN, 0, how).id, uv: corners(l.shape ?? 'band') }] }
     if (l.shape) return { ...plain, frames: [{ batch: batchOf(OWN, 0, how).id, uv: corners(l.shape) }] }
     if (!l.sheet) return { ...plain, frames: [{ batch: batchOf(undefined, 0, how).id, uv: [0, 1, 1, 1, 0, 0, 1, 0] }] }
     const sheet = plugins.loader.get(l.sheet)
@@ -1023,6 +1100,8 @@ void main() { oA = vec4(0.0); oB = vec4(0.0); oC = vec4(0.0); oD = vec4(0.0, 0.0
     const m = new three.MeshBasicMaterial({
       map, vertexColors: true, transparent: true, depthWrite: false, alphaTest: file!.alphaTest ?? 0,
       premultipliedAlpha: true, blending: three.CustomBlending, blendSrc: three.OneFactor, blendDst: three.OneMinusSrcAlphaFactor,
+      // a mark pulled toward the camera in depth, so it is seen on the surface it lies in
+      ...(b.how.mark && { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
     })
     const uniforms = {
       skyLit: lit,
@@ -1062,6 +1141,8 @@ void main() { oA = vec4(0.0); oB = vec4(0.0); oC = vec4(0.0); oD = vec4(0.0, 0.0
     m.customProgramCacheKey = () => `gpuparticle3d ${S} ${how.key}`
     const mesh = new three.Mesh(geometry, m)
     mesh.frustumCulled = false
+    // marks drawn before the rest
+    if (b.how.mark) mesh.renderOrder = -1
     mesh.userData.gpuparticle3d = uniforms
     mesh.userData.S = S
     mesh.onBeforeRender = (_renderer: unknown, _scene: unknown, camera: unknown) => order(mesh, camera)
@@ -1132,6 +1213,9 @@ void main() { oA = vec4(0.0); oB = vec4(0.0); oC = vec4(0.0); oD = vec4(0.0, 0.0
       g.liveRows = liveRows
     }
 
+    // each ribbon's neighbours, uploaded only when a particle of one was thrown or died, or the table was packed
+    if (strands.changed) g.linksTex = dataTexture(three, g.linksTex, strands.links(layer => slotted[layer / L.size]?.every))
+
     const [prev, cur] = [g.state[g.ping], g.state[1 - g.ping]]
     const setCommon = bindCommon
     // every slot from top up is free on the CPU, so the step runs over the rows up to it alone, and the keys
@@ -1162,7 +1246,7 @@ void main() { oA = vec4(0.0); oB = vec4(0.0); oC = vec4(0.0); oD = vec4(0.0, 0.0
     const thrown = new Set(births.map(b => b.slot))
     // whether a particle's effect is carried by a particle thrown this frame and not yet in its slot
     const rides = (b: Birth, born: Set<number>) => {
-      const fx = byRow.get(bursts[b.burst * 4])
+      const fx = byRow.get(bursts[b.burst * BURST * 4])
       const c = fx?.carrier
       return !!c && carried.get(c.slot) === fx && thrown.has(c.slot) && !born.has(c.slot)
     }
@@ -1256,6 +1340,7 @@ void main() { oA = vec4(0.0); oB = vec4(0.0); oC = vec4(0.0); oD = vec4(0.0, 0.0
       keys.uniforms.eye.value.set(e[12], e[13], e[14])
       keys.uniforms.back.value.set(B[0], B[1], B[2])
       keys.uniforms.top.value = top
+      keys.uniforms.linksTex.value = g.linksTex ?? null
       run(keys, g.keys[0])
       const sort = g.passes.sort
       for (let stage = 2; top > 0 && stage <= sortN; stage *= 2)
@@ -1272,6 +1357,8 @@ void main() { oA = vec4(0.0); oB = vec4(0.0); oC = vec4(0.0); oD = vec4(0.0, 0.0
       look.uniforms.camR.value.set(R[0], R[1], R[2])
       look.uniforms.camU.value.set(U[0], U[1], U[2])
       look.uniforms.camB.value.set(B[0], B[1], B[2])
+      look.uniforms.eye.value.set(e[12], e[13], e[14])
+      look.uniforms.linksTex.value = g.linksTex ?? null
       if (top > 0) run(look, g.look)
       renderer.setRenderTarget(was)
       renderer.autoClear = autoClear
@@ -1404,7 +1491,7 @@ void main() { oA = vec4(0.0); oB = vec4(0.0); oC = vec4(0.0); oD = vec4(0.0, 0.0
       if (solver) solve(plugins)
       // the attachments' effects started, moved and driven by their sources, or stopped, before anything moves
       // this frame, as an actor's `emit` in its tick is
-      if (solver && ownWorld.attach) attach(plugins, ownWorld.attach)
+      if (solver && (ownWorld.attach || modsOf(scene.world!, 'gpuparticle3d', 'sources').length)) attach(plugins, ownWorld.attach ?? [])
       if (!file || !solver || !setupGpu(plugins)) return
 
       // the particles that die this step: their slots freed, what they carry stopped
@@ -1470,10 +1557,12 @@ void main() { oA = vec4(0.0); oB = vec4(0.0); oC = vec4(0.0); oD = vec4(0.0, 0.0
       // the table packed again when a number of it may have changed, so every layer played has its offset
       // before a burst names it; again each frame while a sheet a layer is drawn from has not landed. A slot
       // whose layer is played no more is freed (its play let go, so no particle is of it), and each layer
-      // newly played takes the lowest free slot.
+      // newly played takes the lowest free slot. A mark's layer is there as its record, the numbers now, and every
+      // record a mark still lies by.
       const repack = () => {
-        const playedNow = [page, ...plays.values()].flatMap(p => [...p.played.values()].flatMap(e => e.layers))
-        const now = new Set(playedNow)
+        const now = new Set([page, ...plays.values()].flatMap(p => [...p.played.values()].flatMap(e => e.layers.map(recordOf))))
+        for (const r of markOf.values()) now.add(r)
+        for (const [key, r] of laid) if (!now.has(r)) laid.delete(key)
         slotted.forEach((l, i) => {
           if (!l || now.has(l)) return
           slotted[i] = undefined
@@ -1481,7 +1570,7 @@ void main() { oA = vec4(0.0); oB = vec4(0.0); oC = vec4(0.0); oD = vec4(0.0, 0.0
           worded.delete(l)
           for (const d of drawings.values()) d.layers.delete(l)
         })
-        for (const l of playedNow) {
+        for (const l of now) {
           if (slotOf.has(l)) continue
           const i = slotted.includes(undefined) ? slotted.indexOf(undefined) : slotted.length
           slotted[i] = l
@@ -1491,7 +1580,9 @@ void main() { oA = vec4(0.0); oB = vec4(0.0); oC = vec4(0.0); oD = vec4(0.0, 0.0
         const seeing = visual(plugins)
         packed = pack(slotted, l => ins.get(l) ?? [], seeing)
         gpu!.tableTex = dataTexture(gpu!.three, gpu!.tableTex, packed.table)
-        dirty = playedNow.some(l => !wordsOf(l).length && !seeing(l).ready)
+        // a ribbon breaks by its layer's `every`, which may be another now
+        if (slotted.some(l => l?.ribbon)) strands.changed = true
+        dirty = [...now].some(l => !wordsOf(l).length && !seeing(l).ready)
       }
       // every effect run this frame, those its bursts carry and its landings throw among them, as particle3d
       // runs them: each its layers the first frame it runs, read again when its drivers' play is another, and
@@ -1500,13 +1591,13 @@ void main() { oA = vec4(0.0); oB = vec4(0.0); oC = vec4(0.0); oD = vec4(0.0, 0.0
         if (!fx.layers) {
           fx.play = playOf(fx)
           fx.uses.add(fx.play)
-          const { layers, lamps } = playing(fx.play, fx.name)
+          const { layers, lamps } = playing(fx.play, fx)
           fx.layers = layers
           fx.lamps = lamps
           fx.bursts = fx.layers.map(() => 0)
           fx.last = fx.layers.map(() => 0)
-        } else if (playOf(fx) !== fx.play) relayer(fx)
-        if (dirty || !packed || fx.layers.some(l => !packed!.layer.has(l))) repack()
+        } else if (playOf(fx) !== fx.play || (fx.given && playing(fx.play!, fx).layers !== fx.layers)) relayer(fx)
+        if (dirty || !packed || fx.layers.some(l => !packed!.layer.has(recordOf(l)))) repack()
         if (!fx.root && !fx.carrier) {
           const now = point(fx)
           fx.vel = fx.was ? [0, 1, 2].map(k => ((now[k] ?? 0) - (fx.was![k] ?? 0)) / dt) : [0, 0, 0]

@@ -1,4 +1,5 @@
 // Bakes a game's art: `node --experimental-strip-types scripts/bake.ts <game>` (`yarn bake <game>`)
+// (`yarn bake` alone, in a terminal, asks for the game, scene and skips: `bakePick.ts`)
 // makes every built file the game draws from the library and the scripts beside its art, and writes it
 // into `games/<game>/assets/`. A game has either or both of:
 //   assets/cc0-textures.json   the cc0-textures.com sets it draws, cut into its maps (`cc0.ts`)
@@ -124,8 +125,9 @@ import type { Atlas } from '#plugins/plants3d/plants3d.sim.ts'
 // The parts of a place a bake can leave as they are, `yarn bake <game> [<scene>] --skip <word>,<word>`: `model` the
 // Blender cut and the pack (and the looks and stack made from it), `nav` the ways, `rooms` the rooms and the world,
 // `crowd` the crowd file's clips and bodies, `lightmap` the light bake. world3d's place bake reads them (`tools.skip`,
-// `plugins/world3d/world3d.bake.ts`); every other step of a bake runs whatever is skipped.
-export const SKIPS = ['model', 'nav', 'rooms', 'crowd', 'lightmap'] as const
+// `plugins/world3d/world3d.bake.ts`). `anim` is anim's rig bake (`bakeRig`, `plugins/anim/anim.bake.ts`), its bodies'
+// glbs and the rig's table left as they are. Every other step of a bake runs whatever is skipped.
+export const SKIPS = ['model', 'nav', 'rooms', 'crowd', 'lightmap', 'anim'] as const
 export type Skip = (typeof SKIPS)[number]
 
 // the words of `--skip <list>`, the two taken out of `argv`, so a game's bake file finds its scene at `argv[3]` wherever
@@ -392,6 +394,12 @@ export const bake = async (game: string, root: string, shell: Record<string, str
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  if (process.argv[2] === undefined) {
+    // nothing named: in a terminal the game, scene and skips are asked for (`bakePick.ts`), else the usage
+    if (!process.stdin.isTTY) { console.error('usage: yarn bake <game> [<scene>] [--skip <word>,<word>]'); process.exit(1) }
+    const { pick } = await import('./bakePick.ts')
+    process.exit(await pick(process.cwd(), SKIPS))
+  }
   try {
     // `--skip` read and taken out first, so a word not of SKIPS stops the bake before anything runs
     const skip = skips(process.argv)

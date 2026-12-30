@@ -11,9 +11,8 @@
 //   engine/…                               the engine             engine, rules (engine.ts) or page
 //   games/<game>/<game>.playtest.ts        the playtester's think playtester (`--playtest`)
 //   anything else of the game's (dev.html) the page               page
-// A mod is its own owner, never the plugin whose folder it sits in: shapes3d's mod for mechs, in
-// mech's `plugins/mechs/shapes3d.mechs.ts`, read as mechs' page half on 2026-11-20 while it ate the
-// outpost's frame, every building's height asked of it each time walker asked the ground's.
+// A mod is its own owner, never the plugin whose folder it sits in: shapes3d's mod for walker,
+// `plugins/shapes3d/shapes3d.walker.ts`, is `mod shapes3d.walker`.
 // A millisecond spent in a library (three, a physics wasm), in the browser's own functions or in core's
 // `math` plugin (a library of sin, cos and hypot every plugin calls) is given to the nearest of ours that
 // called it, and kept beside it as `via` (`three` 4.1 ms, `math` 2.0 ms), so render3d's draw is render3d's
@@ -23,8 +22,8 @@
 // hands back { ms, idle, owners: [{ who, group, name, side, ms, via, functions }], chains }, most first;
 // `functions` are the owner's ten costliest by their own time, a library's under its name. `chains` are
 // the call chains the time was spent down, a flame graph in lines: each sample's owners from the
-// outermost in, each hop an owner and the function it was entered by (`kind colossus tick → plugin walker
-// walk → mod shapes3d.mechs height`), the same owner called again within itself one hop; the twenty
+// outermost in, each hop an owner and the function it was entered by (`kind player tick → plugin walker
+// walk → mod shapes3d.walker height`), the same owner called again within itself one hop; the twenty
 // costliest, each with its milliseconds and `self`, what its last hop spent itself.
 
 import fs from 'node:fs'

@@ -17,13 +17,21 @@ test('a view is one picture, what it leaves out filled in, and a list of layers 
     name: 'a-fire', file: '/fx/a.json', sheets: {}, size: [1280, 720],
     view: {
       effect: 'fire', camera: [1, 2, 3], target: [0, 1, 0], fov: 45, preroll: 0.5, off: { fire: [1] }, only: { smoke: [0] },
-      at: [0, 1.2, 0], dir: [0, 1, 0], to: [6, 1.2, 0], scale: 1, seed: 1, from: 'still', stage: true,
+      at: [0, 1.2, 0], dir: [0, 1, 0], to: [6, 1.2, 0], scale: 1, seed: 1, from: 'still', stage: true, drawer: 'particle3d',
     },
   }])
 })
 
 test('a view of no effect is a picture of every effect of its file, the files it lists too, each named for its effect', () => {
   expect(plan([{ file: 'b.json', name: 'sweep', ...at }], '/fx', read).map(s => [s.name, s.view.effect])).toEqual([['sweep-rift', 'rift'], ['sweep-fire', 'fire'], ['sweep-smoke', 'smoke']])
+})
+
+test('a file listed by a path from / is the repo\'s, as the page fetches it', () => {
+  const repo: Record<string, string> = {
+    '/repo/games/g/fx.json': JSON.stringify({ files: ['/plugins/p/p.json'], effects: {} }),
+    '/repo/plugins/p/p.json': JSON.stringify({ effects: { vapour: [{ life: [1, 1] }] } }),
+  }
+  expect(plan([{ file: 'fx.json', ...at }], '/repo/games/g', f => repo[f], '/repo').map(s => s.view.effect)).toEqual(['vapour'])
 })
 
 test('a view the file cannot play throws, naming the view', () => {

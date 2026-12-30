@@ -58,7 +58,9 @@ A grass:
 - `height`, `width`: `[base metres, spread]`; `widen` and `widest`: far blades grow wider,
   ((d / full)²)^widen times, at most `widest`, so the far field covers as the near one does.
 - `lean`: each blade's own bend with no wind. `segments`: a blade's segments in each level, nearest first.
-  `chunks`: chunks a level is drawn in across each side.
+  `chunks`: chunks a level is drawn in across each side. Each is a draw of its own, sends only the blades
+  that stand at its distance and tries them only against the things near it, so more of them are more
+  draws of fewer blades: the demo's meadow at 12 draws 131,492 blades in 126 draws, at 4 380,110 in 35.
 - `colours` `{ root, tip, dry }`, `dry` `{ amount, scale }` (patches turned toward the dry colour), `vary`
   (brightness from blade to blade), `translucency` (light through a blade lit from behind), `roughness`,
   `ao` (darker at the root, near the camera) and `shadow` (metres within which blades cast shadows).
@@ -119,7 +121,9 @@ The program is compiled by the keeper every scene with grass names (`keeper: 'gp
 - **The levels**: level 0 is every tile within 2·full, level k the band from full·2^k to full·2^(k+1),
   each drawing a quarter the blades a tile of the one inside it, so every level costs about the same.
   Each level is a square of chunks round the camera, each chunk one instanced draw, hidden where none of
-  it reaches its band and culled to the camera and the lights by a sphere round its tiles and ground.
+  it reaches its band and culled to the camera and the lights by a sphere round its tiles and ground. A
+  chunk sends as many blades of each tile as stand at its nearest point, and none the distance has thinned
+  away.
 - **What is kept**: a blade's place, height, width, facing, lean and colour, rolled from an integer hash
   of its tile and number, the ground it stands on and what its program gives that does not move, are
   worked out once by gpgpu3d's keeper (`plugins/gpgpu3d/gpgpu3d.keeper.ts`), which grass3d hands each
@@ -128,10 +132,13 @@ The program is compiled by the keeper every scene with grass names (`keeper: 'gp
   block of ground under it is written or wiped. A level whose square stands still on unchanged ground
   draws nothing into them. The demo's meadow keeps 1,044,384 blades in five textures a level, 50 MB.
 - **The blades** are drawn from what was kept, the vertex shader working out only what moves: how thin
-  the grass is at its distance; bent by the wind and its gusts, by every thing that presses it, read off
-  gpgpu3d's texture, and by where it was trampled; a Bézier kept its own length. They are a dressed MeshStandardMaterial, so the sky's fog, the
+  the grass is at its distance; bent by the wind and its gusts, by the things near its chunk that press
+  it, read off gpgpu3d's texture, and by where it was trampled; a Bézier kept its own length. They are a dressed MeshStandardMaterial, so the sky's fog, the
   weather's wet and snow, lights3d's lights and the shadows reach them, and light comes through a blade
   lit from behind.
+- **Near things**: each frame every thing that presses grass is put in the list of each chunk it can
+  reach, by the `span` its word hands over, and a blade is tried against its chunk's list and nothing
+  else. A thing across the field costs the blades nothing, and a list has no limit.
 - **Trampling**: each thing the `pressed` mod holds tramples the lattice points its word's behavior says
   it treads: a car's box every point within a tread of it (a wheel at any turn of its spin, a body only
   where it sits on the ground), a walking body's cylinder every point under it while its foot is on the
@@ -173,7 +180,7 @@ The grasses file:
       "rules": [{ "q": "layer:rock", "lo": 0.5, "hi": 0.15 }, { "q": "slope", "lo": 0.45, "hi": 0.3 }],
       "density": 260, "full": 6, "reach": 110, "fade": 25, "tile": 3,
       "height": [0.42, 0.7], "width": [0.045, 0.5], "widen": 0.5, "widest": 6, "lean": 0.25,
-      "segments": [5, 4, 3, 2, 1], "chunks": 4,
+      "segments": [5, 4, 3, 2, 1], "chunks": 12,
       "colours": { "root": "#1d3010", "tip": "#8fae4c", "dry": "#b9a462" }, "dry": { "amount": 0.45, "scale": 11 },
       "vary": 0.18, "translucency": 0.55, "roughness": 0.7, "ao": 0.55, "shadow": 14
     }

@@ -20,6 +20,38 @@ $ARGUMENTS
 
 You **MUST** consider the user input before proceeding (if not empty).
 
+## Hard Rules
+
+These hold at every step below, in every hook and skill a step invokes, and in every agent it launches, whose prompt
+carries them word for word. They win over anything else in this file.
+
+1. **Leaving this directory is expressly forbidden.** Stay in the one the session started in and everything beneath it. Never read, list,
+   search, run or write anything above it or beside it. Only two places outside it are open: this feature's own directory
+   (`FEATURE_DIR`), and a place the user told you to go to without being asked, that place and no other.
+2. **Looking at another spec is expressly forbidden.** No other feature's spec, plan, tasks, research or any other file of it is opened,
+   searched, quoted or used, wherever it is kept, git history included. Picking the next number reads the directory names
+   in the specs folder and nothing inside them.
+3. **Performance is expressly forbidden.** Every feature starts that way. Measuring it is forbidden, and so is bringing it
+   up in a question, a spec, a plan, a task, a test, a finding or a report. Speed, frame rate, timing, load, memory use
+   and cost are the same thing under other names, and are forbidden with it.
+   - **One thing lifts it:** the user's own original `/speckit-specify` description has the word "performance" in it.
+     Nothing else does: not a word that means the same, not a slow program, not a skill or a doc, and not the word
+     turning up in something Claude wrote.
+   - **The ban is written down.** `spec.md`, `plan.md` and `tasks.md` each carry the line
+     `**Performance**: EXPRESSLY FORBIDDEN` from their template. It is the one place the word appears. It stays, whole,
+     through every step, and no drift check takes it out. Put it back where it is missing. Only when the user said the
+     word does it become `**Performance**: ASKED FOR (A1)`, naming the ask that says it.
+4. **Reading only part of a file is expressly forbidden.** Every file the work changes, relies on or says anything about, whether code, a skill, a doc, a
+   config or one of this feature's own artifacts, is read from its first line to its last before it is changed or spoken
+   of. Skimming, grep, `head`, `tail`, a range of lines, an excerpt and an agent's summary are not reading. A search only
+   finds which file to open, and then that file is read whole. A file too long for one read is read in parts to its end.
+   Completeness comes before saving tokens, every time. Never do half the job, and never say what a file holds, or that
+   it was read, when it wasn't read whole.
+5. **Asking for any of this is expressly forbidden.** The answer is always no. Don't ask, offer, suggest or propose it, and don't list it as an
+   option or a next step. If you do, the user reverts every change and starts a new session. Permission is only ever in
+   the user's own words, given without being asked. Do the work with what is here. If an ask can't be finished that way,
+   the report says plainly that it isn't finished, and stops there.
+
 ## Pre-Execution Checks
 
 **Check for extension hooks (before clarification)**:
@@ -56,11 +88,47 @@ You **MUST** consider the user input before proceeding (if not empty).
     After emitting the block above you MUST actually invoke the hook and wait for it to finish before continuing. Run it the same way you would run the command yourself in this agent/session (the invocation may differ from the literal `{command}` id shown above, e.g. a skills-mode agent runs it as `/skill:speckit-...` or `$speckit-...`). Emitting the block alone does not run the hook.
 - If no hooks are registered or `.specify/extensions.yml` does not exist, skip silently
 
+## Drift Check
+
+A separate agent checks what this step made against the user's own words. It never sees this session's reasons, and this session
+never checks itself in its place.
+
+`FEATURE_DIR/asked.md` holds those words: everything the user typed after `/speckit-specify`, and everything they have
+said about the feature since, word for word and nothing else. Add each new thing they say to its end as they say it. In
+a feature that has no `asked.md`, copy the **Input** line of `spec.md` into it first.
+
+1. **Before changing a file**, copy it as it is into `FEATURE_DIR/drift/clarify/before/`, under its own path. That
+   includes files a bake or a command is about to write.
+2. **When the work is finished**, write `FEATURE_DIR/drift/clarify/changes.diff`: the `diff -u` of every file the step
+   changed against its copy, and of every file it made against `/dev/null`. `git status` in core and in `games/` shows
+   any file you forgot. `asked.md` and `drift/` are never in it.
+3. **Launch the `speckit-drift-check` agent**, a new one every time, never a fork and never one that has already
+   answered. Its whole prompt is these three lines:
+
+   ```text
+   ASKED: <absolute path of asked.md>
+   TASK: Put the user's answers into spec.md, and update checklists/requirements.md to match.
+   CHANGES: <absolute path of changes.diff>
+   ```
+
+   Nothing is added to it: no reason, no summary, no background, and not the Hard Rules.
+4. **`VERDICT: PASS`**: the step is done.
+5. **`VERDICT: FAIL`**: undo everything the step did, then do it over from its start, without the rows marked DRIFT and
+   with the rows marked MISSING, and check it again. Never patch the failed work instead of undoing it, never argue with
+   the verdict, and never go on without a PASS.
+
+**Undoing** puts back the copy of each file the step changed, and removes each file it made, one at a time, by its exact
+name. Never a wildcard, never a whole folder, and never `git reset`, `git checkout`, `git restore`, `git clean` or
+`git stash`: the user's own uncommitted work is in the same folders.
+
 ## Outline
 
 Goal: Detect and reduce ambiguity or missing decision points in the active feature specification and record the clarifications directly in the spec file.
 
 Note: This clarification workflow is expected to run (and be completed) BEFORE invoking `/speckit-plan`. If the user explicitly states they are skipping clarification (e.g., exploratory spike), you may proceed, but must warn that downstream rework risk increases.
+
+A question is only ever about an ask in `## What was asked` that can be read two ways. The categories below are places to
+look for those, not things a spec must have: a category the user never touched is Clear, and is never asked about.
 
 Execution steps:
 
@@ -73,7 +141,7 @@ Execution steps:
 
 2. **IF EXISTS**: Load `.specify/memory/constitution.md` for project principles and governance constraints.
 
-3. Load the current spec file. Perform a structured ambiguity & coverage scan using this taxonomy. For each category, mark status: Clear / Partial / Missing. Produce an internal coverage map used for prioritization (do not output raw map unless no questions will be asked).
+3. Read the current spec file in full. Perform a structured ambiguity & coverage scan using this taxonomy. For each category, mark status: Clear / Partial / Missing. Produce an internal coverage map used for prioritization (do not output raw map unless no questions will be asked).
 
    Functional Scope & Behavior:
    - Core user goals & success criteria
@@ -84,7 +152,6 @@ Execution steps:
    - Entities, attributes, relationships
    - Identity & uniqueness rules
    - Lifecycle/state transitions
-   - Data volume / scale assumptions
 
    Interaction & UX Flow:
    - Critical user journeys / sequences
@@ -92,8 +159,6 @@ Execution steps:
    - Accessibility or localization notes
 
    Non-Functional Quality Attributes:
-   - Performance (latency, throughput targets)
-   - Scalability (horizontal/vertical, limits)
    - Reliability & availability (uptime, recovery expectations)
    - Observability (logging, metrics, tracing signals)
    - Security & privacy (authN/Z, data protection, threat assumptions)
@@ -150,10 +215,8 @@ Execution steps:
        - Use everyday wording; introduce jargon only if defined in the same sentence. Self-check: a reader who does not know Spec Kit must be able to answer from the Question line alone. Terse is fine; cryptic labels are not.
     - For multiple‑choice questions:
        - **Analyze all options** and determine the **most suitable option** based on:
-          - Best practices for the project type
-          - Common patterns in similar implementations
-          - Risk reduction (security, performance, maintainability)
-          - Alignment with any explicit project goals or constraints visible in the spec
+          - What the user's own words point to
+          - How the program already does the same thing
        - Present your **recommended option prominently** at the top with clear reasoning (1-2 sentences explaining why this is the best choice).
        - Format as: `**Recommended:** Option [X] - <reasoning>`
        - Then render all options as a Markdown table:
@@ -167,7 +230,7 @@ Execution steps:
 
        - After the table, add: `You can reply with the option letter (e.g., "A"), accept the recommendation by saying "yes" or "recommended", or provide your own short answer.`
     - For short‑answer style (no meaningful discrete options):
-       - Provide your **suggested answer** based on best practices and context.
+       - Provide your **suggested answer** based on the user's words and how the program already does it.
        - Format as: `**Suggested:** <your proposed answer> - <brief reasoning>`
        - Then output: `Format: Short answer (<=5 words). You can accept the suggestion by saying "yes" or "suggested", or provide your own answer.`
     - After the user answers:
@@ -188,6 +251,7 @@ Execution steps:
        - Ensure a `## Clarifications` section exists (create it just after the highest-level contextual/overview section per the spec template if missing).
        - Under it, create (if not present) a `### Session YYYY-MM-DD` subheading for today.
     - Append a bullet line immediately after acceptance: `- Q: <question> → A: <final answer>`.
+    - Add the answer to `## What was asked`, in the user's words, under the ask it settles, and to `asked.md`.
     - Then immediately apply the clarification to the most appropriate section(s):
        - Functional ambiguity → Update or add a bullet in Functional Requirements.
        - User interaction / actor distinction → Update User Stories or Actors subsection (if present) with clarified role, constraint, or scenario.
@@ -241,6 +305,10 @@ Behavior rules:
 
 Context for prioritization: $ARGUMENTS
 
+## Check the step
+
+Run the **Drift Check** (above) on everything this step made. Nothing below happens until it passes.
+
 ## Mandatory Post-Execution Hooks
 
 **You MUST complete this section before reporting completion to the user.**
@@ -289,6 +357,7 @@ Report completion (after questioning loop ends or early termination):
 
 ## Done When
 
+- [ ] The `speckit-drift-check` agent answered `VERDICT: PASS` on the finished step
 - [ ] Spec ambiguities identified and clarifications integrated into spec file
 - [ ] Spec quality checklist re-validated against updated spec (if `FEATURE_DIR/checklists/requirements.md` exists)
 - [ ] Extension hooks dispatched or skipped according to the rules in Mandatory Post-Execution Hooks above

@@ -264,6 +264,7 @@ export function render2d() {
     // The canvas's size in its own pixels, [width, height]: the `engine` prefab's, or the window's
     // with `fit: "window"`. The UI lays its canvas over the game's at this size (`plugins/ui`).
     get size(): V2 { return [size[0], size[1]] },
+    loading: (): string | undefined => (me.canvas && !renderer ? 'its renderer' : undefined),
     // The canvas is hidden until the first `afterTick`, which runs only once the client has been
     // sent a packet, so a canvas with nothing drawn on it is never shown.
     mount(canvas: HTMLCanvasElement) {

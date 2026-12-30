@@ -14,6 +14,7 @@ const tools = () => ({
     calls.push(args)
     const [, table] = args.slice(args.indexOf('--') + 1)
     fs.writeFileSync(table, JSON.stringify({ idle: { length: 1 } }))
+    fs.writeFileSync(table.replace(/\.json$/, '.poses.json'), JSON.stringify({ aim: { clip: 'idle', frame: 3 } }))
     return ''
   },
   scratch: (name: string) => path.join(dir, 'scratch', name),
@@ -50,6 +51,43 @@ describe('bakeRig', () => {
     const made = JSON.parse(fs.readFileSync(rig, 'utf8'))
     expect(made.table).toEqual({ idle: { length: 1 } })
     expect(Object.keys(made.bodies)).toEqual(['man', 'woman'])
+  })
+
+  it('writes the measured table into baked, leaving the rig as it is', async () => {
+    const before = fs.readFileSync(rig, 'utf8'), baked = path.join(dir, 'hero.rig.baked.json')
+    await bakeRig(tools(), { rig, into: dir, merge: false, baked })
+    expect(JSON.parse(fs.readFileSync(baked, 'utf8')).table).toEqual({ idle: { length: 1 } })
+    expect(fs.readFileSync(rig, 'utf8')).toBe(before)
+  })
+
+  it('writes the poses the export read into poses', async () => {
+    const poses = path.join(dir, 'poses.json')
+    await bakeRig(tools(), { rig, into: dir, merge: false, poses })
+    expect(JSON.parse(fs.readFileSync(poses, 'utf8'))).toEqual({ poses: { aim: { clip: 'idle', frame: 3 } } })
+  })
+
+  it('with anim skipped writes neither baked nor poses', async () => {
+    for (const body of ['man', 'woman']) fs.writeFileSync(path.join(dir, `${body}.glb`), body)
+    const baked = path.join(dir, 'hero.rig.baked.json'), poses = path.join(dir, 'poses.json')
+    await bakeRig({ ...tools(), skip: new Set(['anim'] as const) }, { rig, into: dir, merge: false, baked, poses })
+    expect(calls).toHaveLength(0)
+    expect(fs.existsSync(baked) || fs.existsSync(poses)).toBe(false)
+  })
+
+  it('with anim skipped runs nothing and leaves the glbs and the rig as they are', async () => {
+    for (const body of ['man', 'woman']) fs.writeFileSync(path.join(dir, `${body}.glb`), body)
+    const before = fs.readFileSync(rig, 'utf8')
+    const glbs = await bakeRig({ ...tools(), skip: new Set(['anim'] as const) }, { rig, into: dir, merge: true })
+    expect(calls).toHaveLength(0)
+    expect(glbs).toEqual([path.join(dir, 'man.glb'), path.join(dir, 'woman.glb')])
+    expect(fs.readFileSync(rig, 'utf8')).toBe(before)
+    expect(fs.readFileSync(path.join(dir, 'man.glb'), 'utf8')).toBe('man')
+  })
+
+  it('with anim skipped throws, naming the glb the folder has not got', async () => {
+    fs.writeFileSync(path.join(dir, 'man.glb'), 'man')
+    await expect(bakeRig({ ...tools(), skip: new Set(['anim'] as const) }, { rig, into: dir, merge: false })).rejects.toThrow('woman.glb; bake it once without that skip')
+    expect(calls).toHaveLength(0)
   })
 
   it('throws, naming the rig, when it names no bodies', async () => {

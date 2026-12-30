@@ -69,7 +69,7 @@ this page feel it?
   menu's cursor, a HUD's flash, a setting such as the volume or rebound keys. It never goes up the
   wire and no rule reads it. It lives in the actor or plugin that draws it, or in the store when it
   must outlive a scene (`building-the-hud`). The feedback of the seat's own press is read off its own
-  `player` row, which is already on this page the frame after the key: a sound the seat's thing
+  `player` row, which on `index.html`, and on a page that runs ahead, answers the frame after the key: a sound the seat's thing
   raises is raised `from` its player row and rides on it (`voiced`, `plugins/audio`), a hit flash
   reads the row's health, a camera follows the row's place. None of it waits on another row.
 - **Another seat's doings** come off rows, since only the server knows they happened: its car, its
@@ -79,14 +79,16 @@ Never a row for what only this page feels, and never local state for what the se
 
 ## The pages
 
-Every game has the same two pages, line for line but the files they import:
+Every game has the same two pages, as `yarn new-game` writes them, but for the files they import:
 
 - `index.html`: the truth in this tab, over a `loopback`, stepped by the page's clock, with no
   prediction and no lag: a press lands on the next step in the same tab. It calls `page.input()`, steps,
   then `page.frame(owed / dt)`, so every renderer draws between the last two steps.
-- `client.html`: one seat on `<game>.server.ts`, `tap(dial(url), wire => predict(link(wire), file,
-  import.meta.url, mount))`, calling `page.input()` then `await page.frame(now)` each frame. Every scene
-  a seat plays in gives `world.predict`, so the page runs it ahead and draws between steps.
+- `client.html`: one seat on `<game>.server.ts`, `tap(dial(url), wire => view(link(wire), file,
+  import.meta.url, mount))`, calling `await page.frame()` each frame: it draws the server's packets, and a
+  press shows a round trip after the key. A game whose page runs the scene ahead wraps `predict` in place
+  of `view` and calls `page.input()` then `await page.frame(now)` (`games/demo_gamepads/client.html`), and
+  each scene that gives `world.predict` is run ahead and drawn between steps (`going-multiplayer`).
 - `dev.html` is the one page that is the game's own: a testbed, any readout, any number of seats.
 
 A cpu driver, a network panel, a readout, two panes: `dev.html`, never `index.html` or `client.html`.
@@ -104,7 +106,8 @@ Ask in this order. The first yes is the home.
    the game's `assets/`. A plugin's fixed numbers are `world.<plugin>`, always, whichever half
    reads them and whether the plugin has a row or not. A prefab is the starting value of a row's
    changing fields and nothing else; a plugin with no row, or one only its browser half reads,
-   has no prefab. Fixed data is never put in `prefabs`, even where no row is ever made from it.
+   has no prefab, but for render3d, environment3d and the store, which read their numbers off theirs
+   and not off `world`. Fixed data is never put in `prefabs`, even where no row is ever made from it.
    A catalogue, a cue table, a level's cast, a size, a rate: fixed, so on `world`, never on a row
    or a prefab, however convenient the row is to reach. A game's own plugin has no numbers of its
    own: they are the definitions of the kinds whose rows it is handed. Where a seat starts is never
@@ -188,7 +191,8 @@ Each line is the rule; the skill named carries the whole of it.
   may know that game's). It imports from `engine/` and other addons, never from `games/`.
   (`building-a-plugin`, `going-multiplayer`, `persisting-players`.)
 - Page: mounts things. No rule, number, readout, listener or scene name. Every line of a page
-  is the same in every game but the file names it imports. `dev.html` is the one exception.
+  is the same in every game but the file names it imports, and whether `client.html` wraps `view` or
+  `predict` (The pages). `dev.html` is the one exception.
   (`starting-a-game`, `publishing-a-game`.)
 - Testbed: `dev.html`, beside `index.html`, is where a game is played to find something out, and
   the one place a shortcut is allowed: it enters any scene, overrides any value, in the page's own
@@ -330,6 +334,8 @@ Systems your game shares:
 Checking it:
 
 - `proving-a-game`: tests, bots, the simulator, replay, playing it.
+- `good-webviews`: opening a game. One wait, ended by the page's own word that it has loaded or failed
+  (`window.__loading`), no guess, no timeout, no window.
 - `using-the-dev-page`: the game's `dev.html` testbed, every part of it: the basic page, the `stats`
   frame rate, the profiler hooks, overrides, the panel, live tuning, wrapping plugins, the camera,
   time, errors, readouts, bots and networks, as the game pages do them.
@@ -408,7 +414,8 @@ Using a plugin, the whole of one top-level plugin in one place, `using-<plugin>`
 - Can this fixed data ride on the row because the row is easy to reach? No: `world`, the
   definition or a data file. A row is copied to every seat every step.
 - Can a plugin with no row, or only a browser half, keep its fixed numbers in a prefab? No:
-  `world.<plugin>`. A prefab is what a row starts as, and holds only what changes.
+  `world.<plugin>`. A prefab is what a row starts as, and holds only what changes. Only render3d,
+  environment3d and the store read theirs off a prefab.
 - Should every game move to `control` so input mapping is everywhere? No: a game moves when it wants
   its player to rebind, and `bind` stays for the rest.
 - Can a game's rebound keys go on a row or be sent to the server? No: they are the store's, the page's.

@@ -1,6 +1,6 @@
 ---
 name: using-supershader3d
-description: Use in core, or any clone of it, whenever supershader3d, pro-ng or world3d comes up - drawing a 3D scene in the library's pro-ng looks (one shader, every material behind one switch, at most three draw calls), the looks file (`<name>.looks.json`, `world.supershader3d.looks`, `materials`, `calls`, `settings`, `needs`, `pictures`), baking it (`yarn bake <game>`, the bake's `looks` tool, pro-ng's `build.mjs`, `packLooks`, `scripts/pack-looks.ts`), a material or a look (`materials.json`, `pro-ng/material/looks/<look>.js`), tagging geometry with `lookId`, `lookInfo` and the slots `s0`-`s3`, a shapes3d or solids `look` paint, a terrain3d `look` ground layer, a glowing material and the glowmap, the course table (`courses`, `csCourses`), world3d's place (`world.world3d.place`, its parts glb, looks, clips, shapes3d, nav, hollows, effects, crowd, its catalogue entries, its mods for supershader3d, shapes3d, nav3d, lod3d and npc3d, its clips and people), and a pro-ng kit thing or scene in a game with no world3d.
+description: Use in core, or any clone of it, whenever supershader3d, pro-ng or world3d comes up - drawing a 3D scene in the library's pro-ng looks (one shader, every material behind one switch, at most three draw calls), the looks file (`<name>.looks.json`, `world.supershader3d.looks`, `materials`, `calls`, `settings`, `needs`, `pictures`, `stack`), baking it (`yarn bake <game>`, the bake's `looks` tool, pro-ng's `build.mjs`, `packLooks`, `scripts/pack-looks.ts`), a material or a look (`materials.json`, `pro-ng/material/looks/<look>.js`), tagging geometry with `lookId`, `lookInfo` and the slots `s0`-`s3`, a shapes3d or solids `look` paint, a terrain3d `look` ground layer, a glowing material and the glowmap, the course table (`courses`, `csCourses`), world3d's place (`world.world3d.place`, its parts glb, looks, clips, shapes3d, nav, hollows, effects, crowd, its catalogue entries, its mods for supershader3d, shapes3d, nav3d, lod3d and npc3d, its clips and people), and a pro-ng kit thing or scene in a game with no world3d.
 ---
 
 # Using supershader3d
@@ -19,8 +19,7 @@ are where to read more.
 - **A look** is one file, `pro-ng/material/looks/<look>.js`: its settings (`params`), the pictures it reads, its GLSL
   `body` that fills a `Look` struct (colour, roughness, metalness, height, normal, cavity, glow, clear coat, sheen,
   thin film, light through), and optionally a `vertex`, a `shadow` (which puts it in the relief call) and
-  `seeThrough`. 251 looks, 8 of them reading a photo texture (`concrete`, `fast_stone`, `garage_slab`, `rock`,
-  `tarmac`, `timber`, `wall_stone`, `wall_wood`), counted 2026-11-09; the rest are noise and arithmetic.
+  `seeThrough`. Most read no picture: they are noise and arithmetic.
 - **A material** is a look and the settings it gives over the look's own, and a flat colour for the debug view. pro-ng's
   own scenes take theirs from `pro-ng/materials.json`. A game's bake can name any look with any settings.
 - **`compose.js`** takes a scene's materials and writes the GLSL of each draw call: every material's body as
@@ -31,11 +30,12 @@ are where to read more.
   `pro-ng/build.mjs <scene> <out>` cuts a scene into every file a game boots from: `<name>.glb` (every mesh, each
   vertex its material's number and slots, packed by `pack.mjs`, which keeps the attributes gltfpack drops),
   `<name>.looks.json` and its pictures in `looks/`, `.clips.json`, `.shapes3d.json`, `.terrain3d_layers.json`,
-  `.hollows.json`, `.effects.json`, `.hairs.json` (the hair each kit thing grows and the part it grows on),
+  `.hollows.json`, `.areas.json`, `.effects.json`, `.pictures.json`, `.interactions.json`, `.spaces.json`, `.hairs.json` (the hair each kit thing grows and the part it grows on),
   `.fabrics.json` (the cloth each hangs and its pins), `.nav.json` and `.crowd.json`. For a kit item, the bake's
   `items` tool reads its effects, hairs and fabrics files and item3d burns, grows and hangs them on every copy of
   the item (`plugins/item3d/README.md`). The library's `stronghold/build.mjs` compiles a
-  solver's run into a pro-ng scene and then runs the same steps (demo_world3d's village, tavern and hills).
+  solver's run into a pro-ng scene and then runs the same steps (demo_world3d's light lab), and writes the place's
+  `.rooms.json` and `.world.json` too.
 
 A game never loads the library. Its bake reads the library and writes files into the game's `assets/`, and the game
 ships those. A look changed in the library reaches a game only when the game is baked again (`yarn bake <game>`).
@@ -50,7 +50,7 @@ whole pro-ng place. A scene with no world3d uses supershader3d the same way: a l
 |---|---|---|---|
 | materials of its own choosing, on blocks, posts, paths, ground, its own meshes | the bake's `looks` tool | shapes3d and solids' `look` paints, terrain3d's `look` layers, its own tagged geometry | `games/demo_supershader3d` |
 | a pro-ng kit thing or scene that stands still | pro-ng's `build`, then `packLooks` or the `looks` tool | a plugin of the game's own that reads the glb (demo_lights3d's `prong`) | `games/demo_lights3d`, `glow` scene |
-| a whole pro-ng place: walked on, routed over, its things moving, its people | pro-ng's (or stronghold's) `build`, every part copied in | world3d | `games/demo_world3d`, `games/demo_library` |
+| a whole pro-ng place: walked on, routed over, its things moving, its people | world3d's `bakePlaces`, on a stronghold solver's run | world3d | `games/demo_world3d` |
 
 A scene has one looks file. Every material it draws is in it, whichever route made it.
 
@@ -76,8 +76,18 @@ export default async ({ looks }: Tools) => {
 `materials` are in the order their numbers count (a vertex's `lookId`). The tool composes them with the library's
 `compose.js`, moves every setting into the settings table (`packLooks`), cuts every picture the looks read to 1024
 square WebP into `pictures` (downloading its cc0-textures set into the library first when it is missing), and
-writes `out`. List each picture in the scene's catalogue by its `asset` name: a colour picture plain, every other
-with `"space": "linear"`, each `"wrap": "repeat"` and `preload`ed (`games/demo_supershader3d/main.scene.json`).
+makes them one KTX2 array, `<scene>.pictures.ktx2`, in `pictures` (`<scene>` is `out`'s name less `.looks.json`), and
+writes `out` with that array as its `stack`. List the stack in the scene's catalogue by its `asset` name,
+`<scene>_pictures`; without it supershader3d throws:
+
+```json
+"main_pictures": { "type": "texture", "url": "/games/<game>/assets/looks/main.pictures.ktx2", "preload": true }
+```
+
+The pictures themselves are not listed: with a `stack` they are never asked for. Looks that read no picture have no
+stack and need no entry. `tools.looks` hands the file back, so a bake can write the entry itself
+(`games/demo_item3d/assets/demo_item3d.bake.ts`). `games/demo_supershader3d/main.scene.json` lists the pictures and
+not the stack, so do not copy its catalogue.
 
 Then draw in it:
 
@@ -104,12 +114,13 @@ looks again with the `looks` tool to add a material only its people wear: the gl
 its looks file lists them (the order its vertices count them), then the new ones. A looks file straight out of pro-ng
 holds `uniforms` in place of `settings`; one shipped as it is must go through `packLooks` (`scripts/pack-looks.ts`)
 first. `bakeLooks` of `plugins/supershader3d/supershader3d.bake.ts` does that, copies the pictures and makes the
-stack, as demo_world3d's bake calls it; the plugin's README says how.
+stack, and `listStack` beside it puts the stack in the catalogue; the plugin's README says how.
 
 The glb is drawn by the game's own plugin, `games/demo_lights3d/plugins/prong/prong.plugin.ts`, loaded by `shipped`:
 `mesh(glb)` reads the glb's node `pro-ng` (its extras' `vertex`: the meshes, each shader input's attributes, each
 input's default), puts every mesh in one geometry, and groups its triangles by call. It refuses a glb whose kit
-moves: only world3d plays a skin, its animations and morph targets.
+moves (a skin, morph targets). A kit thing that moves is drawn, and its clips played, by item3d as an item
+(`plugins/item3d/README.md`) or by world3d as part of a place.
 
 What only world3d gives:
 
@@ -118,17 +129,17 @@ What only world3d gives:
   one of those looks and no world3d throws `supershader3d has no behavior for the shared texture courses`, unless a
   plugin of the game's own delivers `courses` through `world.supershader3d.mods.behaviors` (it exports
   `behaviors(plugins)` → `{ courses: plugins => texture }`, as `plugins/world3d/world3d.supershader3d.ts` does).
-- **Moving kit**: the skin, the clips, the morph targets.
 - **The place's other files**: walk shapes, the nav graph, the hollows, the effects, the people.
 
 ### A place: world3d
 
 world3d (`plugins/world3d/`, its header in `world3d.sim.ts`) is a pro-ng place in a scene. The place is no row: its
-one row, the `world3d` actor, spawns the place's people on its first step. The scene names the place, and world3d
-hands each file pro-ng wrote for it to the plugin that uses it, so nothing of the place is wired by hand.
+one row, the `world3d` actor, spawns the place's people, animals and bugs on its first step and holds the state of its
+usable things. The scene names the place, and world3d hands each file of it to the plugin that uses it, so nothing of
+the place is wired by hand.
 
-`world.world3d.place` is the place's name as pro-ng's build names it (`smallville.town`, `tavern.art`). Every part is
-a catalogue entry named `<place>.<part>`, each `preload`ed:
+`world.world3d.place` is the place's name as the build names it (`lightlab.art`). Every part (`PARTS` in
+`world3d.sim.ts`, and the four last rows here) is a catalogue entry named `<place>.<part>`, each `preload`ed:
 
 | Part | Entry | Who reads it |
 |---|---|---|
@@ -140,30 +151,35 @@ a catalogue entry named `<place>.<part>`, each `preload`ed:
 | `nav` | `json` | nav3d, through world3d's `graphs` mod, as the graph `place` |
 | `hollows` | `json` | lod3d, through world3d's `hollows` mod: no grass, tree or stone inside a building |
 | `crowd` | `json` | the `world3d` actor, which spawns a row of `world.world3d.people` for each person, and npc3d's `loiter` and `transfer` behaviours through world3d's `behaviors` mod |
+| `hairs` | `json` | world3d's browser half, and hair3d, which grows it on world3d's wearers through world3d's `skins` mod |
+| `interactions` | `json` | the `world3d` actor and world3d's browser half: the kit things a player can use |
+| `spaces` | `json` | motion3d, through world3d's `spaces` mod: the kit things that offer a body an activity |
+| `pictures` | `json` | world3d's browser half, and decal3d through world3d's `sources` mod: the pictures the kit hangs |
+| `decals` | `json` | decal3d: the looks of those pictures |
+| `animals`, `bugs` | `json` | the `world3d` actor, which spawns them; there only where the place has some |
+| `rooms` | `json` | world3d's browser half: the rooms, which it draws and lights by where the camera is |
+| `areas` | `json` | world3d's browser half: what is too far off to draw |
+| `world` | `json` | world3d: the place's look, sky, lights and distances, and `holds`, what the place has in it |
 
-The browser half reads `glb`, `clips` and `effects` on its first tick, and supershader3d reads `looks`. The others
-are read only where the scene names world3d in that plugin's mods, or has the `world3d` actor. The scene's side:
+A place whose catalogue has no `<place>.world` is not drawn, and world3d warns. A stronghold run's build writes one; a
+bare pro-ng scene's (`pro` in the bake) does not.
 
-```json
-"world3d": { "place": "smallville.town", "people": "person" },
-"supershader3d": { "mods": { "looks": "world3d", "behaviors": ["world3d"] } },
-"shapes3d": { "mods": { "shapes": ["world3d"] } },
-"nav3d": { "mods": { "graphs": ["world3d"] } },
-"lod3d": { "mods": { "hollows": ["world3d"] } },
-"npc3d": { "mods": { "behaviors": ["world3d"] } }
-```
+**The scene's side.** A scene lists `world3d` in its `plugins` and names `world.world3d.place`; the catalogue is the
+bake's. world3d fills in the rest as the scene loads (`world3d.scenemanager.ts`, from `world3d.scene.json`): the mods of
+supershader3d, shapes3d, nav3d and lod3d, the plugins it needs, and for each thing `holds` names, people among them,
+that thing's plugins, mods, prefabs and actors. A value the scene gives stands over world3d's. `world.world3d.off` lists
+what to leave out.
 
-with `world3d` in `plugins` after supershader3d and particle3d, as demo_world3d's scenes list it. For the people: the
-`world3d` actor, its prefab `{ "peopled": false }`, and `world3d` in the scene's sim.
+**The bake.** `games/demo_world3d/assets/demo_world3d.bake.ts` lists its places in `PLACES` and calls world3d's
+`bakePlaces` (`plugins/world3d/world3d.bake.ts`), which builds each place, copies every part in, gives the crowd's
+verbs and people the game's clips and bodies, makes the looks file (`bakeLooks`, or the `looks` tool where the place is
+given `materials` of the game's own), writes `world.world3d.place` and an entry for every part, lists the stack with
+`listStack`, and lays the place's flatten into its terrain3d field's `layers`. A new world3d game copies that bake's
+shape.
 
-**The bake writes the scene's side.** `games/demo_world3d/assets/demo_world3d.bake.ts` builds each place, copies every
-part in, renames the crowd's clips and models to the rig's names, makes the looks file the game's with
-supershader3d's `bakeLooks` (the pack, the pictures, the stack), writes `world.world3d.place` and an entry for every part
-(`PARTS`, `world3d.sim.ts`), lists the stack with `listStack`, and lays the place's flatten into the terrain3d field's `layers`. A new world3d game copies that bake's shape.
-
-**Clips.** A kit thing that moves (a tavern's ceiling fan) is part of the one mesh, skinned. Each clip of the clips
+**Clips.** A kit thing that moves (a ceiling fan) is part of the one mesh, skinned. Each clip of the clips
 file whose `start` is `on` plays from the moment the place is built. A game starts and stops one by its thing's name
-and its own, `plugins.world3d.clip('tavern/tavern fan', 'spin', true)`, `false` to stop it.
+and its own, `plugins.world3d.clip('<thing>', '<clip>', true)`, `false` to stop it.
 
 **The course table.** `plugins.world3d.courses(three)` is one float texture, a row for each thing and look that
 courses it; the place's rows are written into it as the place is built. supershader3d binds it as `courses`.
@@ -174,9 +190,10 @@ courses it; the place's rows are written into it as the place is built. supersha
   hands out.
 - `plugins/supershader3d/supershader3d.solids.ts`, `.terrain3d.ts`, `.lights3d.ts`, `supershader3d.glowmap.ts`: its
   mods and the glowmap.
-- `plugins/world3d/world3d.sim.ts` (the parts, the people, the scene's side), `world3d.plugin.ts` (the place, the
-  course table, the clips, the effects), `world3d.place.ts` (the glb and the clips unpacked), and its mods beside them.
+- `plugins/world3d/world3d.sim.ts` (the parts, the people), `world3d.plugin.ts` (the place, the
+  course table, the clips, the effects), `world3d.place.ts` (the clips made to play), `world3d.scenemanager.ts` (what it
+  gives a scene), and its mods beside them. The glb is unpacked by `plugins/supershader3d/supershader3d.glb.ts`.
 - `scripts/bake.ts` (the `looks` tool) and `scripts/pack-looks.ts`.
 - The library's `pro-ng/README.md`, `pro-ng/ONE-SHADER.md`, `pro-ng/material/LOOKS.md`, `pro-ng/build.mjs`.
 - The games: `demo_supershader3d` (materials only), `demo_lights3d` (a kit thing and a dancer outside world3d,
-  glowing), `demo_world3d` (places), `demo_library` (pro-ng's builds and materials drawn through world3d).
+  glowing), `demo_world3d` (a place).

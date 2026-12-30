@@ -1,13 +1,13 @@
 ---
 name: numerically-solving-balance
-description: Use in core, or any clone of it, when a game has several things that should be different but fair - racers, cars, fighters, classes, weapons, units, characters, builds - and their numbers have to be chosen so each has a clear strength, pays for it with a weakness, and every one is still worth picking. It covers balancing by playing the game's own rules numerically instead of by formula or by hand: a headless round played in a process of its own, an inner solver that finds each build's best clean play (canyonracer's corner solver), knobs read as shares of their ranges under one budget, a locked personality knob per thing, searching for the build nearest the designer's own numbers that hits one target outcome within a margin, the survey pass that finds the target every thing can reach, and the report by segment that shows where each strength pays. Triggers on "balance", "make them fair", "every car usable", "Mario Kart stats", "stat budget", "tradeoffs", "personality", "tier list", "one is too strong", "nobody picks X", "tune the roster", "same lap time", "solve the numbers".
+description: Use in core, or any clone of it, when a game has several things that should be different but fair - racers, cars, fighters, classes, weapons, units, characters, builds - and their numbers have to be chosen so each has a clear strength, pays for it with a weakness, and every one is still worth picking. It covers balancing by playing the game's own rules numerically instead of by formula or by hand: a headless round played in a process of its own, an inner solver that finds each build's best clean play, knobs read as shares of their ranges under one budget, a locked personality knob per thing, searching for the build nearest the designer's own numbers that hits one target outcome within a margin, the survey pass that finds the target every thing can reach, and the report by segment that shows where each strength pays. Triggers on "balance", "make them fair", "every car usable", "Mario Kart stats", "stat budget", "tradeoffs", "personality", "tier list", "one is too strong", "nobody picks X", "tune the roster", "same lap time", "solve the numbers".
 ---
 
 # Numerically solving balance
 
 ## What is being solved
 
-A roster of things that should feel different and be equally good: eight podracers, a set of
+A roster of things that should feel different and be equally good: eight racing cars, a set of
 fighters, a class list, a garage of cars. Each has a few knobs (push, top speed, handling, braking;
 damage, range, speed, health). The job is to choose every knob of every thing so that:
 
@@ -26,8 +26,7 @@ game**, thousands of times, with no screen, and searching.
 
 ## The method
 
-Worked through on canyonracer (`games/canyonracer` and its `assets/open/corners.ts`).
-Every piece below is a step a game's balance solver needs.
+Every piece below is a step a game's balance solver needs. The examples are a racing game's.
 
 ### 1. One round, played headless, the same every time
 
@@ -37,18 +36,17 @@ a wave. The same inputs must give the same result every run, or no search conver
 
 Play each round in a node process of its own. The loader keeps each file it read for the life of its
 process, and a physics library holds a world per truth until it is collected; a fresh process reads
-the data as it now stands and leaks nothing. In canyonracer one 35 second lap plays in 0.4 seconds of
-wall time, so a search of hundreds of builds is minutes, not hours. Time one round before planning the
-search; never estimate it.
+the data as it now stands and leaks nothing. Time one round before planning the search; never estimate
+it.
 
 A round returns what happened: its outcome (the lap's time) and, where it failed, where and how (the
 crash, its place, its speed), which is what the next step searches on.
 
 ### 2. An inner solver: every build at its best clean play
 
-A build is not judged by how a fixed AI happens to drive it. A fast pod driven like a slow one crashes;
+A build is not judged by how a fixed AI happens to drive it. A fast car driven like a slow one crashes;
 a slow one driven like a fast one wastes its strength. So before a build is scored, an inner solver
-finds the best play **that build** can make: canyonracer's corner solver plays a lap, and at every
+finds the best play **that build** can make: a racing game's corner solver plays a lap, and at every
 crash lowers the speed allowed through the corner it crashed in, a binary search between a speed that
 crashed and one that held, the earliest corner on the lap first, until a whole lap runs clean. Since
 slowing always fixes an understeer crash, it always ends.
@@ -57,16 +55,15 @@ Whatever the game is, the inner solver is the thing that turns "these numbers" i
 played as well as they can be": the corners a racer brakes for, the range a fighter keeps, the moment a
 unit retreats. It is solved per build, and kept with the build, since the game's AI plays from it.
 
-Some builds cannot be played clean at all (in canyonracer, low braking and low handling come off one
-jump too fast to land, however slow they take the corners before it). Such a build is **infeasible**;
+Some builds cannot be played clean at all (a car with low braking and low handling may come off
+a jump too fast to land, however slow it takes the corners before it). Such a build is **infeasible**;
 the search skips it and says why. Read a few of those failures yourself: they tell you whether it is the
 build that cannot work or the inner solver that is missing a move.
 
 ### 3. Knobs as shares of ranges, one budget
 
-Each knob has a range in the roster's data file (canyonracer: `ranges` in
-`assets/pod/podracers/podracers.json`). A knob's value is read as its **share** of its range, 0 at the
-low end, 1 at the high. Every thing's shares add up to the same **budget** (canyonracer: 2 out of 4
+Each knob has a range in the roster's data file. A knob's value is read as its **share** of its range, 0 at the
+low end, 1 at the high. Every thing's shares add up to the same **budget** (2, say, with 4
 knobs). A strength in one knob is paid for in the others, in units every knob shares.
 
 The ranges are the design: they say what "slow" and "fast" mean in this game. A knob whose range is too
@@ -86,7 +83,7 @@ The search's goal is **not** the fastest build. The fastest build of every thing
 of the space, and the roster collapses. The goal is: an outcome within a **margin** of one **target**,
 the same for every thing, and among the builds that get there, the one **nearest the designer's own
 numbers** (the distance between their shares). The target and margin are numbers in the solver's data
-file (canyonracer: `target` and `margin` in `assets/open/corners.json`).
+file.
 
 Search in order of distance from the designer's numbers, and stop at the first build that hits: with
 the free knobs stepped `step` apart and the last knob making up the budget, that is a few dozen builds
@@ -97,15 +94,15 @@ for each thing, and things are searched in parallel, one a core.
 The target is not guessed. Run the search once with a margin of 0, so no build hits and every thing
 plays its whole grid, and have the report print each thing's fastest and slowest outcome. The target
 lies in the window every thing can reach: from the slowest of their fastest to the fastest of their
-slowest (canyonracer: 49.7 to 55.2 s; the target 52 s, its middle). A thing whose window misses the
+slowest. Its middle is a good target. A thing whose window misses the
 others' is a design fact to report, not something to hide by moving the target.
 
 ### 7. Report by segment, so the strengths can be seen
 
-An equal total says nothing about personality. Split each round into segments (canyonracer: the
-stretches between the gates) and report each thing's time over each against the field's mean. Each thing
+An equal total says nothing about personality. Split each round into segments (a lap's
+stretches between gates) and report each thing's time over each against the field's mean. Each thing
 should be ahead somewhere and behind somewhere else, and where it is ahead should match its personality:
-the top-speed pods gain on the plains, the handling pods through the twisting stretch. A thing ahead
+the top-speed cars gain on the straights, the handling cars through the twisting stretch. A thing ahead
 everywhere or behind everywhere is unbalanced however its total reads.
 
 The report is one table: each thing, its personality, every knob (the locked one marked), its shares'
@@ -113,16 +110,16 @@ sum (proving the budget), its outcome, and its segments with their difference fr
 
 ### 8. Keep what was found
 
-Each thing's found build is written into the game's definitions, and its inner solution (canyonracer's
-corners) into the data file the game's AI reads. The game then plays exactly what was measured.
+Each thing's found build is written into the game's definitions, and its inner solution (a racer's
+corner speeds) into the data file the game's AI reads. The game then plays exactly what was measured.
 
 ## What to watch in the result
 
 - **Twins**: two things locked on the same knob can land on nearly the same build and the same segment
-  profile (canyonracer: Slagjaw and Overlord). Their personalities need a second difference, in their
+  profile. Their personalities need a second difference, in their
   own numbers or their locked knob.
 - **Degenerate play**: a build can hit the target by crawling through one hard segment and flying the
-  rest (canyonracer: Longhaul at 8.5 m/s through one jump). It is legal and it is fair, and it may not
+  rest. It is legal and it is fair, and it may not
   be fun; the segment report is where it shows.
 - **Weak personalities**: the things locked on one knob all at the slow end of the survey window means
   that knob's range buys too little.
@@ -138,5 +135,5 @@ the definitions and the data files the game already reads. It runs the game's re
 real scene, never a copy of them.
 
 It is "done" when every thing hits the target within the margin, every locked knob is its own value,
-every budget sums the same, the segments show each thing ahead and behind, and the race has been played
+every budget sums the same, the segments show each thing ahead and behind, and a round has been played
 in the game and watched.

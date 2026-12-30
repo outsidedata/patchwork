@@ -23,11 +23,19 @@
 //                cooldown   seconds: it grants the tag `cooldown.<name>` that long, and does not start while it is on
 //                blocked    tags that stop it starting while any is on
 //                delivery   `{ reach }`, metres: the nearest body in front of the user within that reach, at the
-//                           clip's blow; `{ bolt, range }`: a volley3d round of the pattern `bolt` fired at the
-//                           user's target, or the nearest body in front within `range`, at the clip's blow;
+//                           clip's blow; `{ spell }`: the spell3d spell of that name, cast by its own `key`, which
+//                           is the ability's `press`;
 //                           `{ radius }`, metres: every body within that many metres of the user, at the clip's
 //                           blow; `{ self: true }`: the user itself, at the clip's blow
-//                effects    the effects applied to what it lands on
+//                           `{ touch: { <clip>: [effect] } }`: every body the fist, shin or blade of the clip it
+//                           strikes with touches, once a swing, or for an arcade weapon every body in front and
+//                           in its reach (`world.rpg3d.mods.swung`), each clip that may play for the ability giving
+//                           the effects it puts on what it hits, or `*` those of any clip not given;
+//                           `{ gun: { rounds } }`: every body a round of the gun the user's class holds meets, that
+//                           many rounds a press, with no clip of the body's (guns3d's, through `rpg3d.guns3d.ts`)
+//                           `{ bow: { draw } }`: the body an arrow of the bow the user's class shoots meets, let go
+//                           once the bow has been drawn that many seconds (archer3d's, through `rpg3d.archer3d.ts`)
+//                effects    the effects applied to what it lands on (none for `touch`, whose clips give them)
 //   cues       `{ <tag>: <particle3d effect> }`, what a body looks like while it has a tag (the page half's)
 //   cap        `{ <attribute>: <attribute> }`: an attribute's base is kept between 0 and the one named here
 //              (health by maxHealth); one not named is kept at 0 or over
@@ -60,6 +68,7 @@
 //                               its cooldown, or too little of an attribute its cost names.
 //   commit(w, row, ability)     the ability started: its cost taken and its cooldown put on.
 //   receive(w, row, ability, by)  every effect of the ability put on the row.
+//   touched(w, row, ability, clip, by)  every effect the `touch` ability gives for that clip put on the row.
 //   abilityOf(w, name), fileOf(w)  the file's ability of that name, and the file.
 //   blowAt(rig, body, clip)     when the clip's blow lands, seconds in: the frame on which the fastest of its hands
 //                               and feet moves furthest, read off the rig's measured `ends` (a punch's fist, a
@@ -72,7 +81,7 @@ import * as math from '#plugins/math/math.sim.ts'
 
 export type Modifier = { attribute: string; add?: number; multiply?: number; plus?: { attribute: string; times: number } }
 export type Effect = { duration: 'instant' | 'timed' | 'until'; for?: number; every?: number; modifiers?: Modifier[]; tags?: string[] }
-export type Delivery = { reach: number } | { bolt: string; range: number } | { radius: number } | { self: true }
+export type Delivery = { reach: number } | { spell: string } | { radius: number } | { self: true } | { touch: Record<string, string[]> } | { gun: { rounds: number } } | { bow: { draw: number } }
 export type Ability = { press?: string; clip?: string; cost?: Record<string, number>; cooldown?: number; blocked?: string[]; delivery: Delivery; effects: string[] }
 export type AbilitySet = { abilities?: string[]; effects?: string[] }
 export type File = { effects: Record<string, Effect>; abilities: Record<string, Ability>; cues: Record<string, string>; cap: Record<string, string>; abilitySets: Record<string, AbilitySet> }
@@ -203,6 +212,13 @@ export function receive(w: W, row: Row, name: string, by: number) {
   for (const e of abilityOf(w, name).effects) apply(w, row, e, by)
 }
 
+export function touched(w: W, row: Row, name: string, clip: string, by: number) {
+  const d = abilityOf(w, name).delivery
+  const effects = 'touch' in d ? d.touch[clip] ?? d.touch['*'] : undefined
+  if (!effects) throw new Error(`gas3d: ${name} touched ${row.kind} with ${clip}, and its delivery's touch gives no ${clip}`)
+  for (const e of effects) apply(w, row, e, by)
+}
+
 export function giveSet(w: W, row: Row, name: string): Handles {
   const s = fileOf(w).abilitySets[name]
   if (!s) throw new Error(`gas3d: the file has no ability set ${name}`)
@@ -245,7 +261,8 @@ const blows = new WeakMap<object, Map<string, number>>()
 export function blowAt(rig: { ends?: Record<string, Record<string, any>> }, body: string, clip: string): number {
   let times = blows.get(rig)
   if (!times) blows.set(rig, (times = new Map()))
-  const had = times.get(clip)
+  const key = `${body} ${clip}`
+  const had = times.get(key)
   if (had !== undefined) return had
   const e = rig.ends?.[body]?.[clip]
   if (!e) throw new Error(`gas3d: the rig measures no ends of ${clip} for ${body}; bake it`)
@@ -257,7 +274,7 @@ export function blowAt(rig: { ends?: Record<string, Record<string, any>> }, body
       if (step > best) { best = step; at = i / e.fps }
     }
   }
-  times.set(clip, at)
+  times.set(key, at)
   return at
 }
 

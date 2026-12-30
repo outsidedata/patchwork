@@ -12,7 +12,7 @@ A scene names world3d in `plugins` and its place in `world.world3d.place`, and t
 Before the scene boots, scenemanager hands it to world3d's scene mod (`world3d.scenemanager.ts`), with no line of
 the scene asking (`addons/scenemanager/scenemanager.json`). The mod reads the place's world file, which the bake
 wrote, and lays under the scene the blocks of `world3d.scene.json`: `always`, and each block the world file's
-`holds` names (`people`, `animals`, `bugs`, `things`, `hair`, `lights3d`), the ones the place has. Each block gives
+`holds` names (`people`, `animals`, `bugs`, `things`, `spaces`, `hair`, `decals`, `lights3d`, `physics`, `terrain3d`, `ocean3d`, `lod3d`), the ones the place has. Each block gives
 plugins, each before or after another, `world` lines, prefabs, actors and the kinds of the sim. The world file's
 `sky` and `time` give the sky. The bake writes `holds` from what the place has, so a place that gains people gets
 the people block the next time it is baked.
@@ -57,6 +57,10 @@ body in its rig. A place with no people needs no table: its verbs are not checke
 
 world3d reads the crowd file once the bake has filled it in: `verbs` as `{ id, type, clips }`, and `people` as
 `{ person, model, chains, activities? }`, `model` the body the game draws them by.
+
+A scene can cap how many people of a word are spawned with `world.world3d.caps`, `{ <person>: <most> }`, e.g.
+`{ "stripper": 4 }`: the first `<most>` of that word in the crowd file are spawned. A word it does not name, or no
+`caps`, is not capped.
 
 ### Animals and bugs
 
@@ -124,7 +128,7 @@ A look is the same set of values wherever it comes from:
 - `exposure`: the frame's exposure is multiplied by this.
 - `ambient`: the colour and strength of world3d's own ambient light.
 - `sky`: the share of the sky's and sun's light that gets in.
-- `fog`: the fog's colour and density.
+- `fog`: the fog's colour and density. A colour of `sky` is the sky's own at its horizon, whatever the time and the weather.
 - `grade`: a tint over the picture, its saturation and its contrast.
 
 A solver gives a room its own look through `lighting(where, at, look)` (`stronghold/src/lib/util/lighting.mjs`), an
@@ -151,14 +155,18 @@ Rooms, lamps and areas are culled apart, each by its own numbers, so a game can 
 `culled().lamps` counts the spawns shining, not, and casting; `culled().lightmaps` names the rooms drawn by their
 light maps.
 
+`lamps()` is every lamp of the place: each spawn whose effect has a lamp layer, by its effect's name and its index in
+the effects file's `spawns`, with its live particle3d effect. Writing that effect's `drivers` drives that lamp alone, so
+a game changes one lamp's tint, brightness or reach at runtime.
+
 ### The sky's light let in
 
 The sky's own key light, the sun or the moon (the sky plugin's mod, `skydome3d.world3d.ts`), let in through the
 windows and outside doors of the room the camera stands in, drawn by shadow3d's `room` part (`world3d.shadow3d.ts`,
 `room`). While the camera is in a room with `outside`, world3d's `letIn` hands shadow3d that room's shape,
 `sunbeam.reach` and the key light's colour; shadow3d fits a box of its map to the room and `reach` metres back toward
-the sky, and lights the room alone by it. world3d's `still()`, up when the place is built and each time what it draws
-changes, is its `still` mod for shadow3d, which draws its far part again on it. world3d gives every scene shadow3d
+the sky, and lights the room alone by it. world3d's `still()`, up when the place is built, each time what it draws
+changes and when a door comes to rest, is its `still` mod for shadow3d, which draws its far part again on it. world3d gives every scene shadow3d
 (What a scene gives), unless its `off` names it.
 
 ### On the dev page
@@ -184,6 +192,55 @@ again when it comes back) and no hair. What the rooms draw is decided as before;
 The reach is the world's `areas.reach`, metres. world3d's panel holds it as a slider running across the whole place, and the god view boxes each area kept
 in blue and each dropped in red. `culled().areas` is `{ tested, kept, dropped }`.
 
+## A place in pieces
+
+A place too big for one glb is baked in pieces: its root solver places the hint `w3d_pieces`
+(`pieces(at)`, the library's `stronghold/src/lib/util/pieces.mjs`), one line in its walk beside its `w3d_world`. The cut
+then writes one glb for each solver the root placed, with everything under it, and one for what the root placed itself,
+`<place>.<n>.glb`, `n` its area's number, in place of `<place>.glb`. Each of those areas says `piece: true` in
+`<place>.areas.json`, and the bake names each glb in the catalogue, `<place>.glb.<n>`. A `w3d_pieces` in a solver under the
+root does nothing. Every other file is the whole place's, one each. The light lab is baked so, nine glbs, a room each.
+
+world3d loads every piece and draws each as a mesh of its own, at most three draw calls a piece, with the one set of
+materials and the one skeleton. Nothing else changes: the rooms, lamps and areas are culled by the same rules, worked out
+once for the place, and each piece's index holds what of it is drawn. `culled()` is all of them added up.
+
+## Physics
+
+A place has physics when its root solver places the hint `w3d_physics` (`physics(at, settings)`, the library's
+`stronghold/src/lib/util/physics.mjs`), one line in its walk beside its `w3d_world`, its settings from the solver's
+`rules.mjs`: `box3d`, which is `world.box3d`'s, and `plane`, how `thick` the place's planes are. A `w3d_physics` in a solver
+under the root does nothing.
+
+The bake reads it from the place's nav file, adds `physics` to the world file's `holds`, writes the settings there as
+`box3d`, and gives the planes of the place's shapes file their `look`. The `physics` block of `world3d.scene.json` gives the
+scene box3d and box3dvehicle: the place is solid by shapes3d's `fixed` mod and the land by terrain3d's `ground`, the chunks
+within `chunk.around` of each body. A game's cars are its own, `world.box3dvehicle.vehicles`. The light lab has physics.
+
+## Trees, rocks and shrubs
+
+A solver says what lod3d scatters round its place in one file of its folder, `<solver>.lod3d.json`, beside its
+`<solver>.terrain3d.json` where it has one. A solver without the file has no lod3d of its own. It holds `world.lod3d`'s
+own fields (`rings`, `layers`, `budget`, `hollows`, `widest`, `remember`: `plugins/lod3d/README.md`), and `items`, the
+kit item each row of its `item` layers is, as an items sheet gives it:
+
+```json
+{ "rings": [250, 800, 2400], "budget": 2, "hollows": 16,
+  "items": { "pinyon": { "kind": "nature/moab/plants/pinyon", "lod": true } },
+  "layers": { "trees": { "on": ["land"], "rows": { "pinyon": {} }, "cell": 40, "spacing": 16, "seed": 71, "density": 0.35,
+                         "size": [0.8, 0.6], "item": { "shells": 2, "card": 0 } } } }
+```
+
+The bake copies it as `<place>.lod3d.json`, builds its items into `lod3d/` beside it with their materials in the place's
+looks file, copies there each model a layer's `mesh.asset` names (`<asset>.glb` beside the solver's file), catalogues them
+all and adds `lod3d` to the world file's `holds`. An item with `"lod": true` is photographed for its card, so the
+library's kit runtime (`yarn pro-ng:runtime`) must be running. The game lists none of it by hand.
+
+As the scene loads, the mod lays the file under `world.lod3d` and its items under `world.item3d.items`, and lists lod3d,
+item3d and instances3d. A value the scene gives itself stands: `"lod3d": { "layers": { "trees": { "density": 0.1 } } }`
+changes that one number. `"off": ["lod3d"]` leaves it all out. The layers stand on terrain3d's land, the solver's or the
+game's. Only the solver the place is baked from is read, not one it placed. The light lab has such a file.
+
 ## Light maps
 
 A place whose world gives `lightmap` has each room lit once, at `yarn bake`, by the lamps standing in that room, into a
@@ -191,8 +248,11 @@ light map of its own. The bake (`world3d.lightbake.ts`) gives each triangle to t
 `facing` along its normal, then `roomAt`); a triangle in no room, the outside of the house, is not baked and is lit by
 the sky. Each room's triangles are unwrapped by xatlas into one light map. In a headless Chrome on the GPU
 (`world3d.lightbake.page.ts`) it traces rays through a BVH of every triangle (`world3d.bvh.ts`): each of the room's
-lamps' light as three lights it, with a soft shadow, and ambient occlusion with a reach. It writes, each file but the
-index compressed with zstd:
+lamps' light as three lights it, with a soft shadow, and ambient occlusion with a reach. A room's lamps are every lamp
+of every effect placed in it, those inside the effects an effect is made of among them, each with the `near` it has on
+the page (particle3d's `NEAR` where it gives none) and at the middle of its flicker. An effect with a lamp the bake does
+not light (a spot, or a number that is a driver) is named in a warning and none of its lamps is baked: the page lights
+them live. It writes, each file but the index compressed with zstd:
 - `<place>.lightmap.json`, the index (version 3), with `width` and `height`, the largest room's picture;
 - `<place>.lightmap.bin`, the meshes' split, its picture coordinates in 16 bits;
 - `<place>.lightmap.<n>.bin`, room n's picture: `width` × `height` texels, four half floats each, its light in rgb (up
@@ -206,10 +266,13 @@ The light is light alone, no material in it: a pixel multiplies it by its own co
 (`world3d.lightmap.ts`), each lamp of a room with a light map carries that light map's number (particle3d's
 `lightmap`), and lights3d leaves the lamp's light off the surfaces its light map draws. Every room world3d draws (the
 camera's room and those `rooms.hops` steps out, or outdoors every room, none past `rooms.distance`) is drawn by its
-light map: the page holds `kept` rooms' pictures at once, each a layer of one texture, the camera's room first, and
-lets go of the room longest undrawn when another needs its place. A room's picture is fetched once, when it is given a
+light map: the page holds `kept` rooms' pictures at once, each a layer of one texture, the camera's room first (outdoors,
+the rooms nearest the camera), and lets go of the room longest undrawn when another needs its place, never one drawn
+this frame. A room's picture is fetched once, when it is given a
 place, and until it lands the room is lit by its lamps. People and everything that moves are lit by the room's lamps
-all along. A light map the index lists that is not there stops the page, naming it. Changing a lamp means baking again.
+all along, and what they stop of a casting lamp's light is taken off its light map (lights3d's `lights3dStopped`), so
+a person's shadow falls on a baked wall. The maps hold direct light alone, nothing bounced; the doors stand in them as
+the bake found them, shut or open; and a baked lamp's flicker shows on what moves, not on the walls. A light map the index lists that is not there stops the page, naming it. Changing a lamp means baking again.
 
 | `lightmap` | |
 |---|---|
@@ -233,7 +296,7 @@ is in world3d.
 
 - **In the kit.** A kind's `<kind>.interactions.json` gives its states, the clip that brings each in, the word a player
   is shown (`Open`, `Shut`), the state each goes to when used and how far off it can be used. Its `.py` appends the
-  point it is used from, and its `_clips` bones move it, skinned into the place's one glb: no draw call is added
+  point it is used from, and its `_clips` bones move it, skinned into the place's glb (its piece's, in a place in pieces): no draw call is added
   (pro-ng's KIT.md, "Interactions").
 - **In the bake.** pro-ng writes `<place>.interactions.json`, every usable thing with its bones' pivots and moves, and
   ties each walk shape a bone carries to that bone (`bone` in the shapes file). `interactions` is a part of `PARTS`, so
@@ -246,6 +309,13 @@ is in world3d.
   by their whole names. `interact` on the trigger uses each of its targets with it, each from where it stands, and a
   target is never offered, on the server or in the ui. demo_world3d's lightlab has one: its lever room's lever opens
   and shuts both its doors.
+- **Doors on the walk.** Where a solver cuts a door and names the door item standing in it, its door-cutting code
+  writes `world3d_door`, the door's whole name, in the data of the door's two walk places, `outside the <door>` and
+  `inside the <door>`, the only way the walk crosses that doorway. nav3d hands it on the step (`nav3d.npc3d.ts`), and an
+  NPC about to walk from one of the door's places to the other asks world3d's `door` mod (`world.npc3d.mods.door:
+  'world3d'`, `world3d.npc3d.ts`): `opening` in `world3d.sim.ts` uses the door where it is not opening, and hands back
+  the seconds until it stands open, open being the state its start state goes to. A link's target door is used on its
+  own; its trigger and the trigger's other targets are left as they are. A door the interactions file has not throws.
 - **On the page.** world3d holds each thing's clip at the row's `t`, and its ui mod shows `E Open` over the thing the
   seat's body faces: the row its `player` row holds, or the `player` row itself where it holds none (mech's player
   holds a contractor or a mech; its USE hands that body to `interact`).
@@ -262,6 +332,36 @@ with `ui` in `plugins` after `world3d`, and the player's act calling `interact(w
 the prompt offers by.
 
 A carried walk shape turns only about up. box3d's statics and nav3d's ways do not follow a thing that moves.
+
+## Spaces
+
+A kit thing can offer a body motion3d's activities where it stands: a ledge, a chair, a cold room. Nothing about any
+one kind is in world3d.
+
+- **In the kit.** A kind's `<kind>.spaces.json` gives its space, a shapes3d kind's own keys (`shape`, `activities`,
+  `priority`, `data`, `points`) in its own frame, and its `.py` appends it as it builds (pro-ng's KIT.md, "Spaces").
+- **In the bake.** pro-ng writes `<place>.spaces.json`, every thing that offers one with where its zero stands.
+  `spaces` is a part of `PARTS`, so every game's bake copies and catalogues it with no change of its own, and a place
+  with a space holds `spaces`.
+- **In the scene.** `world3d.scene.json`'s `spaces` block names world3d's mod for motion3d, `world.motion3d.mods:
+  { spaces: ['world3d'], faces: ['world3d'] }` (`world3d.motion3d.ts`), joined after the scene's own: `spaces` is
+  each thing's space, worked out as shapes3d works out a row's of the same kind standing there, its id
+  `world3d:<whole name>`; `faces` is the upright sides of the place's walk boxes, as shapes3d hands a solid box
+  row's, so a body vaults and climbs them. A scene whose own rows offer spaces too names shapes3d beside it,
+  `spaces: ['shapes3d']`.
+
+demo_motion3d's `solved` is main's yard baked so, every station where main stands it, offering motion3d what main
+offers at every one (`demo_motion3d.sim.test.ts`).
+
+## Pictures
+
+A kit thing can hang a picture: a poster on a wall (the library's `modern/pictures/decal`), a photo in a frame. The kit
+item names it by a word (`Picture: "foo"`); the library holds no picture. The game owns the pictures and maps each word
+to one of its files in its decals table, `assets/<game>.decals.json` (`{ "foo": "decals/foo.png" }`), which its bake's
+`game` names as `decals`, beside `verbs` and `rig`. The bake writes the place's `pictures` part (decal3d's marks) and
+`decals` part (decal3d's looks), names each word's file `picture-<word>` in the catalogue, and stops on a word the
+table does not map. A place that hangs any holds `decals`, which gives its scene decal3d pressing them onto the walls
+through world3d's `sources` mod (`world3d.decal3d.ts`). demo_world3d's sun room hangs two, `foo` and `bar`.
 
 ## Lighting overrides
 
@@ -335,7 +435,11 @@ its speed) while the game goes on as it was, every choice world3d makes (the roo
 room's look, the sky's light let in) still made from the chase camera, and the player standing still. Over everything it draws
 a green box round the room world3d says the camera is in, a yellow one round each other room it is drawing, and,
 while the sky's light is let into a room, an arrow from the sky into that room in the sky's colour, and a white
-circle outline at every landmark of the place's crowd, animals and bugs. Ticked, it also turns on nav3d's lines of the
+circle outline at every landmark of the place's crowd, animals and bugs, and a mark at every light on the game's scene,
+in its colour and dashed while it is off: a small three-ring star at each, a point light's reach as three rings, a
+spot's cone and its inner cone (where its penumbra starts) out to its reach (5 m when it has none), a rectangle's outline
+at its size with a metre out of its lit face, a directional light's arrow along its light, and a square round each
+that casts shadows. `marks().lights` lists them. Ticked, it also turns on nav3d's lines of the
 scene's graphs; unticked, it turns them off. The function handed back
 also carries `god(on)`, `godAt(at, look)` and `marks()` for a script.
 
@@ -352,7 +456,7 @@ demo_world3d uses it.
 
 A stronghold solver becomes a scene of demo_world3d (`games/demo_world3d/`) in five files and one bake. Name the solver's key (`mansion`, `rome/countryside`, `winterfell/tavern`) and the scene's name (the folder and the `.scene.json`'s name, the key's last word is the usual one). The diner is the copy to follow: `diner.scene.json`, `diner.sim.ts`, `assets/diner/diner.field.json`, its line in `PLACES` and its entry in the manager.
 
-The bake is world3d's own, `world3d.bake.ts`. A game's bake holds its places, one entry each, and one call, `bakePlaces(tools, game, places, process.argv[3])`, the way it holds one call to anim's `bakeRig`: `game` is its assets folder, its url, and for a place with people its verbs table and rig (demo_plants3d's conservatory and shop have neither). `bakePlaces` bakes every entry, or with a scene on the command (`yarn bake <game> <scene>`) that scene's alone, by `bakePlace`. Which files a place has, which of them are copied and which the catalogue names, comes from world3d's own parts (`PARTS`, `ROOMS`, `AREAS` in `world3d.sim.ts`, by `files`), so a part added to world3d reaches every game's bake with no line of the game's changed. An entry giving `materials` has the game's own materials composed into the place's looks file after the place's. `--skip` leaves parts of every place exactly as they are in the game's folder: `yarn bake <game> [<scene>] --skip model,nav,rooms,crowd,lightmap`, any of the five. `model` is the Blender cut and the pack, and the looks and stack made from them (the glb, looks, clips, shapes3d, hollows, effects, hairs, interactions, areas and terrain layer). `nav` is the ways. `rooms` is the rooms and the world. `crowd` is the crowd file's clips and bodies. `lightmap` is the light bake. A skipped part's files must already be in the game. The library's build runs only the steps the rest need, and none when model, nav and rooms are all skipped. The scene files and the field are written every time. demo_world3d's bake is the one to follow: `PLACES`, `GAME` and the call.
+The bake is world3d's own, `world3d.bake.ts`. A game's bake holds its places, one entry each, and one call, `bakePlaces(tools, game, places, process.argv[3])`, the way it holds one call to anim's `bakeRig`: `game` is its assets folder, its url, and for a place with people its verbs table and rig (demo_plants3d's conservatory and shop have neither). `bakePlaces` bakes every entry, or with a scene on the command (`yarn bake <game> <scene>`) that scene's alone, by `bakePlace`. Which files a place has, which of them are copied and which the catalogue names, comes from world3d's own parts (`PARTS`, `ROOMS`, `AREAS` in `world3d.sim.ts`, by `files`), so a part added to world3d reaches every game's bake with no line of the game's changed. An entry giving `materials` has the game's own materials composed into the place's looks file after the place's. `--skip` leaves parts of every place exactly as they are in the game's folder: `yarn bake <game> [<scene>] --skip model,nav,rooms,crowd,lightmap,anim`, any of the six. `model` is the Blender cut and the pack, and the looks and stack made from them (the glb, looks, clips, shapes3d, hollows, effects, hairs, interactions, areas and terrain layer). `nav` is the ways. `rooms` is the rooms and the world. `crowd` is the crowd file's clips and bodies. `lightmap` is the light bake. `anim` is anim's rig bake, which the game's bake calls after its places (`bakeRig`, `plugins/anim/README.md`): the bodies' glbs and the rig left as they are. A skipped part's files must already be in the game. The library's build runs only the steps the rest need, and none when model, nav and rooms are all skipped. The scene files and the field are written every time. demo_world3d's bake is the one to follow: `PLACES`, `GAME` and the call.
 
 1. **Run the solver alone first**, from the library: `node stronghold/tree.mjs <key>`. Its listing says `solver`, `kit`, `thing` or `none` for every placed thing. A `none` is a key with no solver and no leaf (`stronghold/leafs/<key>.leaf.json`): pro-ng's compiler refuses it, `pro-ng has no kind for N placed things`, and nothing after it runs. Every `none` needs a solver or a leaf before the bake can pass. A placeholder leaf, `{ "kit": "placeholder", "size": [w, d, h] }`, does for a room or a thing whose kit item is not made (stronghold-solver skill, Placeholders). This is the library's work, never a workaround in the game.
 2. **`games/demo_world3d/<scene>.scene.json`**: a copy of `diner.scene.json` with its name changed everywhere (`diner` to the scene's name). It holds the loader catalogue, the `world.world3d` row, and every other plugin's numbers. The bake writes `world.world3d.place` and the catalogue's entries for the place's files, so leave those as the copy has them. Every other world3d line comes from `world3d.scene.json` (What a scene gives, above), so the copy needs none. The place's root solver gives `w3d_world` (The world, above); copy the light lab's `WORLD` from its `rules.mjs`.

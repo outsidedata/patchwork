@@ -444,6 +444,7 @@ export function plants3d() {
     plant: (name: string) => plantOf(sheet!, sheetName, name, words!),
     again: () => { version++ },
     asked: () => asking.size,
+    loading: (): string | undefined => (asking.size ? `${asking.size} plants` : undefined),
     parts: (row: number) => kept.get(row)?.laid.parts ?? [],
     states: (row: number) => kept.get(row)?.laid.states ?? [],
     affects(row: number, job: string, id: number): { ids: number[] } | { why: string } {

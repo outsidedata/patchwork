@@ -4,7 +4,7 @@
 //   rules  `[{ name, who, record, concept, criteria, say, remember, choices, actions }]`, Ruskin's rules:
 //            who        the kind of the one speaking
 //            record     the speaker's record within that kind (its row's `record`, `plugins/rpg3d`)
-//            concept    what is being answered: `hello` when a player starts talking, else the concept of the
+//            concept    what is being answered: `hello` when a player uses the speaker, else the concept of the
 //                       choice the player picked
 //            criteria   conditions every one of which must hold for the rule to match, each on the query:
 //                         a factsdb condition (`rpg3d.facts.ts`'s `holds`) on the player's facts, or the place's
@@ -22,27 +22,29 @@
 //                         `reward`: `{ quest }`, the quest turned in to the speaker (`rpg3d.quests.ts`'s `reward`)
 //                         `vendor`, `trainer`, `enchanter`: `{}`, the speaker's shop (`rpg3d.vendor.ts`), the
 //                         recipes it teaches (`rpg3d.crafting.ts`) or its enchants (`rpg3d.enchanting.ts`) open to the
-//                         player: its row's `serving` `{ what, with }`, until it is closed or the player is out of
-//                         reach of the speaker
+//                         player: its row's `serving` `{ what, with }`, until it is closed or the use of the
+//                         speaker is over
 // A query is a concept asked of one speaker. Of the rules of the speaker's kind and record and that concept whose criteria all
 // hold, the one with the most criteria answers, Ruskin's best match; of several with as many, one is picked with the
 // truth's die. No rule matching, the talk ends.
 //
 // A `player` row's `talking` is null, or `{ with, rule, line, choices }`: the row it talks to, the rule that answered,
-// the line said, and the choices it may pick. Its acts call these:
-//   start(w, me, reach)   the nearest row of a kind the rules name within `reach` metres across the ground asked
-//                         `hello`; nothing when none is.
+// the line said, and the choices it may pick.
+//
+// Walking up to a speaker and using it is closeup3d's (`plugins/closeup3d`): which one is nearest, its reach, the
+// prompt over it, the camera, and the use ending once the speaker is gone or out of reach. Talk has none of that. Its
+// word for closeup3d's offers, `speaker` (`rpg3d.closeup3d.ts`), and the hero's acts call these:
+//   speakers(w)           every row of a kind the rules name.
+//   answers(w, me, speaker, concept)  whether a rule of the speaker's answers that concept for the player.
+//   hello(w, me, speaker) the speaker asked `hello`: the talk started.
 //   choose(w, me, i)      the choice `i` of what was said asked of the same speaker.
-//   end(me)               the talk over.
-//   step(w, me, reach)    once a step: the talk over once its speaker is gone or further than `reach`.
-//   serving(w, me, what, reach)  the speaker serving the player that service, while it does and is within reach.
+//   serving(w, me, what)  the speaker serving the player that service, while it does and is there.
 //   speaker(w, id)        the row of that id of a kind the rules name, while it is there.
 // `talker` is the rule of a kind that only stands and is talked to: a crowd3d person (`world.crowd3d.kinds`) its
 // prefab stands on its clip. One that is a vendor (`rpg3d.vendor.ts`) has its stock stepped, its prefab giving
 // `clock` 0 and `stock` {}.
 import type { Kind, Row, W } from '#engine/engine.ts'
 import { json } from '#plugins/loader/loader.sim.ts'
-import * as math from '#plugins/math/math.sim.ts'
 import { holds, write } from './rpg3d.facts.ts'
 import { apply, tags, value } from './rpg3d.gas3d.ts'
 import { accept, reward } from './rpg3d.quests.ts'
@@ -80,9 +82,15 @@ function criterion(w: W, me: Row, c: string): boolean {
   return holds(w, me, c)
 }
 
+// The speaker's rules for the concept whose criteria all hold for the player.
+const matching = (w: W, me: Row, speaker: Row, concept: string): Rule[] =>
+  rulesOf(w).filter(r => r.who === speaker.kind && r.record === speaker.data.record && r.concept === concept && r.criteria.every(c => criterion(w, me, c)))
+
+export const answers = (w: W, me: Row, speaker: Row, concept: string) => matching(w, me, speaker, concept).length > 0
+
 // Ruskin's best match: of the speaker's rules for the concept whose criteria all hold, the one with the most.
 function best(w: W, me: Row, speaker: Row, concept: string): Rule | undefined {
-  const matched = rulesOf(w).filter(r => r.who === speaker.kind && r.record === speaker.data.record && r.concept === concept && r.criteria.every(c => criterion(w, me, c)))
+  const matched = matching(w, me, speaker, concept)
   if (!matched.length) return undefined
   const most = Math.max(...matched.map(r => r.criteria.length))
   const top = matched.filter(r => r.criteria.length === most)
@@ -115,7 +123,7 @@ function ask(w: W, me: Row, speaker: Row, concept: string) {
   me.data.talking = { with: speaker.id, rule: r.name, line, choices: r.choices } satisfies Talking
 }
 
-const gap = (a: Row, b: Row) => math.hypot(a.data.pos[0] - b.data.pos[0], a.data.pos[2] - b.data.pos[2])
+export const speakers = (w: W): Row[] => [...new Set(rulesOf(w).map(r => r.who))].flatMap(kind => w.all(kind))
 // The row of that id of a kind the rules name, while it is there.
 export const speaker = (w: W, id: number): Row | undefined => {
   for (const kind of new Set(rulesOf(w).map(r => r.who))) {
@@ -129,20 +137,15 @@ const speakerOf = (w: W, me: Row): Row | undefined => {
   return t ? speaker(w, t.with) : undefined
 }
 
-// The speaker serving the player that service, while it does and is within `reach`.
-export function serving(w: W, me: Row, what: Serving['what'], reach: number): Row | undefined {
+// The speaker serving the player that service, while it does and is there.
+export function serving(w: W, me: Row, what: Serving['what']): Row | undefined {
   const s = me.data.serving as Serving | null
   if (!s || s.what !== what) return undefined
-  const r = speaker(w, s.with)
-  return r && gap(me, r) <= reach ? r : undefined
+  return speaker(w, s.with)
 }
 
-export function start(w: W, me: Row, reach: number) {
-  let near: Row | undefined
-  for (const kind of new Set(rulesOf(w).map(r => r.who))) for (const r of w.all(kind)) {
-    if (gap(me, r) <= reach && (!near || gap(me, r) < gap(me, near))) near = r
-  }
-  if (near) ask(w, me, near, 'hello')
+export function hello(w: W, me: Row, speaker: Row) {
+  ask(w, me, speaker, 'hello')
 }
 
 export function choose(w: W, me: Row, i: number) {
@@ -151,18 +154,6 @@ export function choose(w: W, me: Row, i: number) {
   const speaker = speakerOf(w, me)
   if (!c || !speaker) return
   ask(w, me, speaker, c.concept)
-}
-
-export function end(me: Row) {
-  me.data.talking = null
-}
-
-export function step(w: W, me: Row, reach: number) {
-  const sv = me.data.serving as Serving | null
-  if (sv && !serving(w, me, sv.what, reach)) me.data.serving = null
-  if (me.data.talking === null) return
-  const s = speakerOf(w, me)
-  if (!s || gap(me, s) > reach) me.data.talking = null
 }
 
 export const talker: Kind = {

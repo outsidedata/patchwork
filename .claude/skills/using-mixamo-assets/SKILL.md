@@ -21,7 +21,8 @@ Every script named here is in `scripts/` beside this file. Blender is
 The bake's settings, `BLENDER`, `PATCHWORK_LIBRARY`, `PATCHWORK_CLIPS` (the clip collection, else
 `~/troupe-collection`) and `GLTFPACK`, come from the shell, else from
 `.env` at the repo's root, copied from `.env.example`, which lists them with their defaults. `yarn
-health` runs each one and says the fix for any that fails.
+health` runs Blender and gltfpack, looks for the library's folder, and says the fix for any that fails;
+it does not look at `PATCHWORK_CLIPS`.
 
 ## 1. Inspect the FBX before anything
 
@@ -44,8 +45,9 @@ The rig file's `bodies` is `{ <model entry>: "<fbx under the library>" }`. The l
 `characters/<name>/<name>.fbx` in it, one folder each: `farmer_woman`, `farmer_man`, `farmhand`,
 `mechworker`, `soldier`, `soldier_woman`, `xbot` (Mixamo's X Bot, meshes `Alpha_*`) and `ybot` (Y Bot,
 `Beta_*`). A new body is put there first. To swap a body, point its existing key at the new FBX; the
-kind, the catalogue entry, the glb path and every scene keep their names. To add one, add a key, a
-`model` entry of that name in `world.loader.assets`, and a `world.anim.kinds.<kind>` naming it.
+kind, the catalogue entry, the glb path and every scene keep their names. To add one, add a key to the rig's `bodies`
+and a `world.anim.kinds.<kind>` naming it: the scene names the rig once, as a loader `rig` entry, and the loader gives
+each body as `<word>.glb` beside the rig (`plugins/loader/README.md`). A scene never lists a body or its glb.
 
 ## 2b. A new kind that walks and is animated
 
@@ -102,7 +104,7 @@ const rig = path.join(import.meta.dirname, 'player.rig.json')
 await bakeRig(tools, { rig, into: import.meta.dirname, merge: true })
 ```
 
-`into` is the folder the loader `model` entries read the glbs from. `merge: true` is for a rig anim plays
+`into` is the rig file's own folder: the loader's `rig` entry reads each body as `<word>.glb` beside the rig. `merge: true` is for a rig anim plays
 by (it writes the table back into the rig); `false` for a rig only crowd3d plays clips from, whose table
 is dropped. `playable(rig, who, clips)` and `drawable(rig, who, body)` stop the bake, naming `who`, for a
 clip or a body a solver's file names that the rig does not have. A game that still has the two lines of
@@ -123,9 +125,8 @@ name kept, translations at 20 bits; the header of `anim.export.py`), so a log li
 `PACK <out.glb> raw=<bytes> packed=<bytes> meshes=<names>` follows each body's export, and a glb
 whose `asset.generator` is not `gltfpack` was not made by this bake. The packing needs the native
 gltfpack 1.3 or later (`GLTFPACK`, else `gltfpack` on the PATH; the npm build in `node_modules` is
-never used), which `yarn health` checks. A game that bakes its rigs from a script of its own
-(`games/farm/assets/xbot.mjs`, `games/fighters/assets/fighter.mjs`) runs this export and
-`merge-table.mjs`, and packs nothing itself; a game's `<game>.bake.ts` calls `bakeRig` instead. `merge-table.mjs` writes the table into the rig in the rig's own layout (one-space
+never used), which `yarn health` checks. A game that bakes its rigs from a script of its own runs this
+export and `merge-table.mjs`, and packs nothing itself; a game's `<game>.bake.ts` calls `bakeRig` instead. `merge-table.mjs` writes the table into the rig in the rig's own layout (one-space
 indent, every array of plain values on one line); a plain `JSON.stringify` rewrites the whole file.
 Beside the table it writes what the export left next to `table.json`: the bodies' measured bones
 (`table.ends.json`) into `ends`, their blades' grips (`table.grips.json`) into `grips`, what each
@@ -171,14 +172,14 @@ Blender -b --factory-startup --python scripts/refit_prop.py -- \
 It poses both bodies on the clip's first frame as the bake does and prints the `at` and `turn` that
 keep the prop's turn in the world and its offset from the bone. three.js's `'XYZ'` is Blender's
 `'ZYX'`; the script converts both ways. Write the new numbers into every scene that holds the kind's
-`anim` table (in mech: training, defense, night, highlands).
+`anim` table.
 
 ## 4b. Hair, a cape, and what meets the body
 
 A bald Mixamo body gets its hair from hair3d, and a cape or a ribbon from fabric3d, with nothing
 modelled for either:
 
-- Hair: `world.hair3d.mods: { skins: ['anim'], behaviors: ['render3d'] }` and a hairs file whose
+- Hair: `world.hair3d.mods: { skins: ['anim'], behaviors: ['render3d'], keeper: 'gpgpu3d' }` and a hairs file whose
   `kinds` lists the kind anim draws the row as. A hair's `on` names the body's skinned mesh and bones:
   the X Bot's scalp grows on `Alpha_Surface`, on the `Head` bone's skin (`using-hair3d`).
 - A cape: `world.fabric3d.mods.sources: ['anim']` and a fabric pinned `on` a bone, a prop or an empty
@@ -193,8 +194,8 @@ modelled for either:
 Look at the body in a gym scene: the game's own scene with the bodies standing from the first step,
 render3d's camera (`prefabs.render3d.camera` `at`/`look`, world metres) a few metres in front of them
 at eye height, and nothing that moves the camera: no `player`, no seat's vehicle, no HUD.
-`games/mech/gym.scene.json` and `gym.sim.ts` are such a scene, entered at
-`dev.html?tab&scene=gym`. A body put in the scene's `actors` with `grounded` true stands on the
+`games/demo_fight3d/jolt.scene.json` and `jolt.sim.ts` are such a scene, one X Bot standing, entered at
+`dev.html?scene=jolt`. A body put in the scene's `actors` with `grounded` true stands on the
 ground on its first step. A chase or cockpit camera, a wave timer, or moving rows from the console
 to get a view are the wrong tools.
 
@@ -215,4 +216,4 @@ to get a view are the wrong tools.
 | `JSON.stringify` on the rig | Thousands of lines of diff for a few numbers. |
 | Materials not checked after a bake | The character draws as chrome. |
 | Prop `turn` read as Blender's `'XYZ'` | The refit turns it the wrong way. |
-| Viewing through the player's camera | The body is a speck behind the mech or under the dashboard. |
+| Viewing through the player's camera | The body is a speck behind the car or under the dashboard. |

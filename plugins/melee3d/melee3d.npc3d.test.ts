@@ -3,7 +3,7 @@
 // foes (rows that stand where they are put, of a definition npc3d's sight reads), on flat ground a
 // game's own plugin of the folder's, `fixture`, hands walker. Both kinds are posed by anim off a glb
 // the test builds and exports, as melee3d's own test does: hips a metre up, a head and a hand, the
-// sword held out ahead of the hand (the rig's `grips`). What each swordsman did is read off its row.
+// sword held out ahead of the hand (the rig's `holds`), a metre long. What each swordsman did is read off its row.
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -61,8 +61,7 @@ const RIG = {
   clips: { idle: { loop: true }, cut: { markers: { hit: 0.5, chain: 0.6, cancel: 0.8 } }, guard: {}, hold: { loop: true }, drop: {} },
   roles: { still: 'idle' },
   table: Object.fromEntries(CLIPS.map(c => [c, measure(1)])),
-  blades: ['sword'],
-  grips: { model: { sword: { bone: 'Hand', guard: [0, 0, 0.1], tip: [0, 0, 1] } } },
+  holds: { sword: { bone: 'Hand', way: [0, 0, 1] } },
 }
 const READS = { pos: 'pos', yaw: 'yaw', vel: 'vel', grounded: 'grounded', limp: 'limp' }
 const WALKER = {
@@ -84,12 +83,13 @@ const DEFS = {
 }
 const BODY = { vel: [0, 0, 0], grounded: true, sliding: false, speed: 0, want: [0, 0], face: null, jump: false, side: 0, turned: 0, limp: false, health: 100 }
 const SWORDSMAN = {
+  melee: { name: 'sword' },
   ...BODY, team: '', pos: [0, 0, 0], yaw: 0, edges: {}, swing: null, struck: [],
   look: 0, gaze: null, seen: [], noticing: {}, facts: [], doing: '', until: 0, wake: 0, arrived: false, told: null, route: null,
   goal: null, stalled: 0, gap: null, rest: null,
   target: null, wait: null, chain: 0, queued: null, guard: false, guardFor: 0, read: null, wary: null, ticked: null,
 }
-const FOE = { ...BODY, team: 'blue', pos: [0, 0, 0], yaw: 0, state: 'loco', clip: 'idle', clipT: 0, upper: null, upperT: 0, upperW: 0 }
+const FOE = { ...BODY, melee: { name: 'sword' }, team: 'blue', pos: [0, 0, 0], yaw: 0, state: 'loco', clip: 'idle', clipT: 0, upper: null, upperT: 0, upperW: 0 }
 
 let GLB: Uint8Array
 beforeAll(async () => { GLB = await model() })
@@ -107,6 +107,7 @@ async function scene(actors: { is: string; [field: string]: unknown }[]) {
   const files = `/melee3d-npc3d-test/${name}`
   written(`${files}/defs.json`, JSON.stringify(DEFS))
   written(`${files}/rig.json`, JSON.stringify(RIG))
+  written(`${files}/weapons.json`, JSON.stringify({ weapons: { sword: { length: 1 } } }))
   written(`${files}/model.glb`, GLB)
   const kind = { rig: 'rig', model: 'model', glb: 'glb', fade: 0.1, reads: READS }
   const child = {
@@ -114,10 +115,10 @@ async function scene(actors: { is: string; [field: string]: unknown }[]) {
       seed: 7,
       shipped: { plugins: ['fixture'] },
       defs: 'defs',
-      loader: { assets: { defs: { type: 'json', url: `${files}/defs.json`, preload: true }, rig: { type: 'json', url: `${files}/rig.json`, preload: true }, glb: { type: 'binary', url: `${files}/model.glb`, preload: true } } },
+      loader: { assets: { weapons: { type: 'json', url: `${files}/weapons.json`, preload: true }, defs: { type: 'json', url: `${files}/defs.json`, preload: true }, rig: { type: 'json', url: `${files}/rig.json`, preload: true }, glb: { type: 'binary', url: `${files}/model.glb`, preload: true } } },
       anim: { still: 0.05, shift: 0.75, leap: 0.5, landFall: 7.5, moves: 0.05, turns: 30, kinds: { swordsman: kind, foe: kind } },
       walker: { kinds: { swordsman: WALKER, foe: WALKER }, mods: { height: 'fixture' } },
-      melee3d: { kinds: { swordsman: { anim: {} }, foe: { anim: {} } }, limbs: { torso: { from: 'Hips', to: 'Head', radius: 0.15 } }, spacing: 0.04, edge: 2.5, clash: 0.04, mods: { behaviors: ['anim'] } },
+      melee3d: { sheet: 'weapons', kinds: { swordsman: { anim: {} }, foe: { anim: {} } }, limbs: { torso: { from: 'Hips', to: 'Head', radius: 0.15 } }, spacing: 0.04, edge: 2.5, clash: 0.04, mods: { behaviors: ['anim'] } },
       npc3d: { mods: { behaviors: 'melee3d' } },
     },
     prefabs: { engine: { dt: DT }, scenemanager: { out: {} }, loader: {}, npc3d: { time: 0, sounds: [], next: 1 }, swordsman: SWORDSMAN, foe: FOE },

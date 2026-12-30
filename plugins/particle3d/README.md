@@ -3,7 +3,8 @@
 3D particle effects for render3d: camera-facing quads from sheets, from particle3d's own soft shapes
 (smoke puffs, glows, halos, sparks, streaks, rings, flares) or flat squares, bursts and
 streams with speed, spread, gravity, drag, pull, swirl round a line, pacing, spin, tint that cools, fade, additive
-light and bloom-bright gain, stretch along the motion, beams and tracers to a target, particles
+light and bloom-bright gain, stretch along the motion, beams and tracers to a target, marks left on the
+ground and on walls (bullet holes, scorches, tyre tracks), particles
 that carry effects of their own (flung chunks trailing smoke, nested as deep as wanted), effects
 that fly and throw more where they land, effects that ride on a
 row, and every seat drawing the same particles, all in one draw per sheet, smoke and light sorted
@@ -13,7 +14,7 @@ by how far they are from the camera, so smoke in front of a light hides it from 
 
 Use particle3d for explosions, muzzle flashes, sparks, smoke, dust kicked up by wheels, exhaust,
 blood and gore, magic, tracers and lasers, rain splashes, embers, a smouldering wreck, a comet's
-trail. A particle is drawn and never read by a rule, so no particle is a row: a rule says once which
+trail, the hole a bullet leaves, the scorch of a blast, the tracks of a car. A particle is drawn and never read by a rule, so no particle is a row: a rule says once which
 effect, where and for how long, and each page draws the rest from the same seed.
 
 ## How it works
@@ -31,21 +32,28 @@ ledger entry the first frame it sees it (rolling bursts it missed, so a late pag
 early one does), and anything on the page can `emit(...)` an effect of its own (dismember3d's gore),
 seeded or not. `emit` hands the effect back: writing its `at`, `dir` or `to` moves it, `life` stops
 it, `floor` is the height its particles rest on, and writing into its `drivers` drives it alone
-(Drivers, below). Effects thrown from what other plugins know are attachments (Attachments, below). Every particle is a quad facing the camera; all
-the particles on one page of one sheet, or of particle3d's own shapes, are one mesh whose buffers are
-written every frame, the farthest from the camera first. A particle laid over what is behind it and
+(Drivers, below). Effects thrown from what other plugins know are attachments (Attachments, below). Every particle but a mark (Marks, below) is a quad facing the camera; all
+the particles on one page of one sheet, or of particle3d's own shapes, are one mesh: one quad drawn once
+for each particle's record of its buffers (its four corners, its picture's corners, its colour), written
+every frame, the farthest from the camera first. A particle laid over what is behind it and
 one that adds its light (`add`) are in that one mesh and that one order, so smoke nearer the camera than
 a light hides it and smoke behind it does not. Particles of two sheets are two meshes, each in that
-order within itself.
+order within itself, and the two drawn the farther of them first, by where their particles are that frame.
+
+What it makes it keeps. The file's `cap` particles are made once, the first frame the file is read, and
+each is used again when it dies; a mesh has room for `cap` records from its first particle and sends only
+those in the air. A mark's corners and picture are written once, the frame it is first drawn, and only its
+colour and `erode` cut each frame after. `grows`, `tints`, `alphas` and `erode` are read from tables of 256
+steps over a life, made again when a driver moves one of their stops.
 
 The effects are a data file (the loader entry `world.particle3d.effects` names) with `cap`,
 `alphaTest`, `ppm` (sheet pixels per metre) and `effects`, each a list of layers. A layer
 `{ "effect": name, "at"? }` reuses another effect; every other layer is an emitter, in metres and
-seconds: `n`, `every`, `after`, `life` or `lasts`, `skip`, `sheet` and `clip` (with `play`), `shape`, `size`,
+seconds: `n`, `every` or `apart`, `after`, `life` or `lasts`, `skip`, `sheet` and `clip` (with `play`), `shape`, `size`,
 `grow` or `grows`, `dir`, `spread`, `speed`, `outward`, `jitter`, `box`, `g`, `drag`, `pull`, `swirl` and
 `axis` (carried round the point it was thrown from, a vortex or a whirlpool), `pace`, `bounce`, `follow`,
 `flips`, `tint` and `tint1` or `tints`, `gain` (above 1 brighter than white, for render3d's `bloom`),
-`a0`, `a1` and `fade` or `alphas`, `spin`, `origin`, `add`, `stretch`, `face`, `beam`, `carry` and
+`a0`, `a1` and `fade` or `alphas`, `spin`, `origin`, `add`, `stretch`, `face`, `beam`, `mark`, `carry` and
 `inherit`. An unknown field throws, naming it.
 
 `grows`, `tints` and `alphas` are a particle's size, colour and opacity over its life, each a list of
@@ -132,6 +140,35 @@ flames in one effect. Without lights3d in the scene a lamp is not drawn. An effe
 flying on. It has `cast`, true from the start: written false, its lamps that say `shadow` shine with no shadow.
 `plugins.particle3d.lamps(name)` is an effect's lamps as the file writes them.
 
+### Marks
+
+A layer with `mark` leaves its particles on a surface. Each lies flat on it, stays where it was laid, and is never
+turned to the camera. It is one more layer of the effect, so every explosion of an effect that has one leaves its
+scorch, and every round whose impact effect has one leaves its hole:
+
+```json
+"blast": [
+  { "n": [40, 40], "life": [1, 2], "shape": "puff", "speed": [0.5, 2] },
+  { "mark": true, "life": [30, 30], "size": [4, 4], "shape": "puff2", "tint": 1710618, "alphas": [[0, 0.8], [0.9, 0.8], [1, 0]], "spin": 1 }
+]
+```
+
+- Its size, picture, colour, opacity and life are the layer's, as any particle's are. `spin` rolls the turn it
+  lies at.
+- The surface is what `world.particle3d.mods.solids` (`terrain3d`, `shapes3d`) hands over, met by a line through its
+  place, back along the effect's `dir` (straight down with none), within half its size. With nothing met it lies at its
+  place, facing along `dir`: a hit thrown along the normal of the face it met needs no `solids`.
+- It keeps the numbers its layer had when it was laid. A driver that moves after changes the marks laid from then on.
+- Marks are not counted in the file's `cap`, and are drawn before every other particle, so smoke is drawn over them.
+
+`apart`, metres, is written in place of `every` in any layer: a burst each time the effect's point has gone that far,
+none while it stands, and driven to 0, held. Marks thrown so are laid end to end, each starting at the very two corners
+the last ended at, `size` wide, flat to the effect's `dir`: a track, with no gap in a turn. A layer held breaks it.
+
+```json
+"track": [{ "mark": true, "apart": 0.3, "life": [30, 30], "size": [0.22, 0.22], "tint": 2760984, "a0": 0.4, "a1": 0 }]
+```
+
 ### Force generators
 
 `g`, `drag`, `pull` and `swirl` are a layer's forces: each is one field of the layer, so a layer has one
@@ -174,7 +211,8 @@ An entry has more than a layer's forces, so many layers can share one air:
   its place × frequency. 0 amplitude is the force the same everywhere.
 - `turbulence`: a push along a second noise field, one of directions (`noise.ts`'s `curl`), that many
   m/s² hard, changing over 1 / `noiseFrequency` metres. Particles flying through it are turned and
-  folded and never gathered to a point, so smoke billows. It is the one noise that moves a particle.
+  folded and never gathered to a point, so smoke billows. It is the one noise that moves a particle. It is
+  read from a table, so it repeats every 16 / `noiseFrequency` metres.
 - `noiseScroll: [x, y, z]`: metres a second both noise fields move, from the moment the effect is thrown,
   so a particle standing still is pushed a different way from one moment to the next.
 - `wind: [x, y, z]`: the speed of the air the entry's drag is in, m/s. Its drag sheds a particle's speed
@@ -276,6 +314,10 @@ one), moved and driven by the source alone every frame, while its `when` (an exp
 drivers) holds; the frame it does not, or the source is gone, the effect stops and its particles live
 out their lives. Every driver a source hands is a driver of the effects file.
 
+A source may bring its effect itself, with no attachment written: its `effect` is an effect of the file by name, or
+a list of layers written as the file writes them, read each frame, which the file need not have. box3dvehicle's are
+the tracks of every car whose look gives `tracks`.
+
 ## Using it
 
 1. List `particle3d` before `render3d` (after it, particles face last frame's camera and that
@@ -300,7 +342,7 @@ out their lives. Every driver a source hands is a driver of the effects file.
 - **fight3d**: `particle3d.fight3d.ts` (`world.fight3d.mods: { blood: 'particle3d' }`) hands fight3d `blood`, a
   struck body's effect thrown where a blow met it, along the way the strike went, falling to the ground under it.
 - **box3dvehicle**: `box3dvehicle.particle3d.ts` hands every car's wheels and tailpipes as `sources`,
-  each driven by its car and wheel, for `attach`.
+  each driven by its car and wheel, for `attach`, and lays every tyre's track.
 - **dismember3d**: its sever burst and drip are particle3d effects.
 - **lod3d**: `particle3d.lod3d.ts` (`world.lod3d.mods: { behaviors: [..., 'particle3d'] }`) delivers the
   `emitter` word, so a lod3d layer runs an effect on each instance it holds near the camera: fireflies
@@ -320,4 +362,4 @@ particles, particle system, 3D particles, VFX, billboards, camera-facing quads, 
 explosion, muzzle flash, sparks, smoke, dust, exhaust, fire, embers, blood, gore, magic, tracer,
 beam, laser, trail, impact, gravity, drag, swirl, vortex, whirlpool, portal, spiral, orbit, spread, fade, additive blending, bloom, HDR, glow,
 sprite sheet particles, batching, one draw call, deterministic particles, seeded, late join,
-ledger, three.js, render3d, `emit`, `entry`, `world.particle3d`
+ledger, mark, bullet hole, scorch, skid marks, tyre tracks, `mark`, `apart`, three.js, render3d, `emit`, `entry`, `world.particle3d`

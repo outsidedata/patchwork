@@ -13,7 +13,10 @@
 //
 // A Body, the contract a word's owner writes, each handed what it is asked from (`w` on the server, the
 // page's `Wire`), the row, and the word's own numbers off the kind's entry:
-//   blades(from, me, numbers)         every blade the body holds now, `{ blade, guard, tip }`, the two ends
+//   hand(from, me, numbers)           the hand it holds a weapon in, `{ at, way }`: where it is, and the unit way what it
+//                                     holds points; null with nothing in it, or lying limp. A body that holds none
+//                                     leaves it out.
+//   blades(from, me, numbers)         every blade of the body's own (a fist, a shin) now, `{ blade, guard, tip }`, the two ends
 //                                     in the world, metres; none for a body lying limp.
 //   limbs(from, me, numbers, limbs)   every limb the body still has, `{ limb, a, b, radius }`, posed, in the
 //                                     world: `limbs` is `world.melee3d.limbs`, each a capsule between two
@@ -39,13 +42,31 @@
 //            colour and radius, metres, from its guard to its tip, over everything else; with `limbs`,
 //            a colour, every limb's line from bone to bone, and with `struck` too, a limb a swing in
 //            play has met (a body's `struck`) in that colour; with no `show`, it draws nothing.
-//   mods     `{ behaviors: [<a>, …] }`: the plugins whose words its kinds name.
+//   sheet    the weapons file's `json` entry in the loader's catalogue, with `preload`, where any row carries `melee`
+//   mods     `behaviors`, `[<a>, …]`: the plugins whose words its kinds name; and `bodies`, `(w)` →
+//            `{ id, pos }[]`, every body an arcade weapon can reach now (`hitscan3d.melee3d.ts`).
+// A scene whose weapons are all arcade gives no `limbs`, `spacing`, `edge` or `clash`: nothing reads them.
+//
+// The weapons file, `{ weapons: { <name>: weapon } }`. A weapon is exact, its blade followed through every limb it
+// passes, unless it gives `arcade`:
+//   length            how long it is, metres: a sword, an axe, a club, a straight line from the hand that holds it, the
+//                     way it is held
+//   strikers          for fists and feet, the limbs that strike, read by the word of the body's kind
+//                     (`motion3d.melee3d.ts`)
+//   arcade            `{ reach: { <swing>: metres }, part, up }`: nothing is followed. On the step the swing strikes,
+//                     every body in front of the swinger and within the swing's `reach`, or `*` for one not given, is
+//                     met, on the limb named `part`, `up` metres over its feet, along the way to it.
+// A field that is none of these, one that is wrong, or a weapon with none of them, throws, naming the weapon.
+//
+// A row fights with a weapon of the file while it carries `melee`, `{ name }`. One that carries none is exact, with
+// what its kind's own numbers give.
 //
 // The row of a body that swings carries, written here: `edges`, `{ <blade>: [guard, tip] }`, where
 // each blade stood at the end of its last step; `swing`, the name of the swing it is in, or null; and
 // `struck`, the `<id>:<part>` of every limb and blade the swing has met. A body's prefab starts them
 // `{}`, null and `[]`.
 //
+// `weaponOf(from, me)` is the row's weapon, or undefined.
 // `blades(from, me)`, `limbs(from, me)`, `limp(from, me)` and `swinging(from, me)` are the row's body's,
 // by its kind's word. `known(from)` is every row of `kinds`.
 // `swing(w, me, dt)`, each step of the body's rule once its body is posed: where each blade stands now
@@ -62,6 +83,9 @@
 // blade }`, `what` `limb` or `blade`, `part` the limb or the other body's blade, `point` where the path
 // came nearest, `dir` the unit way it moved, `blade` the swinging blade's name.
 //
+// An arcade weapon's `swing` hands back the same, all of it on the one step it strikes, nearest first, `speed` and `u` 0
+// and `blade` the weapon's name, and marks `struck` with `landed` (`LANDED`): the swing has met all it will.
+//
 // `Blow` is the one blow every body's `hit` act is handed for a blade's contact, whichever plugin poses
 // the struck body: the limb (`part`), where and which way and how fast the blade met it, the swing's
 // `damage` and `knock`, and the striker's id (`by`). What a blow does to a body is its rule's.
@@ -69,7 +93,8 @@
 // melee3d hands npc3d a sword fight through its mod, `melee3d.npc3d.ts`.
 import type { Row, W } from '#engine/engine.ts'
 import type { Wire } from '#engine/browser.ts'
-import { modsOf } from '#addons/scenemanager/scenemanager.addon.ts'
+import { mod, modsOf } from '#addons/scenemanager/scenemanager.addon.ts'
+import { json } from '#plugins/loader/loader.sim.ts'
 import * as math from '#plugins/math/math.sim.ts'
 
 export type Blade = { blade: string; guard: number[]; tip: number[] }
@@ -78,13 +103,22 @@ export type Limbs = Record<string, { from: string; to: string; radius: number }>
 export type Swinging = { swing: string; open: boolean; strike: number }
 export type Contact = { what: 'limb' | 'blade'; id: number; part: string; point: number[]; dir: number[]; speed: number; u: number; blade: string }
 export type Blow = { what: 'blade'; part: string; point: number[]; dir: number[]; speed: number; damage: number; knock: number; by: number }
+// The hand a body holds a weapon in: where it is, and the unit way what it holds points.
+export type Hand = { at: number[]; way: number[] }
 export type Body = {
+  hand?(from: W | Wire, me: Row, numbers: any): Hand | null
   blades(from: W | Wire, me: Row, numbers: any): Blade[]
   limbs(from: W | Wire, me: Row, numbers: any, limbs: Limbs): Limb[]
   limp(from: W | Wire, me: Row, numbers: any): boolean
   swinging(from: W | Wire, me: Row, numbers: any): Swinging | null
 }
+export type Weapon = {
+  length?: number
+  strikers?: Record<string, unknown>
+  arcade?: { reach: Record<string, number>; part: string; up: number }
+}
 type Numbers = {
+  sheet?: string
   kinds: Record<string, Record<string, unknown>>
   limbs: Limbs
   spacing: number
@@ -94,6 +128,37 @@ type Numbers = {
 
 const worldOf = (from: W | Wire): Record<string, any> => ('find' in from ? from.world : from.scene.world!)
 const numbers = (from: W | Wire): Numbers => worldOf(from).melee3d
+
+// Every weapon of the weapons file, checked once.
+const checked = new WeakSet<object>()
+function weaponsOf(from: W | Wire): Record<string, Weapon> {
+  const { sheet } = numbers(from)
+  if (!sheet) throw new Error('melee3d: a row carries melee { name }, and world.melee3d names no sheet of weapons')
+  const file: { weapons: Record<string, Weapon> } = json(from, sheet)
+  if (checked.has(file)) return file.weapons
+  if (typeof file?.weapons !== 'object' || file.weapons === null) throw new Error(`melee3d: the weapons file ${sheet} is not { weapons }`)
+  for (const [name, weapon] of Object.entries(file.weapons)) {
+    for (const k of Object.keys(weapon)) if (!['length', 'strikers', 'arcade'].includes(k)) throw new Error(`melee3d: the weapon ${name} has ${k}, which is none of length, strikers, arcade`)
+    const metres = (v: unknown) => typeof v === 'number' && v > 0
+    const a = weapon.arcade
+    if (weapon.length === undefined ? !weapon.strikers && !a : !metres(weapon.length)) throw new Error(`melee3d: the weapon ${name}'s length is ${JSON.stringify(weapon.length)}, and it is how long it is, in metres`)
+    if (!a) continue
+    if (Object.keys(a).length !== 3 || typeof a.reach !== 'object' || a.reach === null || !Object.values(a.reach).length || !Object.values(a.reach).every(metres) || typeof a.part !== 'string' || !metres(a.up)) {
+      throw new Error(`melee3d: the weapon ${name}'s arcade is ${JSON.stringify(a)}, and it is { reach: { <swing, or *>: metres }, part, up }`)
+    }
+  }
+  checked.add(file)
+  return file.weapons
+}
+
+// The weapon a row fights with, or undefined for one that carries no `melee`.
+export function weaponOf(from: W | Wire, me: Row): Weapon | undefined {
+  const name = me.data.melee?.name
+  if (name === undefined) return undefined
+  const weapons = weaponsOf(from)
+  if (!weapons[name]) throw new Error(`melee3d: the ${me.kind} ${me.id} fights with ${name}, which the weapons file has not: it has ${Object.keys(weapons).join(', ')}`)
+  return weapons[name]
+}
 
 // The table of words, every plugin `mods.behaviors` names laid over the last, made once per world.
 const tables = new WeakMap<object, Record<string, Body>>()
@@ -108,19 +173,26 @@ function table(from: W | Wire): Record<string, Body> {
 }
 
 // A row's body by its kind's one word, and that word's numbers.
-function bodyOf(from: W | Wire, me: Row): { body: Body; numbers: unknown } {
+function bodyOf(from: W | Wire, me: Row): { body: Body; word: string; numbers: unknown } {
   const entry = numbers(from).kinds[me.kind]
   if (!entry) throw new Error(`melee3d knows no kind ${me.kind}: world.melee3d.kinds names none`)
   const words = Object.keys(entry)
   if (words.length !== 1) throw new Error(`melee3d kinds.${me.kind} names ${words.length ? words.join(', ') : 'no word'}: a kind names the one word of the plugin that poses it`)
   const body = table(from)[words[0]]
   if (!body) throw new Error(`melee3d has no behavior for ${me.kind}, of the word ${words[0]}: no plugin world.melee3d.mods.behaviors names delivers it`)
-  return { body, numbers: entry[words[0]] }
+  const weapon = weaponOf(from, me)
+  return { body, word: words[0], numbers: weapon ? { ...(entry[words[0]] as object), strikers: weapon.strikers } : entry[words[0]] }
 }
 
 export function blades(from: W | Wire, me: Row): Blade[] {
-  const { body, numbers: n } = bodyOf(from, me)
-  return body.blades(from, me, n)
+  const { body, word, numbers: n } = bodyOf(from, me)
+  const length = weaponOf(from, me)?.length
+  if (length === undefined) return body.blades(from, me, n)
+  // A sword: a straight line from the hand, as long as it is.
+  if (!body.hand) throw new Error(`melee3d: the ${me.kind} ${me.id} holds ${me.data.melee.name}, and its body, of the word ${word}, has no hand to hold it`)
+  const hand = body.hand(from, me, n)
+  if (!hand) return []
+  return [{ blade: me.data.melee.name, guard: hand.at, tip: hand.at.map((v, i) => v + hand.way[i] * length) }]
 }
 
 export function limbs(from: W | Wire, me: Row): Limb[] {
@@ -174,8 +246,37 @@ function nearest(p0: number[], p1: number[], q0: number[], q1: number[]) {
 
 const lerp = (a: number[], b: number[], s: number) => [a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s, a[2] + (b[2] - a[2]) * s]
 
+// The mark on a row's `struck` that an arcade swing has landed, all of it at once.
+export const LANDED = 'landed'
+
+// An arcade weapon's swing: on the step it strikes, every body in front and within its reach is met.
+function reached(w: W, me: Row, { reach, part, up }: NonNullable<Weapon['arcade']>): Contact[] {
+  const d = me.data
+  const playing = swinging(w, me)
+  const live = playing && playing.open ? playing.swing : null
+  if (live === null || d.swing !== live) {
+    d.swing = live
+    d.struck = []
+  }
+  if (live === null || playing!.strike > 0 || d.struck.length) return []
+  const far = reach[live] ?? reach['*']
+  if (far === undefined) throw new Error(`melee3d: ${me.kind}'s swing ${live} is arcade, and its weapon ${d.melee.name}'s reach gives neither ${live} nor *`)
+  const bodies = mod<(w: W) => { id: number; pos: number[] }[]>(w.world, 'melee3d', 'bodies')
+  if (!bodies) throw new Error('melee3d: an arcade weapon is swung, and the scene names no world.melee3d.mods.bodies')
+  const ahead = [math.sin(d.yaw), math.cos(d.yaw)]
+  const met = bodies(w).flatMap(b => {
+    const x = b.pos[0] - d.pos[0], z = b.pos[2] - d.pos[2], gap = math.hypot(x, z)
+    if (b.id === me.id || gap > far || x * ahead[0] + z * ahead[1] <= 0) return []
+    return [{ gap, met: { what: 'limb', id: b.id, part, point: [b.pos[0], b.pos[1] + up, b.pos[2]], dir: [x / gap, 0, z / gap], speed: 0, u: 0, blade: d.melee.name } as Contact }]
+  }).sort((a, b) => a.gap - b.gap).map(m => m.met)
+  d.struck = [LANDED, ...met.map(c => `${c.id}:${c.part}`)]
+  return met
+}
+
 export function swing(w: W, me: Row, dt: number): Contact[] {
   const d = me.data
+  const arcade = weaponOf(w, me)?.arcade
+  if (arcade) return reached(w, me, arcade)
   const n = numbers(w)
   const now = blades(w, me)
   const before: Record<string, number[][]> = d.edges ?? {}

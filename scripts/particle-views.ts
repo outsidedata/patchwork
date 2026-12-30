@@ -42,7 +42,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { start } from '../tools/workshop/workshop.server.ts'
+import { listedAt, start } from '../tools/workshop/workshop.server.ts'
 
 type Json = any
 // One picture: the file it is of, its name and size, and the view as the views page plays it.
@@ -56,12 +56,13 @@ export type Shot = {
   }
 }
 
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const FIELDS = ['file', 'effect', 'camera', 'target', 'preroll', 'off', 'only', 'name', 'fov', 'size', 'at', 'dir', 'to', 'scale', 'seed', 'from', 'stage', 'sky', 'drawer', 'sheets']
 const numbers = (v: unknown, count: number) => Array.isArray(v) && v.length === count && v.every(n => typeof n === 'number' && Number.isFinite(n))
 
 // Every picture a views file asks for, in its order. `views` is the file parsed and `dir` its folder;
-// `read` hands back an effects file's text by its whole path.
-export function plan(views: Json, dir: string, read: (file: string) => string = f => fs.readFileSync(f, 'utf8')): Shot[] {
+// `read` hands back an effects file's text by its whole path; `root` is the repo a listed file's path from `/` is in.
+export function plan(views: Json, dir: string, read: (file: string) => string = f => fs.readFileSync(f, 'utf8'), root = ROOT): Shot[] {
   if (!Array.isArray(views) || !views.length) throw new Error('a views file is a list of views, at least one')
   // each effects file's effects, by name, those of the files it lists laid over its own
   const files = new Map<string, Record<string, Json[]>>()
@@ -70,7 +71,7 @@ export function plan(views: Json, dir: string, read: (file: string) => string = 
       let it: Json
       try { it = JSON.parse(read(file)) } catch (e) { throw new Error(`${what}: its file ${file} does not read: ${(e as Error).message}`) }
       const all = { ...it.effects }
-      for (const rel of (it.files ?? []) as string[]) Object.assign(all, JSON.parse(read(path.resolve(path.dirname(file), rel))).effects)
+      for (const rel of (it.files ?? []) as string[]) Object.assign(all, JSON.parse(read(listedAt(root, file, rel))).effects)
       files.set(file, all)
     }
     return files.get(file)!
@@ -201,7 +202,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error('usage: yarn particle-views <views.json> <out folder>')
     process.exit(1)
   }
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
   const shots = plan(JSON.parse(fs.readFileSync(viewsFile, 'utf8')), path.dirname(path.resolve(viewsFile)))
   fs.mkdirSync(out, { recursive: true })
   const page = await chrome()
@@ -213,7 +213,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     groups.set(key, [...(groups.get(key) ?? []), s])
   }
   for (const group of groups.values()) {
-    const server = await start({ port: 0, root, effects: group[0].file, sheets: group[0].sheets })
+    const server = await start({ port: 0, root: ROOT, effects: group[0].file, sheets: group[0].sheets })
     const size = (w: number, h: number) => page.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false })
     await open(page, server.url, group[0].file, group[0].size)
     for (const s of group) {

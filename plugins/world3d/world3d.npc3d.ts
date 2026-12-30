@@ -12,6 +12,8 @@
 //             loiters as `loiter` does. It never goes to a landmark another person holds (that person's `going`,
 //             where it is going or stands); with all of them held it stays and loiters as `loiter` does. Its score
 //             is its `weight`; 0 with no other landmark in its chain, or with no transfer activity yet.
+// Its `door` (`world.npc3d.mods.door: 'world3d'`): an NPC at a door the solver named on the place's walk
+// (`world3d_door`) waits the seconds `opening` hands back, the door opened where it is shut.
 // The animals' own, the same two by their own words, reading the animals file (`animalsOf`) and its dens, never the
 // crowd file, so an animal's verbs and a person's never meet:
 //   den       `loiter`'s, at the den it is at.
@@ -20,7 +22,7 @@
 import { pick, roll, travel, type Behavior, type Body } from '#plugins/npc3d/npc3d.sim.ts'
 import type { Row, W } from '#engine/engine.ts'
 import { defsOf } from '#plugins/loader/loader.sim.ts'
-import { activitiesAt, activitiesOfDen, animalsOf, crowdOf, verbsOf } from './world3d.sim.ts'
+import { opening, activitiesAt, activitiesOfDen, animalsOf, crowdOf, verbsOf } from './world3d.sim.ts'
 
 // The landmarks of the chain `me` is at, but the one it is at.
 const onward = (me: Row): string[] => (me.data.chains as string[][]).find(c => c.includes(me.data.at))!.filter(l => l !== me.data.at)
@@ -118,3 +120,5 @@ export function behaviors(): Record<string, Behavior> {
   }
   return { loiter: parked, transfer, den, prowl }
 }
+
+export const door = (w: W, _me: Row, name: string): number => opening(w, name)

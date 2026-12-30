@@ -91,7 +91,7 @@ const spread: Graph = {
   ways: [line([0, 0, 0], [10, 2, 0], { nav3d: { word: 'ground' } }), { spline: { points: [[10, 2, 0], [15, 2, 3], [20, 2, 0]] }, data: { nav3d: { word: 'ground' } } }],
 }
 const unspread = { places: [{ point: { at: [0, 0, 0] }, data: { nav3d: { moe: -1 } } }], ways: [] }
-const urls = Object.fromEntries(['land', 'field', 'hand', 'staff', 'levels', 'short', 'long', 'broken', 'curved', 'askew', 'walls', 'unnormal', 'slant', 'twice', 'loose', 'doubled', 'bare', 'spread', 'unspread']
+const urls = Object.fromEntries(['land', 'field', 'hand', 'staff', 'levels', 'short', 'long', 'broken', 'curved', 'askew', 'walls', 'unnormal', 'slant', 'twice', 'loose', 'doubled', 'bare', 'spread', 'unspread', 'doorway']
   .map(k => [k, `/nav3d-sim-test/${k}.nav.json`])) as Record<string, string>
 written(urls.land, JSON.stringify(field))
 written(urls.field, JSON.stringify({ places: [], ways: [] }))
@@ -112,6 +112,11 @@ written(urls.doubled, JSON.stringify(doubled))
 written(urls.bare, JSON.stringify(bare))
 written(urls.spread, JSON.stringify(spread))
 written(urls.unspread, JSON.stringify(unspread))
+// A room's door as a solver writes it: its two places name the door, `world3d_door`; the room's floor beyond names none.
+written(urls.doorway, JSON.stringify({
+  places: [{ point: { at: [0, 0, 0] }, data: { world3d_door: 'hall/door' } }, { point: { at: [0, 0, 2] }, data: { world3d_door: 'hall/door' } }, { point: { at: [0, 0, 5] } }],
+  ways: [{ line: { from: [0, 0, 0], to: [0, 0, 2] } }, { line: { from: [0, 0, 2], to: [0, 0, 5] } }],
+}))
 // The NPCs npc3d asks routes for: one naming no graph, one naming the curved stair's, one naming a graph there is not.
 written('/nav3d-sim-test/defs.json', JSON.stringify({ any: {}, climber: { graph: 'curved' }, lost: { graph: 'gone' } }))
 const any = { id: 0, kind: 'any', data: {} } as Row, climber = { id: 0, kind: 'climber', data: {} } as Row, lost = { id: 0, kind: 'lost', data: {} } as Row
@@ -390,4 +395,10 @@ test('a round footprint grows into a ring that holds the circle; a turned one mo
   // Each corner moves out along the corner's diagonal by the clearance times √2.
   out.forEach(p => expect(Math.hypot(p[0], p[1])).toBeCloseTo(Math.SQRT2 * 1.5, 9))
   expect(out.map((p, i) => Math.atan2(p[1], p[0]) - Math.atan2(square[i][1], square[i][0])).every(d => Math.abs(Math.sin(d)) < 1e-9)).toBe(true)
+})
+
+test('a step onto a place that names a door carries it on npc3d\'s leg; a step onto one that names none does not', async () => {
+  const w = await booted()
+  const only = Object.assign(Object.create(w), { world: { ...w.world, nav3d: { ...w.world.nav3d, graphs: { doorway: w.world.nav3d.graphs.doorway } } } }) as W
+  expect(npcRoute(only, [0, 0, -1], [0, 0, 5], any)).toEqual([{ at: [0, 0, 0], door: 'hall/door' }, { at: [0, 0, 2], door: 'hall/door' }, [0, 0, 5], [0, 0, 5]])
 })

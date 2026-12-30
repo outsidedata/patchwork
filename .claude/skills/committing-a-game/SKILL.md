@@ -6,7 +6,8 @@ description: Use in core, or any clone of it, before every commit of a game's fi
 # Committing a game
 
 A game's repo holds what is needed to play it and to make its art again, nothing else. Someone who
-downloads the game plays it with no Blender and no library. Someone who wants to make its art again
+downloads the game plays it with no Blender and no library; in core's own games repo a new glb is
+ignored, so whoever lacks it runs `yarn bake <game>` first (Where the game is committed). Someone who wants to make its art again
 needs the library, `PATCHWORK_LIBRARY` (not a git repo; each person has their own copy), and runs
 `yarn bake <game>`, which reads the raw parts from it and runs the scripts in the game.
 
@@ -52,18 +53,21 @@ Each line is read off the game's own files: its scene, its looks and their heade
   core keeps out with a line in `.git/info/exclude`. Every git command for a game runs against
   `games/` (`git -C games ...`), never against `games/<game>`. Its `.gitignore` ignores everything it
   does not list, so a game joins it by a `!/<game>/` line, added in the same commit as the game; a
-  game without its line is not committed at all.
+  game without its line is not committed at all. It ignores every glb under a game's `assets/`, and the
+  baked places, items and looks of some games, each named in it: those are made again by `yarn bake
+  <game>`, and git adds none of them.
 
 ## Each kind of art, and what its bake does
 
 Each is a step in `games/<game>/assets/<game>.bake.ts`, which `yarn bake <game>` runs after
-`yarn health`'s checks. Its output is written where the scene's catalogue reads it.
+`yarn health`'s checks. Its output is written where the scene's catalogue reads it. In core's games repo
+a new packed glb of the last column stays out (above).
 
 | art | made by | committed |
 |---|---|---|
 | a prop, building, vehicle or title from a Blender script of the game's | `blender` runs the script into `scratch`, `pack` writes the glb | the script and the packed glb |
-| trees | the library's `trees/trees.py` from the game's `<name>.trees.json`, its leaf sets asked of `texture` first | the spec and the packed glb |
-| grass clumps | the library's `foliage/foliage.py` from `<name>.foliage.json` | the spec and the packed glb |
+| trees | the library's `lod/trees/trees.py` from the game's `<name>.trees.json`, its leaf sets asked of `texture` first | the spec and the packed glb |
+| grass clumps | the library's `lod/foliage/foliage.py` from `<name>.foliage.json` | the spec and the packed glb |
 | a Mixamo character | the library's FBX, named in its rig file's `bodies`, baked by the game's bake calling `bakeRig` (`plugins/anim/anim.bake.ts`), which runs `plugins/anim/anim.export.py`, which packs it itself, and writes its table back with `merge-table.mjs` (`using-mixamo-assets`) | the rig file and the packed glb |
 | engine and other made sounds | the library's `sounds/sounds.mjs` from `<game>.sounds.json` | the spec and the sounds |
 | a texture a script draws with | `texture(zip)`: the set's maps from the library, downloaded into it first when missing | nothing of the set |
@@ -78,8 +82,8 @@ run is a step missing from the bake, and the step is written.
 
 ## Before every commit
 
-1. `yarn bake <game>`, from the root. It stops at its first failure and writes nothing past it; it
-   prints `wrote <path>` for each file it makes.
+1. `yarn bake <game>`, from the root. It stops at its first failure and writes nothing past it. It
+   prints `wrote <path>` for each cc0 map it cuts; what is printed of the rest is up to the bake file.
 2. `node .claude/skills/committing-a-game/scripts/raw.mjs games/<game>`. It reads the files git would
    commit in the game's folder, honouring its `.gitignore`, and names each raw one: a glb that is
    neither gltfpack's (its `asset.generator`) nor pro-ng's `pack.mjs` (it requires `EXT_meshopt_compression`), a model or scene source, an archive, a working picture
@@ -89,7 +93,7 @@ run is a step missing from the bake, and the step is written.
    again.
 3. `node .claude/skills/committing-a-game/scripts/inventory.mjs games/<game>`. It reads the same files
    `raw.mjs` reads and prints what the commit would add: the count and total size, each kind of file
-   (its extension) with its count and size, and the fifteen largest files. The inventory goes to Bill
+   (its extension) with its count and size, and the fifteen largest files. The inventory goes to the user
    in full, in one message, before the commit.
 4. Every file the scene's catalogue names is on disk after the bake, and the game's tests pass: each
    `yarn vitest run <file>` of the game.
@@ -104,7 +108,7 @@ run is a step missing from the bake, and the step is written.
 | A Blender export committed beside its script, unpacked | Every player downloads the uncompressed geometry and full-size textures; `raw.mjs` names it by its generator. |
 | Library textures copied into `assets/` as jpg | The full-size set is in the repo, and the next set chosen is copied in again; the game's `cc0-textures.json` names it and the bake cuts it. |
 | A script beside its glb that the bake never runs | The glb cannot be made again from the repo; the next person to change the script commits a glb nobody can reproduce. |
-| A game's baked file kept out of git (a `.gitignore` over its cc0 maps) | A download of the game cannot boot until it is baked, and baking needs Blender and the library. Every file the bake writes is committed. |
+| A game's baked file kept out of git (a `.gitignore` over its cc0 maps) | A download of the game cannot boot until it is baked, and baking needs Blender and the library. Every file the bake writes is committed, but what core's games repo's own `.gitignore` leaves out. |
 | A game added to `games/` without its `!/<game>/` line | `git -C games status` shows nothing, and the game is not committed at all. |
 | `git -C games/<game>` | A game's folder is there only on the branches that have it, so the command fails on every other branch; every command for a game is `git -C games`. |
 | A raw part kept "for now" in the game | It is raw. It goes to the library, and the bake reads it from there. |

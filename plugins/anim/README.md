@@ -93,7 +93,7 @@ model.
    ```
 
    (the numbers of anim's own test). `rig` is a loader `json` entry (the rig file), `measured`, which a
-   kind may leave out, a loader `json` entry of what a bake measured (`table`, `ends`, `grips`,
+   kind may leave out, a loader `json` entry of what a bake measured (`table`, `ends`,
    `touches`) laid over the rig file, for a rig whose measures live in a file of their own (motion3d's
    `<rig>.rig.baked.json`, so an anim body plays the clips a motion3d body's bake measured), `model` a loader
    `model` entry, and `glb` a preloaded loader `binary` entry of the model's same file, which the
@@ -103,20 +103,18 @@ model.
    `props: [{ model, bone, at, turn }]`. A row draws as the kind its `as` field names when it names
    one, so a `player` row can draw as another kind's body.
 3. Write the rig file: `clips` (name to FBX, or `{ file, loop, gear, markers, scale, rate, stance,
-   mirror, rebase, held }`), `roles`, `stances`, `mask`, `meshes`, `show`, `blades` (the roles of
-   `meshes` that are rigid weapons the body holds, a sword), and the measured `table`, `ends`,
-   `grips`, `touches` and `poses`. A rig motion3d holds also carries each clip's `held` and the
+   mirror, rebase, held }`), `roles`, `stances`, `mask`, `meshes`, `show`, `holds` (each weapon the
+   body holds, by its role of `meshes`: the joint it is held in and the way it points), and the measured `table`, `ends`,
+   `touches` and `poses`. A rig motion3d holds also carries each clip's `held` and the
    measured `offsets` motion3d places the body by (motion3d's README). The header of `anim.sim.ts`
    describes every key.
 4. Bake it: `anim.export.py` runs in Blender, bakes every clip onto each body the rig names, packs
    each body's glb with gltfpack, and measures the `table` (each clip's length, travel, turn, hips
-   height, the second of its peak), the `ends` (where each limb segment is on every frame, and each
-   blade from its guard to its tip), the `grips` (each blade's guard and tip in the frame of the
-   glb's joint that carries it) and the `touches` (the body's skin measured on every frame by
+   height, the second of its peak), the `ends` (where each limb segment is on every frame) and the
+   `touches` (the body's skin measured on every frame by
    `anim.touches.py` and read by `anim.touches.mjs`, by the cases of `anim.touches.json`: what each
-   clip touches, and when each patch of skin is planted). A blade's mesh must be weighted to one bone;
-   its tip is found as its furthest point from that bone and its guard as the crossguard. The skill's
-   `merge-table.mjs` writes the table, `ends`, `grips`, `touches` and `poses` into the rig file.
+   clip touches, and when each patch of skin is planted). The skill's
+   `merge-table.mjs` writes the table, `ends`, `touches` and `poses` into the rig file.
 
    A game's bake file does not write that Blender line: it calls `plugins/anim/anim.bake.ts` (Baking
    from a game's bake file, below).
@@ -171,11 +169,17 @@ export default async (tools: Tools) => {
 - `bakeRig(tools, { rig, into, merge })`: every body of the rig file's `bodies` baked in one export (the
   table is measured on the first body), packed by gltfpack and written as `<body>.glb` in `into`, which is
   where the scene's loader `model` entry of that body's name reads it. It logs each file it wrote and
-  hands the glbs' paths back. It throws, naming the rig, when `bodies` is empty.
-- `merge`: `true` writes the measured `table`, `ends`, `grips`, `touches` and `poses` back into the rig
+  hands the glbs' paths back. It throws, naming the rig, when `bodies` is empty. With `yarn bake <game> --skip anim`
+  it runs neither the export nor the merge: the glbs and the rig file are left as they are, and a body's glb the
+  folder has not got throws, naming it.
+- `merge`: `true` writes the measured `table`, `ends`, `touches` and `poses` back into the rig
   file in the rig's own layout, for a rig anim plays by (a walker's). `false` leaves the rig file as it
   was and drops the table in the bake's scratch folder, for a rig crowd3d only plays clips from, which
   reads none of it.
+- `baked`: a file. The measured `table`, `ends` and `touches` (and `poses`, where the rig has some) are written there and the rig file is
+  left as it was, for a rig motion3d plays (an X Bot's `xbot.rig.baked.json`). `poses`: a file. The poses the
+  export read off the clips are written there as `{ "poses": { ... } }` (demo_pose's `poses.json`). Neither
+  is written with `anim` skipped.
 - `playable(rig, who, clips)` and `drawable(rig, who, body)`: throw unless every clip is a clip of the
   rig, or the body a body of it, naming `who` (the verb, the person: whatever the game says plays them)
   and the clip or body. For a bake that takes clip and body names from a file it did not write, such as a
@@ -189,8 +193,8 @@ export default async (tools: Tools) => {
 
 The rig file is read from disk each call, so `playable` and `drawable` see the table `bakeRig` just
 merged. The bake's settings (`BLENDER`, `PATCHWORK_LIBRARY`, `PATCHWORK_CLIPS`, `GLTFPACK`) come from the
-shell or `.env`, as for `anim.export.py` run by hand. Every game that has its own copy of the Blender line
-and the `merge-table.mjs` line moves to `bakeRig` one at a time; `games/demo_world3d` is the first.
+shell or `.env`, as for `anim.export.py` run by hand. Every game bakes its rigs by `bakeRig`, and none runs the
+export or the merge itself, so `--skip anim` reaches every game's rigs.
 
 ## Plugins it works with
 
@@ -215,8 +219,8 @@ and the `merge-table.mjs` line moves to `bakeRig` one at a time; `games/demo_wor
 - **dismember3d** and **ragdoll3d** read `ends(w, me, segment)`, a limb segment's two ends at the
   row's playhead, off the rig's measured `ends`.
 - **melee3d**: the mod `anim.melee3d.ts` (`world.melee3d.mods: { behaviors: ['anim'] }`) delivers the
-  word `anim`, a body anim poses: its blades off `posed` and the rig's `grips`, its limbs, and its swing
-  (a clip with a `hit` marker), so a swing hits where the drawn blade passes.
+  word `anim`, a body anim poses: its hand off `posed` and the rig's `holds`, its limbs, and its swing
+  (a clip with a `hit` marker), so a swing hits where the drawn sword passes.
 - **fight3d**: the mod `anim.fight3d.ts` (`world.fight3d.mods: { behaviors: ['anim'] }`) delivers the word
   `anim`, a struck body anim poses: where each joint stands (`posed`, turned and placed), a reaction clip
   when the kind gives `react`, and the clip a knockdown lies in (held where it ends) and the one it gets up
@@ -236,6 +240,6 @@ animation, skeletal animation, skinning, rig, Mixamo, mixamorig, Adobe Fuse, FBX
 AnimationMixer, clip, crossfade, blend, locomotion, gears, walk, run, strafe, idle, jump, fall, land,
 one-shot, root motion, travel, upper body layer, mask, gesture, markers, footsteps, events, aim
 offset, pitch, props, attach to bone, socket, muzzle, stance, mirrored clips, Blender bake,
-gltfpack, server-side pose, forward kinematics, bone matrices, blade, sword, weapon, touches, planted,
+gltfpack, server-side pose, forward kinematics, bone matrices, sword, weapon, touches, planted,
 contacts, skin, poses, sidecar, `animate`, `play`, `pose`, `gesture`, `stop`, `rest`, `committed`, `posed`, `ends`, `touchOf`,
 `plantsOf`, `world.anim`

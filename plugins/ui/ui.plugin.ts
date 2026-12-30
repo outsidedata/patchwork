@@ -227,7 +227,7 @@ export type Spec = {
 const PLACE = new Set(['anchor', 'at', 'size', 'clip', 'layer', 'modal', 'backdrop', 'key', 'scale', 'group', 'screen'])
 
 // The words a panel's entry gives.
-const wordsOf = (s: Spec): string[] => Object.keys(s).filter(k => !PLACE.has(k))
+export const wordsOf = (s: Spec): string[] => Object.keys(s).filter(k => !PLACE.has(k))
 
 // What draws a panel of one word, every tick: handed the word's numbers, the panel's name, the UI and
 // the frame's plugins.
@@ -653,6 +653,7 @@ export function ui() {
     bar,
     iris,
     canvas: undefined as HTMLCanvasElement | undefined,
+    loading: (): string | undefined => (me.canvas && !renderer ? 'its renderer' : undefined),
     // The canvas is hidden until the first `afterTick`, which runs only once the client has been
     // sent a packet, so a canvas with nothing drawn on it is never shown.
     mount(canvas: HTMLCanvasElement) {

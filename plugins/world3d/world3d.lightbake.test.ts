@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { warnings } from '#addons/warnings/warnings.addon.ts'
 import { build, hit } from './world3d.bvh.ts'
+import * as THREE from 'three'
 import { DataUtils } from 'three'
 import { dilate, lampsOf, picture, roomsOfTriangles } from './world3d.lightbake.ts'
 import type { Room } from './world3d.rooms.ts'
@@ -50,6 +51,18 @@ describe('the lamps', () => {
       { at: [1, 1.5, 0], colour: [2, 0, 0], distance: 3, decay: 2, near: 0.1, room: 1 },
       { at: [9, 1.5, 0], colour: [2, 0, 0], distance: 3, decay: 2, near: 0.1, room: -1 },
     ])
+  })
+  it('are those of the effects an effect is made of too, each moved by where its effect stands in it', () => {
+    const lamps = lampsOf({
+      effects: { glow: [{ lamp: { at: [0, 0.5, 0], tint: 0xff0000, intensity: 2, distance: 3, decay: 2 } }], fire: [{ effect: 'glow', at: [0, 1, 0] }, { n: 1 }] },
+      spawns: [{ effect: 'fire', at: [1, 0, 0] }],
+    }, rooms)
+    expect(lamps).toEqual([{ at: [1, 1.5, 0], colour: [2, 0, 0], distance: 3, decay: 2, near: 0.5, room: 1 }])
+  })
+  it('are lit as the page lights them: nothing nearer than 0.5 m stops the light of one that gives no near, and one that flickers is at the middle of its flicker', () => {
+    const lamps = lampsOf({ effects: { lantern: [{ lamp: { tint: 0xff0000, intensity: 4, distance: 9, decay: 2, flicker: 0.5 } }] }, spawns: [{ effect: 'lantern', at: [1, 1, 0] }] }, rooms)
+    const page = new THREE.PointLight()
+    expect(lamps).toEqual([{ at: [1, 1, 0], colour: [3, 0, 0], distance: 9, decay: 2, near: page.shadow.camera.near, room: 1 }])
   })
   it('leave a spot lamp out, which the bake does not light, with a warning', () => {
     expect(said(() => lampsOf({ effects: { s: [{ lamp: { intensity: 1, distance: 1, decay: 2, spot: { angle: 1, penumbra: 0 } } }] }, spawns: [{ effect: 's', at: [0, 0, 0] }] }, rooms)))

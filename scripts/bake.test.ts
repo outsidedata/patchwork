@@ -297,8 +297,23 @@ describe('--skip', () => {
     expect(after).toEqual(['node', 'bake.ts', 'demo_plants3d', 'shop'])
   })
   it('throws naming the five words for a word not one of them and for no list', () => {
-    expect(() => skips(['n', 'b', 'g', '--skip', 'modle'])).toThrow('--skip takes model, nav, rooms, crowd, lightmap; modle is none of them')
-    expect(() => skips(['n', 'b', 'g', '--skip'])).toThrow('--skip takes model, nav, rooms, crowd, lightmap; an empty list is none of them')
+    expect(() => skips(['n', 'b', 'g', '--skip', 'modle'])).toThrow('--skip takes model, nav, rooms, crowd, lightmap, anim; modle is none of them')
+    expect(() => skips(['n', 'b', 'g', '--skip'])).toThrow('--skip takes model, nav, rooms, crowd, lightmap, anim; an empty list is none of them')
     expect(() => skips(['n', 'b', 'g', '--skip', ','])).toThrow('an empty list')
+  })
+})
+
+describe('bakePick', () => {
+  it('lists the games with a bake and the scenes their PLACES name', async () => {
+    const { games, scenes } = await import('./bakePick.ts')
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pick-'))
+    const put = (f: string, s: string) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), s) }
+    put('games/b/assets/b.bake.ts', "export const PLACES = [{ scene: 'one.scene.json', scenes: ['two.scene.json'] }, { scene: 'one.scene.json' }]\nexport default async () => {}\n")
+    put('games/a/assets/cc0-textures.json', '{}')
+    put('games/c/c.scene.json', '{}')
+    expect(games(dir)).toEqual(['a', 'b'])
+    expect(await scenes(dir, 'b')).toEqual(['one', 'two'])
+    expect(await scenes(dir, 'a')).toEqual([])
+    fs.rmSync(dir, { recursive: true, force: true })
   })
 })

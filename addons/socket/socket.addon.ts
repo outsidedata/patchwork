@@ -15,11 +15,12 @@
 // on no port, and its `upgrade` is handed each request to upgrade that the server's holder has
 // found is for it. `dial(url, gone)` runs in the page: a wire, which `link` in the scenemanager addon
 // is handed. A send before the socket is open waits for it. `gone` is called once the socket closes
-// but by the wire's own `close`: the server went away, or was never there.
+// but by the wire's own `close`: the server went away, or was never there. A dev page's signal is told so too.
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
 import type { WebSocket as Socket, WebSocketServer as Server } from 'ws'
 import type { Accept, Wire } from '#addons/loopback/loopback.addon.ts'
+import { signal } from '#addons/scenemanager/scenemanager.addon.ts'
 
 // A path from the top of a message to a value in it, each step a key or an index; the first step is
 // always '', the key `JSON.stringify` hands the top itself under.
@@ -136,6 +137,7 @@ export function dial<U, D>(url: string, gone?: () => void): Wire<U, D> {
     const lost = () => {
       if (closing || told) return
       told = true
+      signal()?.fail(`the server at ${url} did not answer, or has gone`)
       gone?.()
     }
     ws.onerror = lost

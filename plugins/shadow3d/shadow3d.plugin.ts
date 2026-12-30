@@ -7,7 +7,8 @@
 //   far    what never moves (`userData.moving` not true) but the hero, in a wider box round the camera; drawn when
 //          the camera has gone `step` metres from where the box was last centred, when the sun has turned `turn`
 //          radians since, or when a plugin `mods.still` names says what stands still has changed (terrain3d a ring
-//          made, world3d the place built or what it draws changed); kept, and read, between.
+//          made, world3d the place built or what it draws changed); kept, and read, between, so it is drawn with
+//          what is new or still compiling and this frame leaves out (render3d's `whole`).
 //   hero   the hero alone, in a small box on it, so its shadow is sharp; drawn every frame the sun gives light and
 //          there is a hero.
 //   room   everything that casts, in the box of the room the camera stands in, while that room has a way out to the
@@ -342,6 +343,17 @@ export function shadow3d() {
     return r
   }
 
+  // Whether the far part is owed a drawing this frame: the sun giving light, and the camera gone too far, the sun turned
+  // too far or what stands still changed since it was last drawn.
+  function farOwed(): boolean {
+    const { T, states } = made!
+    const p = s?.parts.far, far = states.get('far')!
+    if (!p || !on || !sun || !eye || !(sun.intensity * Math.max(sun.color.r, sun.color.g, sun.color.b) > 0)) return false
+    const at = new T.Vector3().setFromMatrixPosition(eye.matrixWorld)
+    const toward = new T.Vector3().setFromMatrixPosition(sun.matrixWorld).sub(new T.Vector3().setFromMatrixPosition(sun.target.matrixWorld)).normalize()
+    return !far.at || far.at.distanceTo(at) > p.step || far.toward!.angleTo(toward) > p.turn || far.still!.length !== still.length || far.still!.some((n, i) => n !== still[i])
+  }
+
   // The parts owed a drawing this frame, drawn; the splice's uniforms set from them.
   function draw(renderer: THREE.WebGLRenderer) {
     const { T, scene, proxy, none, uniforms: u, states } = made!
@@ -363,8 +375,7 @@ export function shadow3d() {
     const owed: Part[] = []
     if (p.hero && lit && hero) owed.push('hero')
     if (p.near && lit && !room) owed.push('near')
-    const far = states.get('far')
-    if (p.far && lit && far && (!far.at || far.at.distanceTo(at) > p.far.step || far.toward!.angleTo(toward) > p.far.turn || far.still!.some((n, i) => n !== still[i]) || far.still!.length !== still.length)) owed.push('far')
+    if (farOwed()) owed.push('far')
     if (p.room && room) owed.push('room')
     // the casters, each with its own depth material; everything else drawn as nothing
     const heroes = new Set<THREE.Object3D>()
@@ -449,6 +460,7 @@ export function shadow3d() {
       renderer.setRenderTarget(was, face, level)
     }
     // a kept far part's box shown too
+    const far = states.get('far')
     if (boxed && far && far.at && !far.drawn) far.wire.visible = true
     u.uShadow3dMap.value = t.rt.depthTexture
     u.uShadow3dTexel.value = 1 / s.map
@@ -509,7 +521,9 @@ export function shadow3d() {
       }
       if (drawn) return
       drawn = true
-      draw(renderer)
+      // the far part is kept, so it is drawn with what stands still and this frame leaves out
+      if (farOwed()) plugins.render3d.whole(() => draw(renderer))
+      else draw(renderer)
     }
     scene.onBeforeRender = hook
     made = {

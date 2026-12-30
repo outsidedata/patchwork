@@ -4,6 +4,7 @@
 // points all over the view.
 import { expect, test, vi } from 'vitest'
 import * as THREE from 'three'
+import { prepare } from '#addons/scenemanager/scenemanager.addon.ts'
 import { render3d } from '#plugins/render3d/render3d.plugin.ts'
 import { fogNoise, lights3d, type Settings } from './lights3d.plugin.ts'
 import { ROW, TEXELS } from './lights3d.glsl.ts'
@@ -434,4 +435,119 @@ test('a moving thing drawn wherever it is gives its sphere in userData.bounds: a
   crowd.userData.bounds = new THREE.Sphere().makeEmpty()
   expect(moved()).toBe(1)
   expect(me.moving).toBe(1)
+})
+
+// lights3d's shadows with a lamp over a floor, the camera looking at both, and what each still tile was drawn from: its
+// square of the atlas and what stood visible in it.
+async function lampPage(mods?: { still: string[] }) {
+  const world = { lights3d: { ...SET, shadows: { atlas: 1024, tile: 256, bias: 0, normalBias: 0, budget: 48 }, ...(mods ? { mods } : {}) } }
+  if (mods) await prepare({}, [], world)
+  const plugins: any = { wire: { rows: [], scene: { world, prefabs: {}, plugins: ['lights3d', 'render3d', 'world3d'] } }, render3d: render3d() }
+  const me = lights3d()
+  me.tick(plugins)
+  const scene = plugins.render3d.scene as THREE.Scene
+  let layer = 0, square: number[] = []
+  const still: { square: number[]; seen: string[] }[] = []
+  const renderer = {
+    getDrawingBufferSize: (v: THREE.Vector2) => v.set(W, H), getRenderTarget: () => null, getActiveCubeFace: () => 0,
+    getActiveMipmapLevel: () => 0, getClearColor: (c: THREE.Color) => c, getClearAlpha: () => 1, setClearColor() {},
+    setRenderTarget(target: any, l = 0) { layer = l; square = target ? target.viewport.toArray().slice(0, 2) : [] },
+    clear() {}, autoClear: true, properties: { get: () => ({}) },
+    render(s: THREE.Scene) {
+      if (layer !== 0) return
+      const seen: string[] = []
+      s.traverseVisible(o => { if ((o as THREE.Mesh).isMesh) seen.push(o.name) })
+      still.push({ square, seen })
+    },
+  } as unknown as THREE.WebGLRenderer
+  const cam = new THREE.PerspectiveCamera(60, W / H, 0.1, 100)
+  cam.position.set(0, 1, 8)
+  cam.lookAt(0, 1, 0)
+  const lamp = new THREE.PointLight(0xffffff, 10, 6, 2)
+  lamp.castShadow = true
+  lamp.position.set(0, 2, 0)
+  const block = (name: string, at: number[]) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), new THREE.MeshStandardMaterial())
+    m.name = name
+    m.castShadow = true
+    m.position.fromArray(at)
+    return m
+  }
+  scene.add(lamp, block('floor', [0, 0, 0]))
+  // a frame: the still tiles drawn in it
+  const frame = () => {
+    still.length = 0
+    scene.updateMatrixWorld()
+    cam.updateMatrixWorld()
+    scene.onBeforeRender(renderer, scene, cam, null as never, undefined as never, undefined as never)
+    return [...still]
+  }
+  return { plugins, scene, me, block, frame, lamp }
+}
+
+test('a lamp\'s still tiles are drawn once and kept, and again only where what stands still has changed: each face that looks on it, one it reaches', async () => {
+  const { plugins, frame, lamp } = await lampPage({ still: ['world3d'] })
+  let stirred: THREE.Sphere[] = []
+  plugins.world3d = { stirred: () => stirred }
+  expect(frame()).toHaveLength(6)
+  expect(frame()).toHaveLength(0)
+  // a door by the lamp's +x face, small enough to stand in that face alone
+  stirred = [new THREE.Sphere(new THREE.Vector3(3, 2, 0), 0.5)]
+  expect(frame().map(t => t.square)).toEqual([[0, 0]])
+  // out of its reach: nothing
+  stirred = [new THREE.Sphere(new THREE.Vector3(30, 2, 0), 0.5)]
+  expect(frame()).toHaveLength(0)
+  // the whole place, while the lamp is off: every face, when it is lit again
+  stirred = [new THREE.Sphere(new THREE.Vector3(), Infinity)]
+  lamp.visible = false
+  expect(frame()).toHaveLength(0)
+  stirred = []
+  lamp.visible = true
+  expect(frame()).toHaveLength(6)
+  expect(frame()).toHaveLength(0)
+})
+
+test('a lamp that moves is shadowed from where its still tiles were drawn, and they are drawn again from where it is once it has gone `step`; with no step, never', async () => {
+  for (const step of [0.5, undefined]) {
+    const { me, plugins, frame, lamp } = await lampPage()
+    if (step) plugins.wire.scene.world.lights3d.shadows.step = step
+    // where the shader looks the still shadow up from, back in the world, the camera at the world's axes but for its place
+    const stood = () => { const d = table(me.uniforms.uLights3dTables.value, 'lights'), o = 6 * ROW * 4; return [d[o] + 0, d[o + 1] + 1, d[o + 2] + 8].map(x => +x.toFixed(3)) }
+    expect(frame()).toHaveLength(6)
+    lamp.position.x = 0.4
+    expect(frame()).toHaveLength(0)
+    expect(stood()).toEqual([0, 2, 0])
+    lamp.position.x = 0.6
+    expect(frame()).toHaveLength(step ? 6 : 0)
+    expect(stood()).toEqual([step ? 0.6 : 0, 2, 0])
+    expect(frame()).toHaveLength(0)
+  }
+})
+
+test('a kept tile is drawn with what stands still and render3d leaves out of the frame, never with what moves', async () => {
+  const { plugins, scene, block, frame } = await lampPage()
+  const wall = block('wall', [1, 2, 0]), walker = block('walker', [-1, 2, 0])
+  walker.userData.moving = true
+  walker.userData.bounds = new THREE.Sphere(new THREE.Vector3(-1, 2, 0), 1)
+  scene.add(wall, walker)
+  // both left out of this frame, as render3d leaves out what is new this step; the wall put back by `whole`
+  wall.visible = walker.visible = false
+  const whole = vi.fn((f: () => unknown) => { wall.visible = true; try { return f() } finally { wall.visible = false } })
+  plugins.render3d.whole = whole
+  for (const t of frame()) expect(t.seen.sort()).toEqual(['floor', 'wall'])
+  expect(whole).toHaveBeenCalled()
+  expect([wall.visible, walker.visible]).toEqual([false, false])
+})
+
+test('a light map\'s fragment takes no light of the lamp baked into it, and sums what the moving things stop of it', () => {
+  const { plugins } = page()
+  const m = plugins.render3d.dress(new THREE.MeshStandardMaterial())
+  const s = shader('standard')
+  m.onBeforeCompile(s, undefined as never)
+  const loop = s.fragmentShader.slice(s.fragmentShader.indexOf('bool l3Baked'))
+  expect(loop).toContain('if ( l3Q.w < 0.5 && ( ! l3Baked || ( l3P.z > 0.0 && l3F.w > 0.5 ) ) )')
+  expect(loop.indexOf('lights3dStopped +=')).toBeGreaterThan(loop.indexOf('if ( l3Baked )'))
+  expect(loop.indexOf('RE_Direct')).toBeGreaterThan(loop.indexOf('if ( ! l3Baked )'))
+  // the still shadow from where the lamp stood when it was drawn, the moving from where it is
+  expect(s.fragmentShader).toContain('float lit = lights3dStillOf( p, stood, l3D, l3E, r );')
 })

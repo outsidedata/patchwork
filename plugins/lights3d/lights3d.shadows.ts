@@ -54,14 +54,24 @@ export function makeShadows(ctx: Ctx) {
   const held = new Map<Light, { first: number; faces: number }>()
   const lastChosen = new Map<Light, number>()
   let frame = 0
+  // Where each light stood, and a metre out along its aim for one with an aim, when its still tiles were last owed whole:
+  // where they are drawn from.
+  const origins = new Map<Light, { at: THREE.Vector3; aim?: THREE.Vector3 }>()
+  const standing = (light: Light) => {
+    const T = ctx.built.T, at = new T.Vector3().setFromMatrixPosition(light.matrixWorld)
+    if (isRect(light)) return { at, aim: new T.Vector3(0, 0, -1).transformDirection(light.matrixWorld).add(at) }
+    const spot = light as THREE.SpotLight
+    return spot.isSpotLight ? { at, aim: new T.Vector3().setFromMatrixPosition(spot.target.matrixWorld).sub(at).normalize().add(at) } : { at }
+  }
   // Each light's faces owed a drawing that the budget has not reached yet.
   const owed = new Map<Light, Set<number>>()
 
   // The tiles each shadowed light is given this frame, its first and how many, by step 2's order; the
   // tiles of each light new to its tiles drawn into the still atlas, once, from what never moves; each
   // face whose view holds something moving drawn into the moving atlas, from what moves alone; and
-  // every tile's matrices written. Nothing that moves draws a still tile again.
-  function shadows(renderer: THREE.WebGLRenderer, camera: THREE.Camera, found: Light[]) {
+  // every tile's matrices written. Nothing that moves draws a still tile again; `stirred`, the spheres of the world where
+  // what stands still has changed since the last frame (`mods.still`), draws again each face that looks on one.
+  function shadows(renderer: THREE.WebGLRenderer, camera: THREE.Camera, found: Light[], stirred: THREE.Sphere[]) {
     const b = ctx.built, T = b.T, a = b.atlas
     if (ctx.capturing) {
       // the atlas as the last frame drew it, each tile's matrix from this camera's view space
@@ -121,6 +131,7 @@ export function makeShadows(ctx: Ctx) {
       held.delete(light)
       lastChosen.delete(light)
       owed.delete(light)
+      origins.delete(light)
     }
     const fresh = new Set<Light>()
     for (const light of chosen) {
@@ -152,11 +163,34 @@ export function makeShadows(ctx: Ctx) {
       fresh.add(light)
     }
     for (const light of chosen) { const h = held.get(light)!; given.set(light, [h.first, h.faces]) }
+    // a light gone `step` from where its still tiles were drawn from, or its aim a metre out, given them afresh from here
+    const step = a.settings.step
+    if (step !== undefined) for (const light of chosen) {
+      const was = origins.get(light)
+      if (fresh.has(light) || !was) continue
+      const now = standing(light)
+      if (was.at.distanceTo(now.at) > step || (was.aim && was.aim.distanceTo(now.aim!) > step)) fresh.add(light)
+    }
+    for (const light of fresh) origins.set(light, standing(light))
+    // each face a light keeps whose view holds a place where what stands still has changed (`stirred`) owed again, the
+    // lights off or out of view among them; one never drawn is owed whole already
+    if (stirred.length) for (const [light, h] of held) {
+      if (fresh.has(light)) continue
+      at.setFromMatrixPosition(light.matrixWorld)
+      sphere.set(at, farOf(ctx, light))
+      const near = stirred.filter(s => s.intersectsSphere(sphere))
+      if (!near.length) continue
+      for (let f = 0; f < h.faces; f++) {
+        const view = tileView[h.first + f]
+        if (!view || !near.some(s => frustum.setFromProjectionMatrix(view).intersectsSphere(s))) continue
+        owed.set(light, (owed.get(light) ?? new Set<number>()).add(f))
+      }
+    }
     ctx.me.shadowed = given.size
     ctx.me.tiles = count
     if (!given.size) return given
     // the faces of each light owed a drawing, kept from frame to frame until drawn: every face of a
-    // light new to its tiles, and nothing else
+    // light new to its tiles, and each face that looks on what `stirred`
     for (const light of [...owed.keys()]) if (!held.has(light)) owed.delete(light)
     for (const [light, h] of held) {
       if (!fresh.has(light) || !chosen.has(light)) continue
@@ -262,7 +296,9 @@ export function makeShadows(ctx: Ctx) {
     const pass = (layer: number, faces: Map<Light, number[]>, views: (THREE.Matrix4 | undefined)[], only?: THREE.Sphere[]) => {
       for (const [light, redraw] of faces) {
         const [first] = given.get(light)!
-        at.setFromMatrixPosition(light.matrixWorld)
+        // a still tile from where the light stood when it was owed, a moving one from where it is
+        const from = layer === STILL ? origins.get(light)! : standing(light)
+        at.copy(from.at)
         const near = nearOf(ctx, light), far = farOf(ctx, light)
         a.material.uniforms.referencePosition.value.copy(at)
         a.material.uniforms.nearDistance.value = near
@@ -282,12 +318,12 @@ export function makeShadows(ctx: Ctx) {
             // the way it shines, its own −z, an `angle` from its aim to its edge
             cam.fov = (2 * ctx.areas!.angle * 180) / Math.PI
             cam.up.set(0, 1, 0)
-            look.set(0, 0, -1).transformDirection(light.matrixWorld).add(at)
+            look.copy(from.aim!)
             if (Math.abs(look.clone().sub(at).normalize().y) > 0.999) cam.up.set(0, 0, 1)
           } else if (spot.isSpotLight) {
             cam.fov = Math.min(170, (2 * spot.angle * 180) / Math.PI)
             cam.up.set(0, 1, 0)
-            look.setFromMatrixPosition(spot.target.matrixWorld)
+            look.copy(from.aim!)
             if (Math.abs(look.clone().sub(at).normalize().y) > 0.999) cam.up.set(0, 0, 1)
           } else {
             const [lx, ly, lz, ux, uy, uz] = FACES[f]
@@ -353,5 +389,8 @@ export function makeShadows(ctx: Ctx) {
     return false
   }
 
-  return { shadows, moved }
+  // Where a light's still tiles were drawn from, in the world, or undefined for one given none this frame.
+  const stood = (light: Light) => (lastGiven.has(light) ? origins.get(light)?.at.clone() : undefined)
+
+  return { shadows, moved, stood }
 }

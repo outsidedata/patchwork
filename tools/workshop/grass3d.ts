@@ -124,7 +124,7 @@ const groups = (g: Grass): { title: string; note: string; fields: Field[] }[] =>
       num(['reach'], 'reach', 'm', 10, 300, 1),
       num(['fade'], 'fades over', 'm', 0, 100, 1),
       num(['tile'], 'tile', 'm', 0.5, 8, 0.25),
-      num(['chunks'], 'chunks a side', '', 1, 8, 1),
+      num(['chunks'], 'chunks a side', '', 1, 16, 1),
       ...g.segments.map((_, k) => num(['segments', k], k === g.segments.length - 1 && k > 0 ? `segments, level ${k} on` : `segments, level ${k}`, '', 1, 12, 1)),
       num(['shadow'], 'casts shadows within', 'm', 0, 60, 1),
     ],

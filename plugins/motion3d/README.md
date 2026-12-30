@@ -154,12 +154,9 @@ page draws the row, so every seat sees the same freeze; a row frozen whose kind 
 An anim body's rule freezes it the same way, its clips at a share of the step, so both sides of a blow
 melee3d finds freeze together.
 
-**Blades.** melee3d meets a motion3d body's blade and limbs through `motion3d.melee3d.ts`, the word
-`motion3d` (`world.melee3d.mods: { behaviors: ['motion3d'] }`): the blade is the prop the body carries
-this step, set by its carry's anchor as the page sets it, its ends the prop's `guard` and `tip` empties
-(the word's `blades`, `{ <prop>: { glb } }`, each prop's file as a loader `binary` entry). With nothing
-in its hands, the blade is the body's own striker: the word's `strikers`, `{ <striker>: { limb, from, to
-} }`, each a limb a clip's strike is read by (`handL`, `handR`, `footL`, `footR`) and the two bones it
+**Swords and fists.** melee3d finds a motion3d body's hand and limbs through `motion3d.melee3d.ts`, the word `motion3d`
+(`world.melee3d.mods: { behaviors: ['motion3d'] }`). A sword is a line from where the body's carry holds it, as long as
+melee3d's weapons file says. Fists and feet are that file's `strikers`, `{ <striker>: { limb, from, to } }`, each a limb a clip's strike is read by (`handL`, `handR`, `footL`, `footR`) and the two bones it
 runs between, and the one swept is the striker of the clip it swings with, so a jab lands with the lead
 fist and a roundhouse with the shin. The limbs are melee3d's, between bones of the posed skeleton; and
 its swing is the clip with a `blow` window, landing inside it. A motion3d hero's blade or fist meets an
@@ -173,15 +170,15 @@ one the body came into this step, and one the other way round is one it left. On
 shape is in both, so a trigger fires once each time the body arrives, and again only once it has left
 and come back.
 
-The demo's jump pad is this and nothing else. Its own plugin, `jumppad` (`games/demo_motion3d/plugins/`),
-makes a shapes3d `pad` for each entry of `world.jumppad.pads`, `{ pos, yaw, velocity }`, the row carrying
-its `velocity`, and the pad offers the `jumppad` activity. The player rule calls the plugin after
-`drive`; it diffs the two answers, and on the step the body arrives on a pad it presses `jumppad`, which
-plays that activity's `launch`, the `jump` clip with `behavior: 'launch'`. `launch` is the plugin's,
-delivered to kinematics3d by its mod (`world.kinematics3d.mods.behaviors: [..., 'jumppad']`): on the
-body's next move it sets the body's whole `vel` to the pad's `velocity`, and kinematics3d's gravity
-takes it from there. A pad of another strength or direction is another entry; a knockback, a speed strip
-or a spring wall is another behavior delivered the same way.
+motion3d acts on it itself: on the step the body arrives in a space, each activity the space offers whose
+motion gives `arrive: true` begins that motion, as a key would begin it, with no rule watching. What the motion
+does comes from its behavior and the space's own `data`, so a baked world3d place starts it as well as a row.
+motion3d's `launch` behavior (`motion3d.kinematics3d.ts`) is one: a body held up by its target is given the whole
+velocity of the space it plays in, the space's `data.launch.velocity` [x, y, z] metres a second in its own frame,
+turned by the space's `yaw`, and gravity takes it from there. demo_motion3d's jump pad is a space offering the
+`jumppad` activity, whose `launch` motion `arrive`s with that behavior; the name is only a name. A space that
+should start another motion on arrival names it the same way; a behavior of a game's own is delivered to
+kinematics3d by its mod.
 
 **One held path.** Every body is held to its move's target and moved along the target's ways by
 kinematics3d, by the move's behavior; free is held with more directions. The land is the `triangles`
@@ -252,6 +249,8 @@ environment, else `~/troupe-collection`; the offsets bake and the clip analyzer 
   another plugin delivers it, and applies gravity.
 - **shapes3d**: `shapes3d.motion3d.ts` hands its spaces, their points and their `data` (`spaces`), and
   the upright sides of its solid boxes (`faces`).
+- **imprint3d**: `motion3d.imprint3d.ts` hands it each body's `feet` (`world.motion3d.kinds.<kind>.feet`,
+  `[{ from, to }]`, ankle and toe bones), and the capsules of one that lies limp, to print in soft ground.
 - **gpgpu3d**: `motion3d.gpgpu3d.ts` hands gpgpu3d each body's `capsules`
   (`world.motion3d.kinds.<kind>.capsules`, `[{ from, to, radius }]` between bones), of anim's word
   `capsule`, so a cape drapes on a body motion3d draws and hair lies on it.
@@ -271,5 +270,5 @@ run, jump, fall, target, point, line, spline, plane, triangles, root, spot, side
 easing, crossfade, IK, tilt, aim, carry, prop, clip analyzer, arrive, trigger, jump pad, launch,
 input buffer, cancel, combo, chain, marker, window, strike, takeoff, landing, damage window, additive,
 layer, flinch, lean, warp, motion warping, target, traversal, vault, mantle, solid, face, jump cut,
-hitstop, freeze, pace, melee, blade, guard, tip, sword,
+hitstop, freeze, pace, melee, sword,
 `lookAround`, `previousLookAround`, `drive`, `press`, `queue`, `world.motion3d`

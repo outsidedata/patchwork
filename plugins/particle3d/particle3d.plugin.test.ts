@@ -12,7 +12,7 @@ import * as THREE from 'three'
 import { prepare } from '#addons/scenemanager/scenemanager.addon.ts'
 import { uv } from '#plugins/loader/loader.plugin.ts'
 import { frameOf, read, type Sheet } from '#plugins/loader/loader.sim.ts'
-import { particle3d, type Effects, type Source } from './particle3d.plugin.ts'
+import { check, particle3d, type Effects, type Source } from './particle3d.plugin.ts'
 import type { Entry } from './particle3d.sim.ts'
 import { CELL, SHAPES, strip } from './shapes.ts'
 
@@ -107,24 +107,24 @@ const page = (order = ['loader', 'particle3d', 'render3d'], sheetsLanded = true,
   }
 }
 
-// Every quad drawn, read back out of the meshes' buffers: corners bottom-left, bottom-right,
-// top-right, top-left.
+// Every quad drawn, read back out of the meshes' buffers, one record each: corners bottom-left,
+// bottom-right, top-right, top-left. A record whose corners are one point draws nothing: a dead mark's.
 const quads = (plugins: any) =>
   plugins.render3d.scene.children.filter((o: any) => o.isMesh).flatMap((mesh: any) => {
-    const g = mesh.geometry
-    const pos = g.attributes.position.array, uv = g.attributes.uv.array, col = g.attributes.color.array
-    return Array.from({ length: g.drawRange.count / 6 }, (_, i) => {
-      const [bl, br, tr, tl] = [0, 1, 2, 3].map(v => [0, 1, 2].map(k => pos[12 * i + 3 * v + k]))
+    const g = mesh.geometry, at = g.attributes
+    const uvA = at.uvA.array, uvB = at.uvB.array, col = at.color.array
+    return Array.from({ length: g.instanceCount }, (_, i) => {
+      const [bl, br, tr, tl] = ['c0', 'c1', 'c2', 'c3'].map(c => [0, 1, 2].map(k => at[c].array[3 * i + k]))
       return {
-        mesh, bl, br,
+        mesh, bl, br, tr, tl,
         centre: [0, 1, 2].map(k => (bl[k] + br[k] + tr[k] + tl[k]) / 4),
         w: Math.hypot(...[0, 1, 2].map(k => br[k] - bl[k])),
         h: Math.hypot(...[0, 1, 2].map(k => tl[k] - bl[k])),
-        u: [uv[8 * i], uv[8 * i + 2]],
-        v: [uv[8 * i + 1], uv[8 * i + 5]],
-        colour: [...col.slice(16 * i, 16 * i + 4)],
+        u: [uvA[4 * i], uvA[4 * i + 2]],
+        v: [uvA[4 * i + 1], uvB[4 * i + 1]],
+        colour: [...col.slice(4 * i, 4 * i + 4)],
       }
-    })
+    }).filter((q: any) => q.w || q.h)
   })
 
 // The buffers are 32-bit floats, and their colours linear: a colour in the file is sRGB, as a
@@ -506,8 +506,8 @@ test('a mesh\'s particles are drawn the farthest from the camera first, those th
   const [mesh] = plugins.render3d.scene.children
   expect(plugins.render3d.scene.children).toHaveLength(1)
   expect(quads(plugins).map((q: any) => q.centre[2])).toEqual([-3, 0, 2])
-  // each quad's four corners: the light between the two smokes hides nothing
-  expect([...mesh.geometry.attributes.keep.array.slice(0, 12)]).toEqual([1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1])
+  // each record's keep: the light between the two smokes hides nothing
+  expect([0, 1, 2].map(i => mesh.geometry.attributes.look.array[4 * i + 2])).toEqual([1, 0, 1])
   // from the other side the order is the other way round
   plugins.render3d.camera.position.set(0, 0, -10)
   plugins.render3d.camera.lookAt(0, 0, 0)
@@ -531,7 +531,7 @@ test('each sheet\'s page is one batch, its mesh made the frame its first particl
   // those that add their light in the mesh of their page with the rest.
   const meshes = plugins.render3d.scene.children.filter((o: any) => o.isMesh)
   // Each mesh's page (-1 for none) and quads.
-  const batches = (ms: any[]) => ms.map((m: any) => [pages.indexOf(m.material.map), m.geometry.drawRange.count / 6])
+  const batches = (ms: any[]) => ms.map((m: any) => [pages.indexOf(m.material.map), m.geometry.instanceCount])
   const want = [[-1, 2], [0, 5], [1, 1]]
   expect(batches(meshes)).toEqual(want)
   // The next frames draw the same particles in the same meshes, none counted twice.
@@ -558,6 +558,22 @@ test('past cap, new particles are dropped', () => {
   me.emit('many', [0, 0, 0])
   frame()
   expect(me.count).toBe(file.cap)
+})
+
+test('a mesh has room for cap from its first particle, and sends only this frame\'s records', () => {
+  const { plugins, me, frame } = page()
+  me.emit('rise', [0, 0, 0])
+  frame()
+  const mesh = plugins.render3d.scene.children.find((o: any) => o.isMesh)
+  const { c0 } = mesh.geometry.attributes
+  expect(c0.count).toBe(file.cap)
+  expect(c0.updateRanges).toEqual([{ start: 0, count: 3 }])
+  // more thrown: the same buffers, sent as far as the three now in the air
+  me.emit('rise', [1, 0, 0])
+  me.emit('rise', [2, 0, 0])
+  frame()
+  expect(mesh.geometry.attributes.c0).toBe(c0)
+  expect(c0.updateRanges).toEqual([{ start: 0, count: 9 }])
 })
 
 test('listed after render3d it throws, as it does for an effect the file has not got and a spread with no dir', () => {
@@ -660,6 +676,7 @@ const more: Effects['effects'] = {
   flipping: [{ sheet: 'puff', clip: 'turning', life: [1, 1], flips: [[0.05, 1, 0], [0.1, 1, 1], [0.15, 0, 0]] }],
   pair: [{ effect: 'pinned', at: [10, 0, 0] }, { effect: 'rise', at: [0, 7, 0] }],
   ray: [{ life: [1, 1], size: [0.5, 0.5], beam: true }],
+  trail: [{ every: 1 / 60, life: [1, 1], size: [0.4, 0.4], shape: 'band', ribbon: true }],
   body: [{ lasts: true, follow: true }],
   tick: [{ life: [0.05, 0.05] }],
 }
@@ -778,6 +795,29 @@ test('a beam is drawn from the effect\'s point to its to, as long as the gap, as
   frame()
   expect(quads(plugins)[0].w).toBeCloseTo(10, 5)
   expect(() => { me.emit('ray', [0, 0, 0], { seed: 2 }); frame() }).toThrow('particle3d effect ray has a beam and was spawned with no to')
+})
+
+test('a ribbon is one strip through its particles in the order thrown, each joined to the next, as wide as its size', () => {
+  adding()
+  const { plugins, me, frame } = page()
+  const fx = me.emit('trail', [0, 0, 0], { life: 10, seed: 3 })
+  for (let f = 1; f <= 6; f++) {
+    frame()
+    fx.at = [f, 0, 0]
+  }
+  const bands = quads(plugins).sort((a: any, b: any) => a.centre[0] - b.centre[0])
+  expect(bands.length).toBe(5)
+  for (const [i, q] of bands.entries()) {
+    expect(q.w).toBeCloseTo(1, 5)
+    expect(q.h).toBeCloseTo(0.4, 5)
+    // the camera looks down -z, so the strip lies flat in z
+    expect(q.bl[2]).toBeCloseTo(0, 5)
+    // its front faces the camera, which looks down -z from +z, as every quad's does: the mesh draws fronts only
+    const r = [0, 1, 2].map(k => q.br[k] - q.bl[k]), u = [0, 1, 2].map(k => q.tl[k] - q.bl[k])
+    expect(r[0] * u[1] - r[1] * u[0]).toBeGreaterThan(0)
+    if (i) expect(q.bl.map((v: number) => +v.toFixed(5))).toEqual(bands[i - 1].br.map((v: number) => +v.toFixed(5)))
+  }
+  expect(() => { file.effects.bad = [{ life: [1, 1], ribbon: true, beam: true }]; onTestFinished(() => { delete file.effects.bad }); check(file, {}) }).toThrow('particle3d effect bad layer 0 has ribbon and beam')
 })
 
 test('a page\'s own effect given a seed rolls the same particles on every page, and another seed rolls others', () => {
@@ -925,6 +965,25 @@ test('a particle that carries an effect takes it along its flight: thrown at it,
   expect(p.me.count).toBe(count)
 })
 
+test('a particle that dies is used again by the next thrown, and the effect the dead one carried is left where it stopped', () => {
+  const { plugins, me, frame, own } = page()
+  const mine = own()
+  mine.cap = 2
+  mine.effects.shell = [{ life: [0.1, 0.1], dir: [1, 0, 0], spread: 0, speed: [6, 6], carry: 'wake' }]
+  mine.effects.wake = [{ life: [9, 9] }]
+  me.emit('shell', [0, 0, 0])
+  for (let f = 0; f < 8; f++) frame()
+  // the shell gone, its wake's one particle left, and the wake where the shell stopped
+  expect(me.count).toBe(1)
+  const wake = me.effects.find(fx => fx.name === 'wake')!
+  const stopped = [...wake.at]
+  // the cap is two, so the next thrown is the particle the shell was
+  me.emit('rise', [0, 5, 0])
+  for (let f = 0; f < 3; f++) frame()
+  expect(centres(plugins).map(c => c[1])).toEqual([0, expect.closeTo(5 + 2 * DT, 4)])
+  expect(wake.at).toEqual(stopped)
+})
+
 test('carried effects nest: a particle\'s effect carries effects of its own; every page with one seed draws them the same', () => {
   const run = () => {
     const p = page()
@@ -989,8 +1048,8 @@ test('a layer drawn as one of particle3d\'s own shapes is a metre square times i
   expect(new Set(drawn.map((q: any) => q.mesh)).size).toBe(1)
   expect(drawn[0].w).toBeCloseTo(2, 5)
   expect(drawn[1].w).toBeCloseTo(1, 5)
-  // puff is the first of 10 cells, glow the third; each cut half a pixel in
-  const w = CELL * 10
+  // puff is the first of 11 cells, glow the third; each cut half a pixel in
+  const w = CELL * 11
   expect(drawn[0].u[0]).toBeCloseTo(0.5 / w, 6)
   expect(drawn[1].u).toEqual(f32([(2 * CELL + 0.5) / w, (3 * CELL - 0.5) / w]))
   expect(drawn[0].mesh.material.map.image.width).toBe(w)
@@ -1001,8 +1060,13 @@ test('the shapes\' strip is white with each shape in its alpha, nothing at its c
   const alpha = (cell: number, x: number, y: number) => px[4 * (y * w + cell * CELL + x) + 3]
   SHAPES.forEach((s, i) => {
     expect(alpha(i, 0, 0), s).toBe(0)
-    expect(alpha(i, CELL - 1, CELL / 2), s).toBeLessThan(8)
+    // a band runs on across its cell's ends, so the bands of a ribbon join
+    if (s !== 'band') expect(alpha(i, CELL - 1, CELL / 2), s).toBeLessThan(8)
   })
+  // a band is soft across its height and flat along its length
+  const band = SHAPES.indexOf('band')
+  for (const x of [0, CELL / 2, CELL - 1]) expect(alpha(band, x, CELL / 2)).toBeGreaterThan(240)
+  expect(alpha(band, CELL / 2, CELL / 8)).toBeLessThan(alpha(band, CELL / 2, CELL / 4))
   for (const s of ['glow', 'spark', 'star'] as const) expect(alpha(SHAPES.indexOf(s), CELL / 2, CELL / 2)).toBeGreaterThan(240)
   // a halo is brighter on its ring than in its middle
   const halo = SHAPES.indexOf('halo')
@@ -1024,7 +1088,7 @@ test('the shapes\' strip is white with each shape in its alpha, nothing at its c
 
 test('a shape particle3d does not draw throws, naming the shapes it does, as does a layer with a shape and a sheet', () => {
   const cases: [(f: any) => void, string][] = [
-    [f => { f.effects.rise[0].shape = 'blob' }, 'particle3d effect rise layer 0 has a shape "blob", and particle3d draws puff, puff2, glow, halo, spark, streak, ring, star, bolt, bolt2'],
+    [f => { f.effects.rise[0].shape = 'blob' }, 'particle3d effect rise layer 0 has a shape "blob", and particle3d draws puff, puff2, glow, halo, spark, streak, ring, star, bolt, bolt2, band'],
     [f => { f.effects.puff[0].shape = 'glow' }, 'particle3d effect puff layer 0 has a shape and a sheet, and it is drawn as one or the other'],
   ]
   for (const [spoil, message] of cases) {
@@ -1448,6 +1512,23 @@ test('grows, tints and alphas are a particle\'s size, colour and opacity over it
   expect(quads(plugins)[0].colour).toEqual(linear(0x800101, 0.5).map(v => expect.closeTo(v, 6)))
 })
 
+test('a driven stop moved shows in the particles in the air that frame, and a mark laid before keeps its own', () => {
+  const { plugins, me, frame, own } = page()
+  const mine = own()
+  mine.drivers = { dim: 0.2 }
+  mine.effects.haze = [
+    { life: [9, 9], alphas: [[0, 'dim'], [1, 'dim']] },
+    { mark: true, life: [9, 9], box: [1, 0, 0, 1, 0, 0], alphas: [[0, 'dim'], [1, 'dim']] },
+  ]
+  me.emit('haze', [0, 0, 0], { dir: [0, 1, 0] })
+  frame()
+  const seen = () => Object.fromEntries(quads(plugins).map((q: any) => [q.centre[0], q.colour[3]]))
+  expect(seen()).toEqual({ 0: expect.closeTo(0.2, 6), 1: expect.closeTo(0.2, 6) })
+  me.drive('dim', 0.7)
+  frame()
+  expect(seen()).toEqual({ 0: expect.closeTo(0.7, 6), 1: expect.closeTo(0.2, 6) })
+})
+
 test('outward throws a particle straight away from the effect\'s point; a strength that is a range rolls each particle its own; inherit starts what a carried effect throws with its carrier\'s speed', () => {
   // one started a metre either side of the point, each thrown out at 2 m/s: half a second on, a metre further out
   const out = thrown({}, { it: [{ life: [9, 9], box: [1, 0, 0, 1, 0, 0], outward: [2, 2] }, { life: [9, 9], box: [-1, 0, 0, -1, 0, 0], outward: [2, 2] }] }).step(30)
@@ -1668,6 +1749,178 @@ test('a source that names its own effect throws it with no attachment written, k
   expect(() => p.frame()).toThrow('particle3d\'s item source a throws the effect smoke, which the effects file has not')
 })
 
+test('a source that hands its effect as layers has it kept running with nothing of it in the file, by the numbers it hands each frame, the marks laid before keeping theirs', async () => {
+  const p = await attached(undefined)
+  const tyre = (x: number, a: number): Source[] => [{ key: 'a', on: 'track', at: [x, 0, 0], dir: [0, 1, 0], drivers: {}, effect: [{ mark: true, apart: 0.5, life: [9, 9], a0: a, a1: a }] }]
+  beacons(tyre(0, 0.2))
+  p.frame()
+  beacons(tyre(1, 0.2))
+  p.frame()
+  beacons(tyre(2, 0.7))
+  p.frame()
+  expect(p.me.effects).toHaveLength(1)
+  const laid = quads(p.plugins)
+  expect(laid.map((q: any) => +q.colour[3].toFixed(4))).toEqual([0.2, 0.2, 0.7, 0.7])
+  laid.forEach((q: any, i: number) => { if (i) expect([q.bl, q.tl]).toEqual([laid[i - 1].br, laid[i - 1].tr]) })
+  beacons([])
+  p.frame()
+  expect(quads(p.plugins)).toHaveLength(4)
+})
+
+// ---------------------------------------------------------------- marks
+
+test('a mark lies facing the way its effect is thrown, a flat picture of its layer\'s size that the camera\'s moving never turns, and fades out over its life as its layer says', () => {
+  const { plugins, me, frame, own } = page()
+  own().effects.scorch = [{ mark: true, life: [1, 1], size: [4, 4], a0: 0.8, a1: 0 }]
+  me.emit('scorch', [1, 2, 3], { dir: [0, 1, 0] })
+  frame()
+  const [q] = quads(plugins)
+  expect(q.centre).toEqual([1, 2, 3])
+  expect([q.w, q.h]).toEqual([4, 4])
+  for (const corner of [q.bl, q.br, q.tl]) expect(corner[1]).toBeCloseTo(2, 6)
+  plugins.render3d.camera.position.set(9, 6, -4)
+  plugins.render3d.camera.lookAt(0, 0, 0)
+  for (let f = 0; f < 30; f++) frame()
+  const [later] = quads(plugins)
+  expect([later.bl, later.br, later.tl]).toEqual([q.bl, q.br, q.tl])
+  expect(later.colour[3]).toBeCloseTo(0.4, 6)
+  for (let f = 0; f < 31; f++) frame()
+  expect(quads(plugins)).toEqual([])
+})
+
+test('a mark keeps the numbers it was laid with: a driver turned after changes the marks laid from then on and none laid before', () => {
+  const { plugins, me, frame, own } = page()
+  const mine = own()
+  mine.drivers = { dark: 0.2 }
+  mine.effects.track = [{ mark: true, every: 0.1, life: [9, 9], a0: 'dark', a1: 'dark' }]
+  me.emit('track', [0, 0, 0], { life: 9, dir: [0, 1, 0] })
+  frame()
+  me.drive('dark', 0.7)
+  for (let f = 0; f < 6; f++) frame()
+  expect(quads(plugins).map((q: any) => q.colour[3])).toEqual([expect.closeTo(0.2, 6), expect.closeTo(0.7, 6)])
+})
+
+test('a mark\'s corners are written the frame it is laid and not again, and marks laid after one that died are still drawn in order', () => {
+  const { plugins, me, frame, own } = page()
+  const mine = own()
+  mine.effects.brief = [{ mark: true, life: [0.2, 0.2] }]
+  mine.effects.scorch = [{ mark: true, life: [9, 9], a0: 1, a1: 0 }]
+  me.emit('brief', [0, 0, 0], { dir: [0, 1, 0] })
+  me.emit('scorch', [1, 0, 0], { dir: [0, 1, 0] })
+  frame()
+  const { c0, color } = plugins.render3d.scene.children.find((o: any) => o.isMesh).geometry.attributes
+  const [corners, colours] = [c0.version, color.version]
+  for (let f = 0; f < 5; f++) frame()
+  expect(c0.version).toBe(corners)
+  expect(color.version).toBe(colours + 5)
+  expect(quads(plugins)[1].colour[3]).toBeCloseTo(1 - (5 * DT) / 9, 6)
+  // the brief one gone, the next laid is drawn after the one that stays
+  for (let f = 0; f < 10; f++) frame()
+  me.emit('scorch', [2, 0, 0], { dir: [0, 1, 0] })
+  frame()
+  expect(centres(plugins).map(c => c[0])).toEqual([1, 2])
+})
+
+test('marks lying past the file\'s cap leave every other particle thrown', () => {
+  const { me, frame, own } = page()
+  const mine = own()
+  mine.effects.pitted = [{ mark: true, n: [60, 60], life: [9, 9] }]
+  me.emit('pitted', [0, 0, 0], { dir: [0, 1, 0] })
+  frame()
+  me.emit('square', [0, 0, 0])
+  frame()
+  expect(me.count).toBe(61)
+})
+
+// A page whose scene names the `solids` of a game's own plugin, `ground`: the level ground at y 0, and a wall facing
+// +x at x -5.
+mkdirSync(join(home, 'plugins', 'ground'), { recursive: true })
+writeFileSync(join(home, 'plugins', 'ground', 'ground.particle3d.ts'), `export const solids = () => (from: number[], dir: number[], far: number) =>
+  [{ t: -from[1] / dir[1], normal: [0, 1, 0] }, { t: (-5 - from[0]) / dir[0], normal: [1, 0, 0] }].find(h => h.t >= 0 && h.t <= far)
+`)
+const grounded = async () => {
+  const p = page()
+  const world = p.plugins.wire.scene.world
+  world.particle3d.mods = { solids: ['ground'] }
+  world.shipped = { plugins: ['ground'] }
+  world.scenemanager = { home: pathToFileURL(home + '/').href }
+  await prepare({} as any, [], world)
+  return p
+}
+
+test('an explosion whose effect has a mark beside its smoke and sparks leaves one large mark flat on the ground it met, thrown back along the slant it came in by, drawn before the smoke', async () => {
+  const p = await grounded()
+  p.own().effects.blast = [
+    { n: [20, 20], life: [1, 1], shape: 'puff', speed: [1, 3] },
+    { n: [8, 8], life: [0.5, 0.5], shape: 'spark', speed: [4, 9] },
+    { mark: true, life: [30, 30], size: [4, 4], shape: 'puff2' },
+  ]
+  p.me.emit('blast', [3, 0, 2], { dir: [-0.8, 0.6, 0] })
+  p.frame()
+  const [first, second] = p.plugins.render3d.scene.children
+  const under = first.renderOrder < second.renderOrder ? first : second
+  const marks = quads(p.plugins).filter((q: any) => q.mesh === under)
+  expect(marks).toHaveLength(1)
+  const [mark] = marks
+  mark.centre.forEach((c: number, k: number) => expect(c).toBeCloseTo([3, 0, 2][k], 5))
+  expect([mark.w, mark.h].map(n => +n.toFixed(5))).toEqual([4, 4])
+  for (const corner of [mark.bl, mark.br, mark.tr, mark.tl]) expect(corner[1]).toBeCloseTo(0, 5)
+  for (let f = 0; f < 120; f++) p.frame()
+  expect(quads(p.plugins)).toHaveLength(1)
+})
+
+test('each bullet that hits leaves one mark where it hit, flat on the ground or against the wall it met', async () => {
+  const p = await grounded()
+  p.own().effects.impact = [{ life: [0.1, 0.1], shape: 'spark' }, { mark: true, life: [30, 30], size: [0.05, 0.05] }]
+  const ground = [[1, 0, 1], [2, 0, -1]], wall = [[-5, 1.5, 0], [-5, 2, 3]]
+  for (const at of ground) p.me.emit('impact', at, { dir: [0, 1, 0] })
+  for (const at of wall) p.me.emit('impact', at, { dir: [1, 0, 0] })
+  for (let f = 0; f < 30; f++) p.frame()
+  const holes = quads(p.plugins)
+  expect(centres(p.plugins)).toEqual([...ground, ...wall])
+  for (const q of holes.slice(0, 2)) for (const corner of [q.bl, q.br, q.tr, q.tl]) expect(corner[1]).toBeCloseTo(0, 6)
+  for (const q of holes.slice(2)) for (const corner of [q.bl, q.br, q.tr, q.tl]) expect(corner[0]).toBeCloseTo(-5, 6)
+})
+
+test('a layer thrown by distance throws a burst each `apart` metres its effect goes, as many as fit in a frame, and none while it stands', () => {
+  const { plugins, me, frame, own } = page()
+  own().effects.crumbs = [{ apart: 0.5, life: [9, 9] }]
+  const fx = me.emit('crumbs', [0, 0, 0], { life: Infinity })
+  for (let f = 0; f < 60; f++) frame()
+  expect(me.count).toBe(0)
+  fx.at = [1.7, 0, 0]
+  for (let f = 0; f < 60; f++) frame()
+  expect(centres(plugins).map(c => c[0])).toEqual([0.5, 1, 1.5])
+  fx.at = [2.1, 0, 0]
+  frame()
+  expect(centres(plugins).map(c => c[0])).toEqual([0.5, 1, 1.5, 2])
+})
+
+test('marks thrown by distance run end to end through a turn, each from the very corners the last ended at, as wide as their size; held, they stop, and begin again with nothing laid between', () => {
+  const { plugins, me, frame, own } = page()
+  const mine = own()
+  mine.drivers = { pressed: 1 }
+  mine.effects.track = [{ mark: true, apart: 'pressed ? 0.3 : 0', life: [9, 9], size: [0.2, 0.2] }]
+  const fx = me.emit('track', [2, 0, 0], { life: Infinity, dir: [0, 1, 0] })
+  // round a circle of 2 m, a tenth of a metre a frame
+  const go = (from: number, frames: number) => { for (let f = from; f < from + frames; f++) { fx.at = [2 * Math.cos(f / 20), 0, 2 * Math.sin(f / 20)]; frame() } }
+  go(0, 31)
+  const laid = quads(plugins)
+  expect(laid.length).toBe(9)
+  laid.forEach((q: any, i: number) => {
+    expect(Math.hypot(...[0, 1, 2].map(k => q.tr[k] - q.br[k]))).toBeCloseTo(0.2, 6)
+    if (i) expect([q.bl, q.tl]).toEqual([laid[i - 1].br, laid[i - 1].tr])
+  })
+  fx.drivers.pressed = 0
+  go(31, 20)
+  expect(quads(plugins).length).toBe(9)
+  fx.drivers.pressed = 1
+  go(51, 10)
+  const after = quads(plugins)
+  expect(after.length).toBeGreaterThan(9)
+  expect(Math.hypot(...[0, 1, 2].map(k => after[9].bl[k] - laid[8].br[k]))).toBeGreaterThan(1)
+})
+
 // ---------------------------------------------------------------- the sky's light
 
 // A game's own plugin, `glow`, whose `light` mod hands the share the test puts on `globalThis.sunlight`,
@@ -1730,4 +1983,30 @@ test('a plugin named by `light` listed after particle3d throws, as it would hand
   const p = await lit(['loader', 'particle3d', 'shipped', 'render3d'])
   sunlight([1, 1, 1])
   expect(() => p.frame()).toThrow('particle3d is listed before glow, whose light it reads that frame')
+})
+
+test('a flame that inherits its source\'s speed and is held by drag trails behind a moving source, opposite the way it goes, and rises over a still one', async () => {
+  const flameOf = async (vel: number[]) => {
+    const p = await attached([{ on: 'torch', effect: 'flame' }])
+    p.own().effects.flame = [{ every: 0.01, life: [0.4, 0.4], inherit: 1, drag: 4, g: -6 }]
+    let at = [0, 0, 0]
+    for (let f = 0; f < 30; f++) {
+      beacons([{ key: 't', on: 'torch', at, drivers: {} }])
+      p.frame()
+      at = at.map((v, k) => v + vel[k] * DT)
+    }
+    const back = at.map((v, k) => v - vel[k] * DT)
+    const cs = quads(p.plugins).map((q: { centre: number[] }) => q.centre.map((v, k) => v - back[k]))
+    return [0, 1, 2].map(k => cs.reduce((s: number, c: number[]) => s + c[k], 0) / cs.length)
+  }
+  // going +x and -z at 30 m/s: its flame lies behind it, within 20 degrees of straight back along its path
+  const vel = [30, 0, -30]
+  const m = await flameOf(vel)
+  const flat = Math.hypot(m[0], m[2]), speed = Math.hypot(...vel)
+  expect(-(m[0] * vel[0] + m[2] * vel[2]) / (flat * speed)).toBeGreaterThan(Math.cos(Math.PI / 9))
+  expect(flat).toBeGreaterThan(2)
+  // still: it stands over the source
+  const up = await flameOf([0, 0, 0])
+  expect(up[1]).toBeGreaterThan(0)
+  expect(Math.hypot(up[0], up[2])).toBeLessThan(1e-6)
 })

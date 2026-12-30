@@ -25,7 +25,9 @@
 //
 // The effect is thrown as the workshop's page throws it: a stream (`stage.ts`'s `streams`) with a life
 // without end, any other as one burst. A view that asks for a picture not yet loaded (a sheet's page, a
-// mesh's model) is played again once everything asked for has landed, so it is never drawn half loaded.
+// mesh's model) is played again once everything asked for has landed, so it is never drawn half loaded. One
+// whose shaders are still compiling, which render3d leaves out of its frames until they are done, is drawn
+// until none is (`compiling`), its effect stepped no further, so nothing is missing from the picture.
 //
 // `shoot(view)` plays it and leaves it drawn on the stage's canvas, handing back `{ particles, effects }`,
 // how many particles and effects are in the air in it. `look(view)` does the same and hands back its pixels
@@ -110,10 +112,14 @@ export function shooter(st: Stage, found: Found, effects: Record<string, Layer[]
       }
       play(v)
     }
+    const frame = () => { st.tick(); st.draw() }
     // drawn twice, so lights3d has every lamp the last step lit
-    for (let i = 0; i < 2; i++) {
-      st.tick()
-      st.draw()
+    frame()
+    frame()
+    // the frame that starts a shader compiling draws without it, and so does every one until it is compiled
+    while (st.plugins.render3d.compiling() > 0) {
+      await new Promise(r => setTimeout(r, 10))
+      frame()
     }
     const pic = read ? pixels() : undefined
     return { particles: st.fx.count, effects: st.fx.effects.length, pic }

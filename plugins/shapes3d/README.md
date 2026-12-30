@@ -89,7 +89,7 @@ hidden behind one (`behind`); and hitscan3d `plane` and `hyperplane`, where a li
 ## Leaving shapes out
 
 shapes3d keeps, for each plugin that asks what is in the way (hitscan3d, cover3d, chasecamera3d,
-particle3d, walker, kinematics3d), its own list of the shapes and a grid of squares over the ground,
+particle3d, walker, kinematics3d, drone3d), its own list of the shapes and a grid of squares over the ground,
 built again only when a shape moves or a row of a shape's kind comes or goes. A question looks only at the
 shapes in the squares it crosses. `world.shapes3d.square` is a square's side in metres (2 when left out).
 `world.shapes3d.drop` leaves shapes out of one plugin's list:
@@ -139,8 +139,8 @@ still shape is left as it is.
      into them: a box as itself, a cylinder as the prism of its look's `sides` and a plane as the slab
      of its look's `thick`, the solids solids draws
    - `world.solids.mods: { models: 'shapes3d' }`, with `solids` listed before `render3d`, to draw each
-     kind that gives a `look` (`{ colour, roughness?, sides?, thick?, map?, scale? }`, `sides` for a
-     cylinder's prism, `thick` for a plane's slab, `map` a texture entry of the loader's catalogue laid
+     kind that gives a `look` (`{ colour, roughness?, opacity?, sides?, thick?, map?, scale? }`, `opacity` below 1
+     see-through, `sides` for a cylinder's prism, `thick` for a plane's slab, `map` a texture entry of the loader's catalogue laid
      on it at `scale` metres to a span, as solids lays a paint's picture); or, in place of solids,
    - `world.instances3d.mods: { instances: ['shapes3d'], behaviors: ['shapes3d'] }` and a look in
      `world.instances3d.kinds` that gives `form` (`{ form: { sides?, thick? }, colour, map?, scale?, flat?,
@@ -165,6 +165,8 @@ still shape is left as it is.
 - **particle3d**: `shapes3d.particle3d.ts`, on the page, its shapes as the `solids` particles bounce off.
 - **chasecamera3d**: `shapes3d.chasecamera3d.ts`, on the page, `reach`: how far a ball the camera's eye
   goes along a line before it touches a shape.
+- **drone3d**: `shapes3d.drone3d.ts`, `meets`: where a drone, a ball, first touches a shape on its way, and the
+  side it touched.
 - **gpgpu3d**: `shapes3d.gpgpu3d.ts`, on the page, its shapes within reach as `things` on the GPU, where
   the frame draws them, and the `box`, `plane`, `hyperplane` and `cylinder` behaviors, each a line met
   and a point pushed clear in GLSL.
@@ -180,6 +182,8 @@ still shape is left as it is.
 - **nav3d**: `shapes3d.nav3d.ts`, its shapes as the bake's `solids`, each as its footprint.
 - **box3d**: `shapes3d.box3d.ts`, its shapes as `fixed`, things in box3d's world that never move,
   each named by its row.
+- **flight3d**: `shapes3d.flight3d.ts` (`world.flight3d.mods: { updrafts: 'shapes3d' }`), every shape of a kind whose
+  `data` gives `flight3d: { rise }` an updraft, its air rising at `rise` m/s, which carries up the aircraft inside it.
 - **solids**: `shapes3d.solids.ts`, a plain model of each kind with a `look`.
 - **instances3d**: `shapes3d.instances3d.ts`, every row of a kind drawn as an instance of its shape
   (`instances`) and the `form` geometry, the same shapes solids draws.

@@ -3,7 +3,7 @@
 // plain shape of its numbers.
 //
 // `models(plugins)` is, for each such kind, a solids model of one node and one paint, the look's
-// `colour` and `roughness`, and its `map` laid at its `scale` when it names one (a texture entry of the
+// `colour`, `roughness` and `opacity`, and its `map` laid at its `scale` when it names one (a texture entry of the
 // loader's catalogue, `scale` metres to a span of it: solids' Paints), or, when the look names a
 // `look`, that alone: a material of the scene's one shader, which solids draws through the plugin
 // `world.solids.mods.looks` names (supershader3d's); its part by its word (`drawn`):
@@ -47,8 +47,8 @@ export function models(plugins: Plugins): { models: Record<string, Model>; rows:
   for (const [kind, k] of Object.entries(kinds)) {
     if (!k.look) continue
     const { word } = wordOf(kind, k)
-    const { colour, look, roughness, map, scale } = k.look
-    const paints = { look: look === undefined ? { colour, ...(roughness === undefined ? {} : { roughness }), ...(map === undefined ? {} : { map, scale }) } : { look } }
+    const { colour, look, roughness, opacity, map, scale } = k.look
+    const paints = { look: look === undefined ? { colour, ...(roughness === undefined ? {} : { roughness }), ...(opacity === undefined ? {} : { opacity }), ...(map === undefined ? {} : { map, scale }) } : { look } }
     out[kind] = { paints, nodes: { body: { at: [0, 0, 0] } }, parts: [drawn[word](k.shape[word], k.look, kind)] }
   }
   const w = {

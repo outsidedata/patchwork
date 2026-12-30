@@ -5,7 +5,7 @@
 // is no `sin` hash: every bit of the hash is integer arithmetic, which a GPU and JS do the same way.
 //
 // The field's `ground`:
-//   layers       `[{ name, <word>, normal?, scale?, strength?, tri?, sharp?, where?, noise?, edge?, warp? }]`,
+//   layers       `[{ name, <word>, normal?, scale?, strength?, tri?, sharp?, where?, noise?, edge?, warp?, soft? }]`,
 //                in order: the first covers everything, and each later one lies over the ones before
 //                it where its mask is. A layer is of one word, the one key it gives beside its own
 //                fields (`OWN`): `map`, a picture, is terrain3d's own word, and any other is a word a
@@ -34,6 +34,11 @@
 //                  each turned `rotate` radians about y and scaled by freq × stretch per axis, adding
 //                  amp metres of offset. The texture is read at the warped point, which hides its
 //                  repeat; the mask's noise is read there too. Stretching y alone draws strata.
+//     soft         `{ depth, recover, edge }`: the layer is soft ground, snow, sand or mud, that what stands on
+//                  it sinks into: `depth` metres of it where it covers all of the ground, less by its weight;
+//                  `recover`, seconds a print in it takes to fill most of the way back in (exp(-age/recover));
+//                  `edge`, metres a print's wall is spread over. A layer that gives none is firm. This is the
+//                  one place soft ground is said (`terrain3d.sim.ts`, Soft ground).
 //   compose      how the masks become weights summing to 1: `stack` (each layer over the ones before
 //                it, w_k = m_k × Π_{j>k}(1 − m_j)), `normalise` (m / Σ m) or `sharpened` (m⁴ / Σ m⁴).
 //   heightBlend  `{ amount, depth }`: at a boundary the layer whose texture stands taller (its
@@ -54,10 +59,11 @@ export type Octave = { freq: number; amp: number; stretch: number[]; rotate: num
 export type GroundLayer = {
   name: string; map?: string; normal?: string; scale?: number; strength?: number; tri?: boolean; sharp?: number
   where?: Rule[]; noise?: { freq: number; amp: number }; edge?: number; warp?: Octave[]
+  soft?: { depth: number; recover: number; edge: number }
   [word: string]: unknown
 }
 // A layer's own fields: every other key it gives is its word.
-export const OWN = ['name', 'normal', 'scale', 'strength', 'tri', 'sharp', 'where', 'noise', 'edge', 'warp']
+export const OWN = ['name', 'normal', 'scale', 'strength', 'tri', 'sharp', 'where', 'noise', 'edge', 'warp', 'soft']
 // The word layer `l`, the k-th, is of: throws for a layer of no word or of two.
 export function wordOf(l: GroundLayer, k: number): string {
   const words = Object.keys(l).filter(key => !OWN.includes(key) && l[key] !== undefined)
@@ -184,6 +190,11 @@ export function checked(look: Look, known: readonly string[]) {
     ;(l.where ?? []).forEach((r, j) => {
       if (!known.includes(r.q)) throw new Error(`${what} rule ${j} reads ${r.q}, which is none of the land record's keys: ${known.join(', ')}`)
     })
+    if (l.soft) {
+      if (!(l.soft.depth > 0)) throw new Error(`${what} (${l.name}) soft depth ${l.soft.depth} is not above 0`)
+      if (!(l.soft.recover > 0)) throw new Error(`${what} (${l.name}) soft recover ${l.soft.recover} is not above 0`)
+      if (!(l.soft.edge >= 0)) throw new Error(`${what} (${l.name}) soft edge ${l.soft.edge} is not 0 or above`)
+    }
     if (l.noise && !(l.noise.freq > 0)) throw new Error(`${what} noise freq ${l.noise.freq} is not above 0`)
     ;(l.warp ?? []).forEach((o, j) => {
       if (o.stretch?.length !== 3) throw new Error(`${what} warp octave ${j} stretch is not [x, y, z]`)

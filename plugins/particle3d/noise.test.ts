@@ -1,7 +1,7 @@
 // The force generators' noise field: within -1 to 1, the same every time it is asked, smooth (two
 // points a hundredth apart read nearly the same), and not one number everywhere.
 import { expect, test } from 'vitest'
-import { curl, noise } from './noise.ts'
+import { curl, curlFrom, curlTable, noise } from './noise.ts'
 
 test('the curl is a field of pushes, the same every time, that varies over space and gathers nothing: as much flows into any small box as out of it', () => {
   const ways: number[] = []
@@ -30,4 +30,17 @@ test('the noise is a smooth field from -1 to 1, the same every time, and varies 
     seen.push(v)
   }
   expect(Math.max(...seen) - Math.min(...seen)).toBeGreaterThan(1)
+})
+
+test('the turbulence table repeats every 16 units, is the same every time, and varies over space', () => {
+  const table = curlTable()
+  const ways: number[] = []
+  for (let n = 0; n < 500; n++) {
+    const x = n * 0.137, y = n * 0.071 - 40, z = 17 - n * 0.093
+    const c = curlFrom(table, [0, 0, 0], x, y, z)
+    expect(curlFrom(curlTable(), [0, 0, 0], x, y, z)).toEqual(c)
+    for (const [dx, dy, dz] of [[16, 0, 0], [0, -16, 0], [0, 0, 32]]) curlFrom(table, [0, 0, 0], x + dx, y + dy, z + dz).forEach((v, i) => expect(v).toBeCloseTo(c[i], 6))
+    ways.push(c[0])
+  }
+  expect(Math.max(...ways) - Math.min(...ways)).toBeGreaterThan(1)
 })

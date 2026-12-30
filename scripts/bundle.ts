@@ -31,7 +31,8 @@
 // module script in it written as a script of the bundle's, and every file of the bundle by its path
 // under `out`, and, for a game page that enters its entry scene, the game's loading cover just inside its
 // `<body>`, so the page's first bytes draw the entry scene's loading screen and fetch its files while the
-// code comes down (`plugins/loader/loader.cover.ts`). A page with no module script in it is handed back
+// code comes down (`plugins/loader/loader.cover.ts`). `dev.html` has the script of its signal first in its `<head>`
+// (`addons/scenemanager/scenemanager.loading.js`). A page with no module script in it is handed back
 // as it is, with no files. The build
 // is kept between calls, and each reads only the files that changed since.
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
@@ -59,6 +60,8 @@ export type Built = { html: string; files: Map<string, Uint8Array> }
 const SCRIPT = /(<script\b[^>]*\btype=["']module["'][^>]*>)([\s\S]*?)(<\/script>)/g
 const BODY = /<body\b[^>]*>/
 const COVERED = ['index.html', 'client.html']
+const HEAD = /<head\b[^>]*>/
+const LOADING = readFileSync(new URL('../addons/scenemanager/scenemanager.loading.js', import.meta.url), 'utf8')
 const WORKER = /new URL\(\s*(["'])(\.{1,2}\/[^"']+\.ts)\1\s*,\s*import\.meta\.url\s*\)/g
 
 const posix = (p: string) => p.split(path.sep).join('/')
@@ -238,6 +241,10 @@ export function bundler(o: Options) {
     return cover ? html.replace(BODY, body => `${body}\n${cover}`) : html
   }
 
+  // `dev.html` with the script of its signal (`addons/scenemanager/scenemanager.loading.js`) first in its `<head>`.
+  const withLoading = (html: string) =>
+    path.posix.basename(o.page) === 'dev.html' ? html.replace(HEAD, head => `${head}\n<script>\n${LOADING}</script>`) : html
+
   async function build(): Promise<Built> {
     const page = html()
     const count = scripts().length
@@ -277,7 +284,7 @@ export function bundler(o: Options) {
       for (const f of result.outputFiles ?? []) files.set(posix(path.relative(path.join(root, '.bundle'), f.path)), f.contents)
       let i = 0
       const scripted = page.replace(SCRIPT, (_s, open: string) => `${open.replace(/>$/, ` src="${at(pages[i++].out)}">`)}</script>`)
-      return { html: await withCover(scripted), files }
+      return { html: withLoading(await withCover(scripted)), files }
     }
   }
 

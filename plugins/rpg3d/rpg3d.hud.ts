@@ -23,8 +23,10 @@
 //              it, pressed to hold it, the one in its hands ringed in `lit`
 //   world      over each talker and each living mob: its name (a mob's in `hostile`), a talker's title, a mob's health
 //              bar once it is hurt or targeted, a "!" over one that has a quest for the seat and a "?" over one it
-//              may hand one in to; the target's ring is hero's. And each fall of a row's health, and each rise of the
-//              seat's own, as a number rising from it for `float.life` seconds.
+//              may hand one in to; the target's ring is hero's. A kind's entry of `hud.plates` is its name wherever the
+//              hud says it, and its `over` lists the records of that kind (a row's `record`) all this is put over, `[]`
+//              no one; an entry without `over` is put over the whole kind. And each fall of a row's health, and each
+//              rise of the seat's own, as a number rising from it for `float.life` seconds.
 //   boss       the name and health of a boss (a definition saying `boss`) while its fight is on (smartai's
 //              `script.fighting`); and over any scripted row's head, on `world`, what it says (smartai's `said`)
 //   talk       a window: who it talks to, what it is told and the choices, each pressed to choose it (talk's
@@ -90,6 +92,7 @@ export function hud() {
   let picked: number | null = null
   let quest: string | null = null
   let weapon: number | null = null
+  let enchanting: string | null = null
 
   return {
     tick(plugins: Plugins) {
@@ -306,6 +309,7 @@ export function hud() {
       for (const r of wire.rows) {
         if (!kinds.includes(r.kind) || r.data.dead) continue
         const p = h.plates[r.kind]
+        if (p.over && !p.over.includes(r.data.record)) continue
         const at = [r.data.pos[0], r.data.pos[1] + p.up, r.data.pos[2]]
         const hostile = !!r.data.gas
         const name = ui.show('world', `${r.id}.name`, () => new P.Text({ text: '', style: ui.style('plate') }))
@@ -648,10 +652,11 @@ export function hud() {
           purse('enchanter', n.size)
           const offered = enchanterOf(wire, server)
           text('enchanter', 'enchantH', 'heading', n.enchants, h.words.enchantHeading)
+          if (enchanting === null || !offered.includes(enchanting)) enchanting = offered[0] ?? null
           offered.forEach((id, i) => {
             const e = enchantsOf(wire)[id]
             const y = n.enchants[1] + n.firstRow + i * n.enchantStep
-            band('enchanter', `${id}.back`, [n.enchants[0], y], n.enchantSize, false)
+            band('enchanter', `${id}.back`, [n.enchants[0], y], n.enchantSize, id === enchanting, () => { enchanting = id })
             text('enchanter', `${id}.name`, 'name', [n.enchants[0] + n.pad, y + n.pad], e.name, h.colours.enchant)
             text('enchanter', `${id}.does`, 'small', [n.enchants[0] + n.pad, y + n.doesY], [h.classes[e.class], ...setSays(e.abilitySet)].join(h.words.dot))
             e.reagents.forEach((g, j) => {
@@ -661,8 +666,8 @@ export function hud() {
             text('enchanter', `${id}.feeH`, 'small', [n.enchants[0] + n.pad, y + n.reagents + e.reagents.length * n.reagentStep], h.words.fee)
             gold('enchanter', `${id}.fee`, [n.enchants[0] + n.feeX, y + n.reagents + e.reagents.length * n.reagentStep], e.gold, goldOf >= e.gold ? undefined : h.colours.short)
           })
-          const id = offered[0]
-          if (id !== undefined) {
+          const id = enchanting
+          if (id !== null) {
             const e = enchantsOf(wire)[id]
             const fits = carried.filter(x => fragment(wire, x.instance.definition, 'equippable')?.class === e.class)
             text('enchanter', 'onH', 'heading', n.weapons, fill(h.words.onWhich, { class: h.classes[e.class] }))

@@ -122,64 +122,77 @@ function turned(word: string, numbers: any, row: Row, at: number[]): { holds: bo
   return { holds: over && q[1] >= 0 && q[1] <= tall, far: math.hypot(at[0] - (px + m[0]), at[2] - (pz + m[2])) }
 }
 
+// The upright sides of a solid box of kind entry `k` standing as `row` stands, numbered `id`, when its footprint
+// reaches within `r` metres of `at` across the ground (`faces`, the header); none for a box `rot` turns. `row` need
+// only carry `data.pos` and `data.yaw`: world3d hands a place's boxes, which are no rows, by it.
+export function boxFaces(k: Kind, row: Pick<Row, 'data'>, id: number | string, at: number[], r: number): Face[] {
+  if (row.data.rot) return []
+  const [sx, sy, sz] = k.shape.box.size as number[]
+  const [px, py, pz] = row.data.pos
+  const yaw = row.data.yaw ?? 0
+  const c = math.cos(yaw), s = math.sin(yaw)
+  // The box's own x and z across the ground.
+  const ax = [c, 0, -s], az = [s, 0, c]
+  // Its footprint's nearest reach of `at`, in its own frame.
+  const dx = at[0] - px, dz = at[2] - pz
+  const lx = dx * ax[0] + dz * ax[2], lz = dx * az[0] + dz * az[2]
+  const gap = math.hypot(Math.max(0, Math.abs(lx) - sx / 2), Math.max(0, Math.abs(lz) - sz / 2))
+  if (gap > r) return []
+  const side = (n: number[], half: number, depth: number, along: number[], i: number): Face => ({
+    id, side: i, at: [px + n[0] * depth, py, pz + n[2] * depth], normal: n, along, half, base: py, top: py + sy,
+  })
+  return [
+    side(ax, sz / 2, sx / 2, az, 0),
+    side([-ax[0], 0, -ax[2]], sz / 2, sx / 2, [-az[0], 0, -az[2]], 1),
+    side(az, sx / 2, sz / 2, [-ax[0], 0, -ax[2]], 2),
+    side([-az[0], 0, -az[2]], sx / 2, sz / 2, ax, 3),
+  ]
+}
+
+// The space a kind entry `k` that lists `activities` offers standing as `row` stands, numbered `id`, its points placed
+// in the world and whether it holds `at` (`spaces`, the header). `row` need only carry `data.pos` and `data.yaw` or
+// `data.rot`: world3d hands a place's spaces, which are no rows, by it.
+export function spaceOf(kind: string, k: Kind, row: Pick<Row, 'data'>, id: number | string, at: number[]): Space {
+  const [x, y, z] = at
+  const { word, known } = wordOf(kind, k)
+  if (!known.base) throw new Error(`shapes3d kind ${kind} offers activities, and a ${word} has no inside to hold a body`)
+  const points = Object.fromEntries(Object.entries(k.points ?? {}).map(([name, p]) => [name, placed(kind, name, row as Row, p)]))
+  const held = (): { holds: boolean; far: number } => {
+    if (row.data.rot) return turned(word, k.shape[word], row as Row, at)
+    const s = known.place(k.shape[word], row as Row)
+    const top = known.top(s, x, z)
+    const m = known.middle(s)
+    return { holds: top !== undefined && y >= known.base!(s) && y <= top, far: math.hypot(x - m.x, z - m.z) }
+  }
+  return {
+    id,
+    activities: k.activities!,
+    ...(k.priority === undefined ? {} : { priority: k.priority }),
+    ...(k.data === undefined ? {} : { data: k.data }),
+    points,
+    yaw: row.data.yaw ?? 0,
+    ...held(),
+  }
+}
+
 export function faces(w: W, at: number[], r: number): Face[] {
   const kinds = w.world.shapes3d.kinds as Record<string, Kind>
   const out: Face[] = []
   for (const [kind, k] of Object.entries(kinds)) {
     if (k.activities || !k.shape.box) continue
-    const [sx, sy, sz] = k.shape.box.size as number[]
-    for (const row of w.all(kind)) {
-      if (row.data.rot) continue
-      const [px, py, pz] = row.data.pos
-      const yaw = row.data.yaw ?? 0
-      const c = math.cos(yaw), s = math.sin(yaw)
-      // The box's own x and z across the ground.
-      const ax = [c, 0, -s], az = [s, 0, c]
-      // Its footprint's nearest reach of `at`, in its own frame.
-      const dx = at[0] - px, dz = at[2] - pz
-      const lx = dx * ax[0] + dz * ax[2], lz = dx * az[0] + dz * az[2]
-      const gap = math.hypot(Math.max(0, Math.abs(lx) - sx / 2), Math.max(0, Math.abs(lz) - sz / 2))
-      if (gap > r) continue
-      const side = (n: number[], half: number, depth: number, along: number[], i: number): Face => ({
-        id: row.id, side: i, at: [px + n[0] * depth, py, pz + n[2] * depth], normal: n, along, half, base: py, top: py + sy,
-      })
-      out.push(
-        side(ax, sz / 2, sx / 2, az, 0),
-        side([-ax[0], 0, -ax[2]], sz / 2, sx / 2, [-az[0], 0, -az[2]], 1),
-        side(az, sx / 2, sz / 2, [-ax[0], 0, -ax[2]], 2),
-        side([-az[0], 0, -az[2]], sx / 2, sz / 2, ax, 3),
-      )
-    }
+    for (const row of w.all(kind)) out.push(...boxFaces(k, row, row.id, at, r))
   }
   return out
 }
 
 export function spaces(w: W, at: number[]): Space[] {
   const kinds = w.world.shapes3d.kinds as Record<string, Kind>
-  const [x, y, z] = at
   const out: Space[] = []
   for (const [kind, k] of Object.entries(kinds)) {
     if (!k.activities) continue
     const { word, known } = wordOf(kind, k)
     if (!known.base) throw new Error(`shapes3d kind ${kind} offers activities, and a ${word} has no inside to hold a body`)
-    for (const row of w.all(kind)) {
-      const points = Object.fromEntries(Object.entries(k.points ?? {}).map(([name, p]) => [name, placed(kind, name, row, p)]))
-      const held = (): { holds: boolean; far: number } => {
-        if (row.data.rot) return turned(word, k.shape[word], row, at)
-        const s = known.place(k.shape[word], row)
-        const top = known.top(s, x, z)
-        const m = known.middle(s)
-        return { holds: top !== undefined && y >= known.base!(s) && y <= top, far: math.hypot(x - m.x, z - m.z) }
-      }
-      out.push({
-        id: row.id,
-        activities: k.activities,
-        ...(k.priority === undefined ? {} : { priority: k.priority }),
-        ...(k.data === undefined ? {} : { data: k.data }),
-        points,
-        ...held(),
-      })
-    }
+    for (const row of w.all(kind)) out.push(spaceOf(kind, k, row, row.id, at))
   }
   return out
 }

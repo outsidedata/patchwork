@@ -11,6 +11,8 @@
 //                            xatlas made for the rooms, each a vertex of the glb's (`xref`), with that vertex's inputs,
 //                            joints, weights and morph targets; its triangles the bake's. A
 //                            mesh the glb has not, or one whose count is not the bake's, throws, naming it.
+//                            `split(town, lightmap, piece)` and `attributes(…, piece)`, in a place in pieces: the glb of
+//                            that number, whose meshes the index names `<piece>.<mesh>`.
 //   attributes(T, town, lightmap)  every vertex's `lightmapUv` (its coordinate in its room's picture, scaled into the
 //                            corner of the index's `width` × `height` its room's picture takes, 16 bits normalised) and
 //                            `lightmapRoom` (its room's number, -1 for the glb's own vertices), in `assemble`'s order
@@ -27,7 +29,8 @@
 //     dispose()
 //
 // A pixel of a room whose picture is on the GPU takes no light of the room's own lamps (lights3d's `lights3dLightmap`,
-// set to the room), adds the picture's light as a lamp's (`light × BRDF_Lambert(its colour)`) and has its light from
+// set to the room), adds the picture's light, less what the things that move stop of those lamps' (`lights3dStopped`), as
+// a lamp's (`light × BRDF_Lambert(its colour)`) and has its light from
 // round about darkened by the picture's ambient occlusion. A room not held, or whose picture has not landed, and
 // everything that moves, draws as it does with no light map, the room's lamps lighting it. Nothing else in the scene
 // reads any of it.
@@ -86,13 +89,18 @@ export function read(file: LightmapFile, bytes: Uint8Array) {
 }
 export type Read = ReturnType<typeof read>
 
-export function split(town: Unpacked, lightmap: Read) {
-  for (const m of lightmap.file.meshes) if (!town.meshes.some(x => x.name === m.name)) throw new Error(`world3d: the light maps light the mesh ${m.name}, which the glb has not; bake the place again`)
+// a mesh's name in the index: its own, or in a place in pieces its glb's number, a dot and its own
+export const meshKey = (mesh: string, piece?: number) => (piece === undefined ? mesh : `${piece}.${mesh}`)
+
+export function split(town: Unpacked, lightmap: Read, piece?: number) {
+  const here = lightmap.file.meshes.filter(m => piece === undefined || m.name.startsWith(meshKey('', piece)))
+  for (const m of here) if (!town.meshes.some(x => meshKey(x.name, piece) === m.name)) throw new Error(`world3d: the light maps light the mesh ${m.name}, which the glb has not; bake the place again`)
   for (const mesh of town.meshes) {
-    const b = lightmap.file.meshes.find(x => x.name === mesh.name)
-    if (!b) throw new Error(`world3d: the glb's mesh ${mesh.name} has no light map; bake the place again`)
-    const xref = lightmap.part(`${mesh.name}.xref`, Uint32Array)
-    if (mesh.count + xref.length !== b.count) throw new Error(`world3d: the light maps give the mesh ${mesh.name} ${b.count} vertices, and the glb's ${mesh.count} and the bake's ${xref.length} are not that; bake the place again`)
+    const key = meshKey(mesh.name, piece)
+    const b = here.find(x => x.name === key)
+    if (!b) throw new Error(`world3d: the glb's mesh ${key} has no light map; bake the place again`)
+    const xref = lightmap.part(`${key}.xref`, Uint32Array)
+    if (mesh.count + xref.length !== b.count) throw new Error(`world3d: the light maps give the mesh ${key} ${b.count} vertices, and the glb's ${mesh.count} and the bake's ${xref.length} are not that; bake the place again`)
     // every array of the mesh's vertices grown to the bake's: each vertex the bake made takes the values of the glb
     // vertex its xref names, so a skinned one keeps its joints and weights (else it is skinned on nothing, to the
     // world's zero) and a morphed one its targets
@@ -107,18 +115,18 @@ export function split(town: Unpacked, lightmap: Read) {
     if (mesh.joints) mesh.joints = grow(mesh.joints)
     if (mesh.weights) mesh.weights = grow(mesh.weights)
     if (mesh.targets) mesh.targets = mesh.targets.map(t => ({ position: grow(t.position), ...(t.normal && { normal: grow(t.normal) }) }))
-    mesh.index = lightmap.part(`${mesh.name}.index`, Uint32Array)
+    mesh.index = lightmap.part(`${key}.index`, Uint32Array)
     mesh.count = b.count
   }
 }
 
 // after `split`: each mesh's count is the bake's, the glb's own vertices first
-export function attributes(T: typeof THREE, town: Unpacked, lightmap: Read) {
+export function attributes(T: typeof THREE, town: Unpacked, lightmap: Read, piece?: number) {
   const total = town.meshes.reduce((n, m) => n + m.count, 0)
   const uv = new Uint16Array(total * 2), room = new Float32Array(total).fill(-1)
   let at = 0
   for (const mesh of town.meshes) {
-    const u = lightmap.part(`${mesh.name}.uv`, Uint16Array), r = lightmap.part(`${mesh.name}.room`, Uint8Array)
+    const u = lightmap.part(`${meshKey(mesh.name, piece)}.uv`, Uint16Array), r = lightmap.part(`${meshKey(mesh.name, piece)}.room`, Uint8Array)
     const own = mesh.count - r.length
     // each vertex's coordinate scaled into the corner its room's picture takes
     for (let i = 0; i < r.length; i++) {
@@ -130,6 +138,17 @@ export function attributes(T: typeof THREE, town: Unpacked, lightmap: Read) {
     at += mesh.count
   }
   return { lightmapUv: new T.BufferAttribute(uv, 2, true), lightmapRoom: new T.BufferAttribute(room, 1) }
+}
+
+// Why the light bake leaves `lamp`, a lamp as the effects file writes it, out of the light maps, or undefined for one it
+// bakes. The bake warns with it (`world3d.lightbake.ts`), and the page leaves such a lamp lit live (`world3d.plugin.ts`).
+export function unbaked(lamp: { spot?: unknown; at?: unknown[]; intensity?: unknown; distance?: unknown; decay?: unknown; flicker?: unknown }): string | undefined {
+  if (lamp.spot) return 'a spot lamp, and the bake lights point lamps'
+  const k = (['intensity', 'distance', 'decay'] as const).find(k => typeof lamp[k] !== 'number')
+  if (k) return `a lamp whose ${k} is ${lamp[k]}, and the bake reads a number`
+  if (typeof (lamp.flicker ?? 0) !== 'number') return `a lamp whose flicker is ${lamp.flicker}, and the bake reads a number`
+  const at = lamp.at?.find(x => typeof x !== 'number')
+  return at === undefined ? undefined : `a lamp whose at has ${at} in it, and the bake reads a number`
 }
 
 export function lightmaps(T: typeof THREE, kept: number, width: number, height: number) {
@@ -175,6 +194,9 @@ if (w3LayerOf(vLightmapRoom) >= 0) lights3dLightmap = vLightmapRoom;
       lights_fragment_end: `int w3Layer = w3LayerOf(vLightmapRoom);
 if (w3Layer >= 0) {
   vec4 w3 = texture(uW3Lightmaps, vec3(clamp(vLightmapUv, 0.5 * uW3Texel, uW3Size[w3Layer] - 0.5 * uW3Texel), float(w3Layer)));
+  #ifdef LIGHTS3D_LIGHTMAP
+  w3.rgb = max(w3.rgb - lights3dStopped, 0.0);
+  #endif
   reflectedLight.directDiffuse += w3.rgb * BRDF_Lambert(material.diffuseColor);
   reflectedLight.indirectDiffuse *= w3.a;
   reflectedLight.indirectSpecular *= w3.a;
@@ -187,9 +209,10 @@ if (w3Layer >= 0) {
   const want = (rooms: number[]) => {
     frame++
     const fetch: number[] = []
+    // every room wanted this frame first, so none of them is let go for another
+    for (const room of rooms) { const h = held.get(room); if (h) h.last = frame }
     for (const room of rooms) {
-      const h = held.get(room)
-      if (h) { h.last = frame; continue }
+      if (held.has(room)) continue
       const taken = new Set([...held.values()].map(x => x.layer))
       let layer = -1
       for (let i = 0; i < kept; i++) if (!taken.has(i)) { layer = i; break }

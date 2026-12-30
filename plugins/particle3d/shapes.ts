@@ -18,12 +18,13 @@
 //            right, with one fork, for a layer drawn as a `beam`: lightning between two points.
 //   bolt2    another, jagged otherwise and forked the other way, so a flicker of both is not one
 //            picture over and over.
+//   band     soft across its height and flat along its length, for a `ribbon`: a strip's soft edges.
 //
 // `SHAPES` lists them in their cells' order; `strip()` is the strip's pixels, `CELL` pixels a side
 // each, from the bottom row up, as a three.js DataTexture reads them; `corners(name)` the strip's
 // corners of a shape's cell, in the order particle3d lays a frame's: top left, top right, bottom
 // left, bottom right.
-export const SHAPES = ['puff', 'puff2', 'glow', 'halo', 'spark', 'streak', 'ring', 'star', 'bolt', 'bolt2'] as const
+export const SHAPES = ['puff', 'puff2', 'glow', 'halo', 'spark', 'streak', 'ring', 'star', 'bolt', 'bolt2', 'band'] as const
 export type Shape = (typeof SHAPES)[number]
 export const CELL = 128
 
@@ -125,6 +126,7 @@ const DRAW: Record<Shape, (x: number, y: number) => number[]> = {
   },
   bolt: bolt(3, 7, 1),
   bolt2: bolt(11, 9, -1),
+  band: (_x, y) => [1, Math.max(0, 1 - Math.abs(y)) ** 1.6],
 }
 
 // The strip's pixels, RGBA, CELL × CELL a shape, left to right in SHAPES' order, from the bottom row up.

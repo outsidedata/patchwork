@@ -333,3 +333,63 @@ test('the brushes lie over the heightmaps: a bench across one follows the ground
   boot(scene, { loader, probe: { before(_me, _dt, got) { w = got } } }).step(1 / 60)
   expect(heightAt(w, x, z)).toBe(on.height(x, z))
 })
+
+// A picture `w` × `h` whose pixel (i, j) is `rgba(i, j)`.
+const coloured = (w: number, h: number, rgba: (i: number, j: number) => number[]) => {
+  const data = new Uint8ClampedArray(w * h * 4)
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) data.set(rgba(i, j), (j * w + i) * 4)
+  return { width: w, height: h, data, text: {} }
+}
+const BROWN = [107, 74, 43], GREEN = [79, 138, 58]
+const SURFACES = { ...fieldOf().surfaces, mud: { cover: 0.5, grip: 0.4 } }
+// 4 × 2 pixels of 10 m, their top-left corner on (100, 100).
+const hill = (paint: { map: string; colours: Record<string, string> } | undefined, more: Partial<Field> = {}) =>
+  fieldOf({ surfaces: SURFACES, heightmaps: [{ map: 'bump', at: [100, 100], anchor: [0, 0], size: 40, scale: 8, paint }], ...more })
+const COLOURS = { '#6b4a2b': 'road', '#4f8a3a': 'mud' }
+
+test('a heightmap\'s painted map paints the surface the field lists for each colour, as strongly as its alpha, as a stroke would, and moves no ground', () => {
+  const bump = picture(4, 2, i => i * 60)
+  // The first row brown in full, brown half, green in full, and clear, of a colour the field does not list.
+  const row = [[...BROWN, 255], [...BROWN, 128], [...GREEN, 255], [255, 0, 255, 0]]
+  const sister = coloured(4, 2, (i, j) => (j === 0 ? row[i] : [0, 0, 0, 0]))
+  const pngs = { bump: `/terrain3d-sim-test/${++files}.png`, sister: `/terrain3d-sim-test/${++files}.png` }
+  written(pngs.bump, encodePng(bump))
+  written(pngs.sister, encodePng(sister))
+  // A scene whose catalogue has both pictures, read by the server's queries.
+  const sceneOf = (field: Field) => {
+    const url = `/terrain3d-sim-test/${++files}.json`
+    written(url, JSON.stringify(field))
+    const scene: Scene = {
+      world: { terrain3d: { field: 'place' }, loader: { assets: {
+        place: { type: 'json', url, preload: true }, bump: { type: 'pixels', url: pngs.bump, preload: true }, sister: { type: 'pixels', url: pngs.sister, preload: true },
+      } } },
+      prefabs: { loader: {}, probe: {} },
+      actors: [{ is: 'loader' }, { is: 'probe' }],
+    }
+    let w!: W
+    boot(scene, { loader, probe: { before(_me, _dt, got) { w = got } } }).step(1 / 60)
+    return w
+  }
+  const stroke = (surface: string, box: number[]): Partial<Field> => ({ layers: [{ at: [120, 110], size: 80, px: 80, strokes: [{ verb: 'surface', radius: 0, hardness: 0, strength: 0, level: 0, surface, path: [], box }] }] })
+
+  const bare = sceneOf(hill(undefined)), w = sceneOf(hill({ map: 'sister', colours: COLOURS }))
+  // Each pixel's middle.
+  expect(paintAt(w, 105, 105)).toEqual(paintAt(sceneOf(hill(undefined, stroke('road', [105, 105, 20, 20]))), 105.5, 105.5))
+  expect(paintAt(w, 115, 105)).toMatchObject({ surface: 'road', weight: 128 / 255 })
+  expect(paintAt(w, 125, 105)).toMatchObject({ surface: 'mud', weight: 1, grip: 0.4 })
+  expect(paintAt(w, 135, 105).surface).toBeUndefined()
+  expect(ramp(w, { q: 'surface:mud', lo: 0, hi: 1 }, 125, 105)).toBe(1)
+  for (const [x, z] of [[105, 105], [115, 105], [125, 105], [118, 109]]) expect(heightAt(w, x, z)).toBe(heightAt(bare, x, z))
+  // A stroke over it still paints, and the field alone says what a colour is.
+  expect(paintAt(sceneOf(hill({ map: 'sister', colours: COLOURS }, stroke('mud', [115, 105, 20, 20]))), 115.5, 105.5).surface).toBe('mud')
+  expect(paintAt(sceneOf(hill({ map: 'sister', colours: { ...COLOURS, '#6b4a2b': 'mud' } })), 105, 105).surface).toBe('mud')
+})
+
+test('a painted map of another size than its heightmap, a colour not listed, and one listed as no surface each throw, naming it', () => {
+  const bump = picture(4, 2, () => 128), brown = () => [...BROWN, 255]
+  const at = (sister: ReturnType<typeof coloured>, colours: Record<string, string> = COLOURS) =>
+    () => land(hill({ map: 'sister', colours }), undefined, { bump, sister })
+  expect(at(coloured(8, 4, brown))).toThrow('terrain3d heightmap 0 (bump) is 4 × 2 pixels and its painted map sister is 8 × 4')
+  expect(at(coloured(4, 2, (i, j) => (i === 3 && j === 1 ? [0, 0, 255, 1] : brown())))).toThrow('terrain3d painted map sister is #0000ff at pixel 3, 1, which its colours do not list: #6b4a2b, #4f8a3a')
+  expect(at(coloured(4, 2, brown), { '#6b4a2b': 'gone' })).toThrow('terrain3d painted map sister colour #6b4a2b is gone, which is none of the surfaces: road, mud')
+})

@@ -31,18 +31,29 @@ The field file:
   origin), and one `biomes` node mixing each biome's own ground by its strength.
 - The sea: the waterline is y = 0; with `flood` the height is the water's surface and `depthAt` how
   deep it is.
-- `analysis`: the steps and radii the land record reads the ground with.
+- `analysis`: the steps and radii the land record reads the ground with, and, for a land with soft ground,
+  `softStep`, the metres between the points it is read at (2 in demo_imprint3d; halving it reads four times as many).
 - `ground`: the look's texture layers (`terrain3d.warp.ts`: each `{ name, map, normal, scale,
-  strength, tri, sharp, where, noise, edge, warp }`), written once in TS and once as GLSL from the same
+  strength, tri, sharp, where, noise, edge, warp, soft }`), written once in TS and once as GLSL from the same
   numbers with integer hashing, so `layer:<name>` on the server is what the shader draws.
-- `surfaces`: what a `surface` stroke paints: `colour`, `cover` (the share of lod3d's tries kept, 0 on a road),
+- A ground layer's `soft: { depth, recover, edge }` makes it snow, sand or mud that things sink into: metres of it,
+  seconds an imprint takes to fill most of the way back in, metres an imprint's wall is spread over. The land's height
+  is its top, which is drawn; everything that stands on the land stands on the firm ground under it. A painted road
+  has none. A field with a soft layer needs `softStep`, and imprint3d in `world.terrain3d.mods.bends` to draw what is
+  pressed into it.
+- `surfaces`: what a `surface` stroke or a colour of a painted map paints: `colour`, `cover` (the share of lod3d's tries kept, 0 on a road),
   `grip`, `drag`, `drivers` (numbers it hands what is on it, each a particle3d driver of the effects
   thrown there: a mud's `tint`), `mark`, `edge`.
 - `heightmaps`: grey PNGs added to the program's ground before `layers`, each `{ map, at, anchor,
   size, scale }`: `map` a loader `pixels` entry, `anchor` [u, v] the point of the picture on `at` ([0, 0] its
   top-left, [1, 1] its bottom-right), `size` the metres across its width (its own resolution), `scale` the
   metres a pixel moves the ground: 128 nothing, 0 down by `scale`, 255 up by it. Overlaps add, and the brush
-  strokes lie over them. demo_terrain3d's `heights` scene shows three.
+  strokes lie over them. demo_terrain3d's `heights` scene shows four.
+- A heightmap's `paint: { map, colours }`, optional, is its painted map: a second `pixels` picture of the same width
+  and height, on the same ground, that paints it and moves nothing. `colours` says which of `surfaces` each colour is,
+  `{ "#6b4a2b": "trail" }`, as many as wanted, and a pixel's alpha is how strongly it is painted. It leaves what a
+  `surface` stroke leaves, so a ground layer with a rule on `surface:trail` draws its texture there. The hill in
+  demo_terrain3d's `heights` scene has one.
 - `layers`: squares of painted ground, each `{ at, size, px, strokes }`, baked from their strokes
   deterministically. A stroke is `{ verb, radius, hardness, strength, level, surface, path }`, `verb`
   one of `raise`, `lower`, `flatten`, `smooth`, `bench` (flat across the path, following the hill
@@ -53,7 +64,8 @@ The field file:
   inside that rectangle in full and on nothing outside it, so a square pad is one stroke:
   `{ "verb": "flatten", "box": [1000, -1000, 236, 236], "level": 162.93, … }`.
 
-The queries take `w`: `heightAt`, `rawAt` (under water too), `depthAt`, `normalAt`, `restsAt` (the
+The queries take `w`: `heightAt`, `rawAt` (under water too), `firmAt` (under the soft ground too, what a thing
+stands on), `softAt` (`{ depth, recover, edge }`), `depthAt`, `normalAt`, `restsAt` (the
 mean of a span square's corners, so a body stands still over rough ground), `paintAt` (`{ weight,
 surface, cover, grip, drag, drivers, mark }`), `occludes(a, b)`, `ray(origin, dir, far)`, `analyse(x, z)`
 (the land record: `height`, `relief`, `slope`, `aspect`, `profile`, `plan`, `position`, `occlusion`,
@@ -82,7 +94,7 @@ per pixel and dressed by render3d, so the sky's weather and lights reach them.
 
 It hands out `land`, `rings`, `building()`, `shown()`, `made()` (how many times its rings have been made, a
 ring swapped in or the rings first put on the scene), `prepare`, `prepared`, `unprepare`, `task`,
-`bake`, `baked`, `focus`, `carry`, and `ground`: `{ height, raw, depth, at, cover, drivers, mark, ramp,
+`bake`, `baked`, `focus`, `carry`, and `ground`: `{ height, raw, firm, soft, softens, depth, at, cover, drivers, mark, ramp,
 rules, edits, ray, mix, layers, shown, prepare, prepared, unprepare, task }` over this client's land.
 
 ## Using it
@@ -106,6 +118,7 @@ terrain3d hands its ground to almost every 3D plugin through a mod of its own:
 - **box3dvehicle** (`terrain3d.box3dvehicle.ts`: `land`, `grip`, `drag`): tracks, the ground under each wheel's effects and its drivers, and tyre grip.
 - **hitscan3d** (`terrain3d.hitscan3d.ts`: `ground`): shots stop at the land.
 - **flight3d** (`terrain3d.flight3d.ts`: `ground`): planes land and crash.
+- **drone3d** (`terrain3d.drone3d.ts`: `meets`): drones hit the land, and the water's surface.
 - **flyer3d** (`terrain3d.flyer3d.ts`: `height`): birds hold their clearance over the land and the
   water's surface, and perch on them.
 - **swimmer3d** (`terrain3d.swimmer3d.ts`: `bed`, `depth`): swimmers keep their clearance over the bed

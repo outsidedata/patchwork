@@ -104,7 +104,9 @@ ops (`using-gpgpu3d`, Ops), worked out on the GPU for each blade at its foot, `(
 - `tile`: metres a side of the square a blade's place is rolled in. A blade is the i-th of its tile at
   every distance, so the field thins blade by blade and nothing pops.
 - `segments`: a blade's segments in each level, nearest first: `[5, 4, 3, 2, 1]`. `chunks`: the squares
-  each level is drawn in across each side, each one draw, culled on its own.
+  each level is drawn in across each side, each one draw, culled on its own, sending only the blades that
+  stand at its distance and trying them only against the things near it. Few chunks send blades nobody
+  sees: demo_grass3d's 12 draws its meadow in 22.5 ms a frame on an M1.
 - `shadow`: metres from the camera within which blades cast shadows; 0 for none.
 
 A grass is drawn in levels: level 0 every tile within 2·full, level k the band from full·2^k to
@@ -167,7 +169,9 @@ A game's plugin that hands gpgpu3d a thing of its own word delivers grass3d a Pr
 `games/<game>/plugins/<a>/<a>.grass3d.ts`, exporting `behaviors()` → `{ <word>: Press }`, and the scene
 names `<a>` under `world.grass3d.mods.behaviors`. A Press is `glsl` defining
 `bool <word>Press(int s, vec3 root, float tall, out float out_, out vec2 middle)`, `span(data)` and
-`trodden(data, x, y, z, { tread, cell })` (`grass3d.sim.ts`, Pressing). `plugins/walker/walker.grass3d.ts`
+`trodden(data, x, y, z, { tread, cell })` (`grass3d.sim.ts`, Pressing). `span` is the thing's middle and
+how far its footprint lies from it, and only the chunks of grass within that and `trample.reach` are
+tried against the thing, so a `span` too small leaves blades under it standing. `plugins/walker/walker.grass3d.ts`
 is thirty lines and the one to read.
 
 ## A cut or a teleport onto grass
@@ -189,20 +193,21 @@ there is, so the camera lands on grass already standing. Without it, the grass f
   Where it grows in the game, its `rules`, is not shown or changed there: it is written in the file and
   looked at in the game (`tools/workshop/README.md`, The grass workshop; `asset-workshop`).
 - The grasses file changing makes everything again, so a `dev.html` panel writes it live.
-  demo_grass3d's `dev.html` has every number of the grass and of its program's nodes, the gusts and the
+  demo_grass3d's `dev.html` has every number of the grass but its `segments` and its `rules`, those of its program's nodes, the gusts and the
   trampling, the weather and the hour, and views that hold the camera: `?view=feet`, `meadow`, `hill`,
   `wind`, `track`.
 - `plugins.grass3d` hands out `ready()`, `blocks()` (`{ held, of, asked, queued, flight }`), `at(i, j)`
   (lattice point (i, j) as held: `{ height, trampled, lies, keeps }`) and `chunks()` (each grass's
-  levels, each level's chunks: `{ visible, castShadow, at, count }`), for a readout and a test.
+  levels, each level's chunks: `{ visible, castShadow, at, count }`, `count` the blades it draws),
+  for a readout and a test.
 
 ## What it throws
 
 | message | cause |
 |---|---|
 | `grass3d stands on a land, and the scene names no world.grass3d.mods.land` | `land` missing |
-| `grass3d is listed before <a>, whose land` (or `wind`, `pressed`) `it reads that frame` | terrain3d, weather3d or gpgpu3d listed after grass3d |
-| `grass3d's <mod> is <a>'s, which this scene does not list` | the plugin `land`, `wind` or `pressed` names is not in `plugins`; a `behaviors` plugin is not checked |
+| `grass3d is listed before <a>, whose land` (or `keeper`, `wind`, `pressed`) `it reads that frame` | terrain3d, weather3d or gpgpu3d listed after grass3d |
+| `grass3d's <mod> is <a>'s, which this scene does not list` | the plugin `land`, `keeper`, `wind` or `pressed` names is not in `plugins`; a `behaviors` plugin is not checked |
 | `grass3d is listed after render3d` | the order of `plugins` |
 | `grass3d draws round render3d's camera, and this scene does not list render3d` | `render3d` not listed |
 | `grass3d reads its grasses file through the loader` | `loader` not listed |
@@ -222,8 +227,8 @@ there is, so the camera lands on grass already standing. Without it, the grass f
 - **Tracks that don't line up with the wheels, trodden in blocks.** The blades stand, and the
   trampling is kept, on the points of terrain3d's finest ring: its spacing is `2 · reach / seg`.
   demo_grass3d's finest ring is `{ "reach": 64, "seg": 256 }`, a point every 0.5 m. A scene built
-  before grass3d often has a coarse first ring (vehicles' plains had 256 / 128, 4 m), and its tracks
-  come out in 4 m blocks. When grass goes into a scene, check `world.terrain3d.rings[0]`, in the scene
+  before grass3d often has a coarse first ring (256 / 128 is a point every 4 m), and its tracks
+  come out in blocks that size. When grass goes into a scene, check `world.terrain3d.rings[0]`, in the scene
   and in the partial it `extends`, and put a ring of 0.5 m or finer inside the others.
 
 ## Proving it

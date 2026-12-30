@@ -8,11 +8,13 @@
 // the last of them `to`; a step over a spline way its spline instead, its points run the way the route
 // crosses it, ending at the step's place; or undefined when there is no way. A step the graph gives an
 // up (a place's `normal`) carries it: `{ at, normal }`, or the spline with its `normal`, the up at its
-// end, so a person walks onto the ground of each place.
+// end, so a person walks onto the ground of each place. A step onto a place whose data names a door,
+// `world3d_door` (the solver's, written where it cut the door and stood its door item in it), carries it as `door`:
+// two steps in a row of the same door are the way through it (npc3d's `door` mod, Routes).
 import type { Row, W } from '#engine/engine.ts'
 import { def } from '#plugins/loader/loader.sim.ts'
 import type { Leg } from '#plugins/npc3d/npc3d.sim.ts'
-import { graphsOf, route as way, type Step } from '#plugins/nav3d/nav3d.sim.ts'
+import { graph, graphsOf, route as way, type Graph, type Step } from '#plugins/nav3d/nav3d.sim.ts'
 
 function graphOf(w: W, who: Row): string {
   const names = Object.keys(graphsOf(w.world))
@@ -25,10 +27,18 @@ function graphOf(w: W, who: Row): string {
   return names[0]
 }
 
-function legOf(s: Step): Leg {
-  if (!s.course || !('spline' in s.course)) return s.normal ? { at: s.at, normal: s.normal } : s.at
+function legOf(s: Step, places: Graph['places']): Leg {
+  const door: string | undefined = s.place === null ? undefined : places[s.place].data?.world3d_door
+  const named = door === undefined ? {} : { door }
+  if (!s.course || !('spline' in s.course)) return s.normal ? { at: s.at, normal: s.normal, ...named } : door === undefined ? s.at : { at: s.at, ...named }
   const spline = { points: s.course.spline.points }
-  return s.normal ? { spline, normal: s.normal } : { spline }
+  return s.normal ? { spline, normal: s.normal, ...named } : { spline, ...named }
 }
 
-export const route = (w: W, from: number[], to: number[], who: Row): Leg[] | undefined => way(w, graphOf(w, who), from, to, who)?.map(legOf)
+export function route(w: W, from: number[], to: number[], who: Row): Leg[] | undefined {
+  const name = graphOf(w, who)
+  const steps = way(w, name, from, to, who)
+  if (!steps) return undefined
+  const places = graph(w, name).places
+  return steps.map(s => legOf(s, places))
+}

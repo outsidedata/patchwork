@@ -10,7 +10,7 @@
 //             the shadow map of each of those DirectionalLights that casts one is not drawn (three's `shadow.autoUpdate`
 //             false).
 //   fog       the scene's fog, a FogExp2, of its colour and density: the scene's own fog where it has one, world3d's
-//             own put on it where it has none.
+//             own put on it where it has none. A colour of `sky` leaves the scene's fog the colour the sky gives it.
 //   grade     a pass (render3d's `pass`, `world3d grade`) on the frame's light before its tone mapping: each colour
 //             times `tint`, its saturation scaled by `saturation` about its luminance, and its contrast by `contrast`
 //             about mid grey (0.18).
@@ -82,10 +82,11 @@ export function looked(three: typeof THREE, scene: THREE.Scene, pass: (key: stri
       if (!scene.fog) scene.fog = fog
       const f = scene.fog as THREE.FogExp2
       // the fog's colour, each of its three numbers, and its density written over as the frame's other values are
-      colour.set(look.fog.color)
-      over(f.color, 'r', () => colour.r)
-      over(f.color, 'g', () => colour.g)
-      over(f.color, 'b', () => colour.b)
+      const sky = look.fog.color === 'sky'
+      if (!sky) colour.set(look.fog.color)
+      over(f.color, 'r', v => (sky ? v : colour.r))
+      over(f.color, 'g', v => (sky ? v : colour.g))
+      over(f.color, 'b', v => (sky ? v : colour.b))
       over(f, 'density', () => look.fog.density)
       tint.set(look.grade.tint)
       grade.uniforms.saturation.value = look.grade.saturation

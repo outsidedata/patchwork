@@ -59,6 +59,7 @@
 //                           bodies at, kept on the gun as `seen` for the flight word that puts bodies back there
 //                           (hitscan3d's), else null
 //   reload(me, w)           the feed's reload, when it has one to play, as an act
+//   fed(me, w)              whether a round is there to fire: the feed's `ready`
 //   select(me, w)           the trigger's next mode, when it has one, its move as an act
 //   play(me, w, role)       any act of the gun's moves (an inspect, a charge), as an act
 //   carry(me, w, role)      the gun held in another carry (lowered, aimed, run with), faded in on the page
@@ -383,6 +384,14 @@ export function readyAt(me: Row, w: W, at: string): boolean {
   armOf(me, w, h)
   const [feed] = stageOf(w.world, h.entry, h.name, 'feed')
   return !(stateAt(me, at).pause > 0) && !!feed.behavior.ready(ctxOf(w, me, h, feed.numbers, 0, 0))
+}
+
+// Whether a round is there to fire in the holder's gun: its feed's `ready`.
+export function fed(me: Row, w: W): boolean {
+  arm(me, w)
+  const h = holding(me, w)
+  const [feed] = stageOf(w.world, h.entry, h.name, 'feed')
+  return !!feed.behavior.ready(ctxOf(w, me, h, feed.numbers, 0, 0))
 }
 
 export function reload(me: Row, w: W) {

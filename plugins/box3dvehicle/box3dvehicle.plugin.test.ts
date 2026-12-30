@@ -1,7 +1,7 @@
 // The browser half of box3dvehicle on a page of a scene of the test's own, booted, loaded and viewed
 // over a loopback as a game's page is: its wheels and tailpipes handed to particle3d as sources
-// (`box3dvehicle.particle3d.ts`), each scene attaching dust, mud and smoke to them, and its tracks laid on
-// the land a mod hands it. The car's rows
+// (`box3dvehicle.particle3d.ts`), each scene attaching dust, mud and smoke to them, and its tracks, particle3d's
+// marks, laid on the land a mod hands it. The car's rows
 // are written by the test, a chassis and four wheels with no rule to move them, and the car's row
 // naming them, as box3dvehicle's server half names its parts; each wheel stands where the test puts
 // it and goes and spins as fast as the test says. The land is `field`'s, a game's own plugin of the
@@ -60,7 +60,7 @@ const axle = (at: number, steered: boolean): Axle => ({
   antiRoll: 8000, driven: true, steered,
 })
 // Tracks a fifth opaque on ground that gives no mark, half more while sliding faster than 2 m/s, a
-// piece every 0.3 m, fading over 10 s, eight pieces a tyre.
+// piece every 0.3 m, fading over 10 s.
 const TRACKS = { colour: 0x204060, opacity: 0.2, skid: 0.5, slide: 2, clear: 0.1, step: 0.3, life: 10, max: 8, lift: 0.02 }
 // Headlights throwing 100 cd beams, tail lights glowing 0.5 and 4 at a full brake, and reverse lights.
 const LIGHTS: Lights = {
@@ -324,10 +324,8 @@ const scenes: Record<string, Scene> = {
   smoked: yardOf(['scenemanager', 'loader', 'shipped', 'box3dvehicle', 'particle3d', 'render3d'], ['field'], undefined, false, smoky),
   // No land named.
   bare: yardOf(['scenemanager', 'loader', 'shipped', 'box3dvehicle', 'particle3d', 'render3d'], ['field']),
-  // The field's land, field shipped after box3dvehicle.
-  late: yardOf(['scenemanager', 'loader', 'box3dvehicle', 'shipped', 'particle3d', 'render3d'], ['field'], 'field'),
-  // terrain3d's land, and no terrain3d listed.
-  unlisted: yardOf(['scenemanager', 'loader', 'box3dvehicle', 'particle3d', 'render3d'], [], 'terrain3d'),
+  // The field's land, and a car with no tracks.
+  trackless: yardOf(['scenemanager', 'loader', 'shipped', 'box3dvehicle', 'particle3d', 'render3d'], ['field'], 'field', false, quiet),
   // The car drawn from the machine model.
   modelled: yardOf(['scenemanager', 'loader', 'shipped', 'box3dvehicle', 'particle3d', 'render3d'], ['field'], undefined, false, modelCar),
   // A closed car with no cabin.
@@ -649,18 +647,18 @@ test('a car that goes stops the effects of its sources', async () => {
   for (const fx of all) expect(fx.life).toBeLessThanOrEqual(fx.age)
 })
 
-// Each tyre's track, in corner order.
-const tracksOf = (page: { client?: any }): any[] => {
-  const found: any[] = []
-  page.client!.plugins.render3d.scene.traverse((o: any) => { if (o.name === 'box3dvehicle.track') found.push(o) })
-  return found
+// Every mark lying on the page, read off particle3d's mesh of them: its corners [x, y, z], start left, end left, end
+// right, start right, and its opacity.
+type Mark = { at: number[][]; alpha: number }
+const marksOf = (page: { client?: any }): Mark[] => {
+  const mesh = page.client!.plugins.render3d.scene.children.find((o: any) => o.isMesh && o.renderOrder === -1)
+  if (!mesh) return []
+  const p = mesh.geometry.attributes.position.array, c = mesh.geometry.attributes.color.array
+  return Array.from({ length: mesh.geometry.drawRange.count / 6 }, (_, i) => ({ alpha: c[16 * i + 3], at: [0, 1, 2, 3].map(k => Array.from(p.slice(12 * i + 3 * k, 12 * i + 3 * k + 3)) as number[]) }))
 }
-// The pieces a track draws, and each one's opacity and its corners' [x, y, z].
-const pieces = (mesh: any) => {
-  const n = mesh.geometry.drawRange.count / 6, p = mesh.geometry.attributes.position.array, c = mesh.geometry.attributes.color.array
-  return Array.from({ length: n }, (_, i) => ({ alpha: c[16 * i + 3], at: [0, 1, 2, 3].map(k => Array.from(p.slice(12 * i + 3 * k, 12 * i + 3 * k + 3)) as number[]) }))
-}
-// A piece laid within the last few frames: `strength` opaque, faded by at most 3% of its life.
+// Each tyre's, in corner order: the front axle ahead of x 0 and the rear behind it, as far as the car is rolled.
+const tyres = (marks: Mark[]) => corners(vehicle).map(c => marks.filter(m => m.at[0][0] > 0 === c.mount[0] > 0 && m.at[0][2] > 0 === c.side > 0))
+// A mark laid within the last few frames: `strength` opaque, faded by at most 3% of its life.
 const fresh = (alpha: number, strength: number) => { expect(alpha).toBeLessThanOrEqual(strength + 1e-6); expect(alpha).toBeGreaterThan(strength * 0.97) }
 // Rolls the car `metres` along +x from `from`, a frame each `by` metres, its wheels going 6 m/s,
 // `lift` off the land, and spinning `spin`: rolling, their tread still on the ground, unless it says.
@@ -668,72 +666,57 @@ async function roll(frames: (k: number) => Promise<void>, wheels: Row[], from: n
   for (let s = 0; s <= metres / by + 1e-9; s++) { stand(wheels, [6, 0, 0], lift, spin, from + s * by); await frames(1) }
 }
 
-test('a tyre rolling on the land lays a track its width across, on the land and lifted, a piece every `step` metres, at `opacity` where the land marks nothing of its own', async () => {
+test('each tyre rolling on the land leaves a track of particle3d\'s marks, its width across, on the land and lifted, one every `step` metres, each from the very corners the last ended at', async () => {
   const { page, frames, wheels } = await open('dusty')
   await roll(frames, wheels, 0, 1)
-  const tracks = tracksOf(page)
-  expect(tracks).toHaveLength(4)
-  corners(vehicle).forEach((c, i) => {
-    const laid = pieces(tracks[i])
-    // A metre in 0.1 m frames: the first place, then a piece each 0.3 m, three.
+  tyres(marksOf(page)).forEach((laid, i) => {
     expect(laid).toHaveLength(3)
-    for (const piece of laid) {
-      fresh(piece.alpha, TRACKS.opacity)
-      for (const [x, y, z] of piece.at) expect(y).toBeCloseTo(fieldHeight(x, z) + TRACKS.lift, 4)
-      // Its two near corners the tyre's width apart, across its way.
-      expect(Math.hypot(piece.at[0][0] - piece.at[1][0], piece.at[0][2] - piece.at[1][2])).toBeCloseTo(c.axle.wheel.width, 4)
-      expect(piece.at[0][0]).toBeCloseTo(piece.at[1][0], 4)
-    }
+    laid.forEach((m, k) => {
+      fresh(m.alpha, TRACKS.opacity)
+      for (const [x, y, z] of m.at) expect(y).toBeCloseTo(fieldHeight(x, z) + TRACKS.lift, 4)
+      expect(Math.hypot(...[0, 1, 2].map(n => m.at[1][n] - m.at[2][n]))).toBeCloseTo(corners(vehicle)[i].axle.wheel.width, 2)
+      if (k) expect([m.at[0], m.at[3]]).toEqual([laid[k - 1].at[1], laid[k - 1].at[2]])
+    })
   })
 })
 
-test('a tyre lifted off the land breaks its track, and one that lays more than `max` pieces lays each over its oldest', async () => {
-  const { page, frames, wheels } = await open('dusty')
+test('a tyre off the land lays nothing and none across the gap, and the track of a car taken away stays, fading out over `life`', async () => {
+  const { page, frames, wheels, car } = await open('dusty')
   await roll(frames, wheels, 0, 1)
-  const [track] = tracksOf(page)
-  // Lifted half a metre, more than `clear`, and rolled on: nothing laid, and no piece spans the gap.
   await roll(frames, wheels, 1.1, 1, 0.1, 0.5)
-  expect(pieces(track)).toHaveLength(3)
+  expect(marksOf(page)).toHaveLength(12)
   await roll(frames, wheels, 2.2, 0.7)
-  const after = pieces(track)
-  expect(after).toHaveLength(5)
-  for (const piece of after.slice(3)) expect(piece.at[0][0]).toBeGreaterThan(2.2 + corners(vehicle)[0].mount[0] - 1e-6)
-  // Rolled far on: the most it keeps is `max`.
-  await roll(frames, wheels, 3, 5)
-  expect(pieces(track)).toHaveLength(TRACKS.max)
+  const after = marksOf(page)
+  expect(after).toHaveLength(20)
+  for (const m of after) expect(Math.abs(m.at[1][0] - m.at[0][0])).toBeLessThan(TRACKS.step + 0.01)
+  car.data.chassis = undefined
+  await frames(2)
+  expect(marksOf(page)).toHaveLength(20)
+  page.client!.plugins.particle3d.advance(page.client!.plugins, TRACKS.life)
+  expect(marksOf(page)).toHaveLength(0)
 })
 
-test('a track is as dark as the land marks it, none where it marks 0, darker by `skid` while the tread slides, and fades over `life`', async () => {
+test('a track is as dark as the land marks it, none where it marks 0, and darker by `skid` while the tread slides, what was laid before the skid staying as it was', async () => {
   const { page, frames, wheels } = await open('muddy')
   // A metre back, so the front wheels stay ahead of x 0 and the back ones behind it throughout.
   await roll(frames, wheels, -1, 1)
-  const [frontLeft, frontRight, rearLeft, rearRight] = tracksOf(page).map(pieces)
+  const [frontLeft, frontRight, rearLeft, rearRight] = tyres(marksOf(page))
   // Ahead of x 0 the land marks 0.9; behind, on -z it gives none (`opacity`), on +z it marks 0.
-  for (const laid of [frontLeft, frontRight]) for (const p of laid) fresh(p.alpha, 0.9)
-  for (const p of rearLeft) fresh(p.alpha, TRACKS.opacity)
+  for (const laid of [frontLeft, frontRight]) for (const m of laid) fresh(m.alpha, 0.9)
+  for (const m of rearLeft) fresh(m.alpha, TRACKS.opacity)
   expect(rearRight).toHaveLength(0)
   // Rolling at 6 m/s spinning 30 rad/s forward: the tread slides at 4.8 m/s, past `slide`.
-  const tracks = tracksOf(page)
   await roll(frames, wheels, 0.1, 0.6, 0.1, 0.05, [0, 0, -30])
-  fresh(pieces(tracks[2]).at(-1)!.alpha, TRACKS.opacity + TRACKS.skid)
-  // 0.9 and the skid's 0.5, held at 1.
-  fresh(pieces(tracks[0]).at(-1)!.alpha, 1)
-  // Half its life on, every piece half as dark; its whole life on, none.
-  const before = pieces(tracks[2]).map(p => p.alpha)
-  clock += (TRACKS.life / 2) * 1000
-  await frames(1)
-  pieces(tracks[2]).forEach((p, i) => expect(p.alpha).toBeCloseTo(before[i] / 2, 2))
-  clock += TRACKS.life * 1000
-  await frames(1)
-  for (const p of pieces(tracks[2])) expect(p.alpha).toBe(0)
+  const skidded = tyres(marksOf(page))[2]
+  fresh(skidded.at(-1)!.alpha, TRACKS.opacity + TRACKS.skid)
+  for (const m of skidded.slice(0, rearLeft.length)) expect(m.alpha).toBeLessThan(TRACKS.opacity)
 })
 
-test('a car\'s tracks go with it', async () => {
-  const { page, frames, wheels } = await open('dusty')
+test('a car whose look gives no tracks leaves none', async () => {
+  const { page, frames, wheels } = await open('trackless')
   await roll(frames, wheels, 0, 1)
-  expect(tracksOf(page)).toHaveLength(4)
-  page.client!.plugins.box3dvehicle.close(page.client!.plugins)
-  expect(tracksOf(page)).toHaveLength(0)
+  expect(dusts(page)).toHaveLength(4)
+  expect(marksOf(page)).toHaveLength(0)
 })
 
 // The car's chassis as the page draws it: the scene's child holding its beams.
@@ -878,11 +861,6 @@ test('a drawn car\'s body is drawn as one mesh a material beside its named lense
   // A wheel: a tyre, a steel wheel and its chrome, one mesh each.
   const wheel = page.client!.plugins.render3d.scene.children.find((o: any) => o !== chassis && o.isGroup && o.children.length && o.children.every((m: any) => m.isMesh))
   expect(wheel.children).toHaveLength(3)
-})
-
-test('a scene with tracks whose land is a plugin listed after box3dvehicle, or one it does not list, throws on the first frame', async () => {
-  await expect((await open('late')).frames(3)).rejects.toThrow('box3dvehicle is listed before field, whose land it reads that frame')
-  await expect((await open('unlisted')).frames(3)).rejects.toThrow('box3dvehicle\'s land is terrain3d\'s, which this scene does not list')
 })
 
 // ---------------------------------------------------------------- a model, and no cabin

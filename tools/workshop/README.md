@@ -468,6 +468,27 @@ scenes alone, a screen per scene showing every style of its `world.ui`.
 A file of the game written on disk loads the page again on the same screen and state, unless there are
 changes not yet saved.
 
+**UI a plugin draws itself**, such as box3dvehicle's gauges and flight3d's nav ball, is listed under every
+scene that turns it on, whether or not the scene has a `world.ui`, and drawn by the plugin's own code. It is
+only looked at: its card has no controls. A plugin joins with one file, `plugins/<p>/<p>.workshop.ts`, and
+nothing here changes:
+
+```ts
+export const components = [
+  {
+    name: 'Gauges',       // what it is listed as
+    about: 'the tachometer, the speedometer and the gear between them',
+    on: 'gauges',         // the line that turns it on in a scene, world.<p>.gauges
+    make: gauges,         // the drawing the game uses: hands back { draw(plugins), close() }
+    rows: world => [...], // the rows it is drawn from with no game running
+  },
+]
+```
+
+One entry a component, as many as the plugin draws. `draw` lays its canvas after `plugins.render3d.canvas`
+and reads the rows off `plugins.wire`, as in a game; the scene's world is handed to it without the plugin's
+`mods`, which only a running game answers.
+
 ## The particle workshop (`/particles?game=<game>`)
 
 A game's particle effects played by core's particle3d on the game's own render3d (its tone, exposure
@@ -487,7 +508,7 @@ address opens the page as it was. A value the page cannot take is named on it.
 | `time` | how fast time runs, 0.05 to 2 |
 | `auto`, `every` | a burst thrown again (`1` or `0`), every so many whole seconds |
 | `grid` | the grid and the stick, `1` or `0` |
-| `dither` | the scene's dither3d, `1` or `0`, when the scene lists it; the stage draws through it as the game does |
+| `dof`, `aberration`, `vignette`, `dither` | each effect of the scene's postprocess3d, `1` or `0`, where the scene lists it; the stage draws through them as the game does |
 | `background` | `rrggbb` |
 | `sky`, `sun`, `exposure` | the stage's light |
 | `camera`, `look` | `x,y,z`: where the camera stands, and the point it turns round |

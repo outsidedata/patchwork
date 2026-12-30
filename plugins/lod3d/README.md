@@ -151,6 +151,8 @@ It hands out `layers()` (each layer's `{ layer, held }`, every held tile's `thin
   wheels as boxes, so nothing is drawn inside a car.
 - **world3d**: world3d's mod `world3d.lod3d.ts` (`world.lod3d.mods.hollows: ['world3d']`) hands each building of the
   place as a box from the place's hollows file, so nothing is drawn inside a building, through its floor.
+  A place's solver may give the whole of `world.lod3d` in its `<solver>.lod3d.json`, which world3d lays under the scene's
+  (world3d's README, Trees, rocks and shrubs).
 - **walker**: lod3d's mod `lod3d.walker.ts` (`world.walker.mods: { fixed: 'lod3d' }`, or `solids`)
   has bodies walk round each solid instance, a circle `solid`·size round.
 - **hitscan3d**: `lod3d.hitscan3d.ts` (`solids`) stops a shot at a trunk or a boulder.

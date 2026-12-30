@@ -24,7 +24,7 @@
 // The effects are in a data file, the entry of the scene's `loader` catalogue that
 // `world.particle3d.effects` names, which this half reads off the scene (the ledger row goes to every seat
 // every step, so neither the file nor its name is on the row). It holds `cap`, the most
-// particles this page draws at once, past which new ones are dropped; `alphaTest`, 0 when left out;
+// particles this page draws at once, marks aside, past which new ones are dropped; `alphaTest`, 0 when left out;
 // for effects drawn from sheets, `ppm`, pixels of a sheet per metre; `files`, other files of effects,
 // each a path from this file's folder, whose effects, force generators and drivers are this file's too;
 // `forceGenerators` and `drivers` (Force generators and Drivers, below); `flipbooks`, what
@@ -36,6 +36,10 @@
 //
 //   n        [min, max] particles a burst, 1 when left out. One burst at the effect's start, and
 //   every    one more this many seconds after each, while the effect's life lasts.
+//   apart    in place of `every`: a burst each time the effect's point has gone this many metres from where
+//            the last was thrown, or from where it stood when the layer began, at the place it was that far
+//            on, so none while it stands still and as many as fit in a frame it goes far in. Driven to 0
+//            it holds the layer, which begins again where the point is when it is let go.
 //   after    the seconds into the effect its first burst is thrown, 0 when left out; `every` counts
 //            on from it.
 //   life     [min, max] seconds a particle lives; with `lasts` instead, it lives until its effect's
@@ -68,7 +72,8 @@
 //            smoke; `glow`, a round of light; `halo`, a glowing ring; `spark`, a hot dot; `streak`, a
 //            line of light for a stretched layer; `ring`, a thin shockwave; `star`, a four-pointed
 //            flare; `bolt` and `bolt2`, a jagged, forked line of light from the middle of its left
-//            edge to the middle of its right, lightning for a `beam`. A layer has a shape or a sheet, not both.
+//            edge to the middle of its right, lightning for a `beam`; `band`, soft across
+//            its height and flat along its length, the edges of a `ribbon`. A layer has a shape or a sheet, not both.
 //   size     [min, max] times that, 1 when left out; `grow` times the size at birth is its size at death.
 //   grows    [[part, times], ...] in order, in place of `grow`: its size over its life, each `part` from
 //            0, its birth, to 1, its death, and `times` its size at birth; a straight line from each to
@@ -130,6 +135,16 @@
 //            effect is moved: a beam or a tracer that reaches its target. An effect with a beam is
 //            spawned with a `to`, or carried (`carry`), which gives it one. Drawn as a `bolt`, it is
 //            lightning between the two.
+//   ribbon   drawn as one strip in place of a picture each: the particles of one running effect and
+//            this layer, in the order they were thrown, each joined to the next by a band whose ends
+//            are their places, as wide as each one's size, turned about its length to face the
+//            camera, each end in its particle's colour and opacity. Two thrown more than twice the
+//            layer's `every` apart are not joined, so the strip breaks where throwing stopped, and a
+//            particle with no neighbour draws nothing. Drawn as a `band`, its edges are soft: a
+//            trail of vapour or smoke laid behind a moving point. Not with `beam`, `stretch`, `face`
+//            or a word.
+//   mark     its particles are marks: each lies flat on the surface it is laid on and stays there, never
+//            turned to the camera, a bullet's hole or a blast's scorch (Marks, below).
 //   carry    the name of an effect each particle carries: thrown at it the moment it is, its point
 //            the particle's place every frame as the particle flies, falls and slows, its `dir` the
 //            way the particle is going, its `to` the point of the effect the particle is of, so a
@@ -181,7 +196,8 @@
 //   turbulence  a push along a second noise field, one of directions (`noise.ts`'s `curl`), this many
 //               metres a second a second hard, times the effect's `scale`, changing over 1 /
 //               noiseFrequency metres: particles are turned and folded as they fly through it, never
-//               gathered to a point, so smoke billows. It is the one noise that moves a particle; the
+//               gathered to a point, so smoke billows. It is read from a table that repeats every 16 /
+//               noiseFrequency metres. It is the one noise that moves a particle; the
 //               amplitude above only scales forces.
 //   noiseScroll [x, y, z] metres a second both noise fields move, times the effect's `scale`, from the
 //               moment the effect is thrown: a particle standing still is then pushed a different way
@@ -213,6 +229,26 @@
 // with no drag, an anchor that is neither word, a `toAxis` that is not on or off, stops that are not a
 // list of pairs in order, and a falloff, a range, a noiseFrequency, a noiseAmplitude, a dragBySpeed or a
 // shell below 0 throw, naming the entry.
+//
+// Marks. A layer with `mark` leaves its particles on a surface: `{ "mark": true, "life": [30, 30], "size":
+// [4, 4], "shape": "puff2", "tint": 1710618, "a1": 0 }` beside an explosion's smoke and sparks is the scorch
+// every explosion of that effect leaves. The surface is where a line through the particle's place, back along
+// the way it is thrown (the layer's `dir`, else the effect's, else straight up), first meets one of the
+// `mods.solids` (below), no farther off than half the mark's size: the mark is put there, facing the way that
+// surface does. Where none is named or none is met it stays at its place, facing along that way. A
+// round's impact thrown along the normal of the face it met, and a burst thrown back along the way it came,
+// both lie on what they met. Its picture is laid flat on the surface, turned by the turn `spin` rolls. It is
+// its layer's `size`, picture, colour, opacity and `life`, as any particle is, but by the numbers its layer had
+// when it was laid: a driver that moves after, or the file written again, changes the marks laid from then on and
+// none laid before. It never moves, so no force, speed or floor reaches it. Marks are not counted in the file's
+// `cap`. They are drawn before every other particle, in the order they were laid, so smoke over a mark is drawn
+// over it.
+//
+// Marks thrown by distance (`apart`) are laid end to end, a tyre's track: each runs from where the last one
+// ended to where the point is now, `size` wide across the way it went and flat to the way the layer is thrown
+// (its `dir`, else the effect's, which the surface faces), its picture's left at the end it starts from. It starts
+// at the very two corners the last one ended at, so there is no gap in a turn. A layer held lets go of them, so
+// no mark is laid across the way the point went meanwhile.
 //
 // Drivers. The file's `drivers` are numbers by name, `"drivers": { "amplitude": 1 }`, and a number of a
 // layer, of a lamp, of an `{ effect, at }` or of a force generator's entry, a number in a range, a point
@@ -302,7 +338,7 @@
 // until `close`. A word's particles are drawn at their place, turn and size; their tint and fade are
 // the word's own to draw or not.
 //
-// What a particle that bounces bounces off is handed over by the plugins `world.particle3d.mods.solids`
+// What a particle that bounces bounces off, and a mark lies on, is handed over by the plugins `world.particle3d.mods.solids`
 // lists (`addons/scenemanager`'s mods), each exporting `solids(plugins)`, asked once a frame, which hands
 // back a `Meet`: where a line from a point along a unit way first meets something within so many metres,
 // `{ t, normal }`, the normal facing out, or undefined. shapes3d's (`shapes3d.particle3d.ts`) is its shapes.
@@ -318,7 +354,10 @@
 //   drivers  numbers by name, each a driver of the effects file, which drive its effect alone
 //   effect   left out by most: an effect of the file the source throws by itself, kept running on it as an
 //            attachment's is, with no attachment written (item3d's are each item's own effects, which its
-//            sidecar names); one the file has not throws, naming the source
+//            sidecar names); one the file has not throws, naming the source. Or the effect itself, a list of
+//            layers written as the file writes one's, which the file need not have: box3dvehicle's tracks, each
+//            tyre's own. They are read each frame, so a source may hand other numbers the next, and its effect
+//            goes on by them as one does by a file written again
 //
 // and `world.particle3d.attach` is a list, each `{ on, effect, of?, when? }`: the effect `effect` thrown
 // from every source whose `on` is `on` (and whose `of` is `of`, where the attachment gives one), kept
@@ -330,6 +369,10 @@
 // of, or has a `when` that is no expression of its drivers, throws the first frame the file is read; so
 // does an `attach` with no `mods.sources`, and a source's driver the file has none of, the frame it is
 // handed.
+//
+// Other plugins' keys. An effects file may hold keys of other plugins beside particle3d's own: the plugins
+// `world.particle3d.mods.keys` lists each export `keys()`, the keys of the file that are theirs, which particle3d
+// leaves to them (world3d's `spawns`, `world3d.particle3d.ts`). Any other key it does not know throws.
 //
 // The sky's light. A particle is drawn unlit, its colour its own, so with no light but its own it is as
 // bright at night as at noon. `world.particle3d.mods.light` names the plugin that hands over the light of the
@@ -366,12 +409,17 @@
 // every page, so every page draws the same particles; a page that first sees an entry late rolls the
 // bursts it missed and ages their particles to now, as a page that saw it from the start has them.
 //
-// Every particle is a quad facing the camera, and all the particles on one page of one sheet, or of
-// particle3d's own shapes, are one mesh whose buffers are written every frame: one draw for all of them,
+// Every particle but a mark is a quad facing the camera, and all the particles on one page of one sheet, or of
+// particle3d's own shapes, are one mesh: one quad drawn once for each particle's record of its buffers, which
+// are written every frame: one draw for all of them,
 // those laid over what is behind them and those that `add` their light alike. They are written the
 // farthest from the camera first, so smoke nearer than a light hides it and smoke behind it does not,
 // from wherever the camera looks; particles of two sheets are two meshes, each in that order within
-// itself. That is done in
+// itself, the two drawn the farther of them first by where their particles are that frame. The file's `cap`
+// particles are made once and each used again when it dies, a mesh has room for `cap` records from its first
+// particle and sends only those in the air, a mark's corners and picture are written the frame it is first
+// drawn and its colour and cut alone after, and a layer's `grows`, `tints`, `alphas` and `erode` are read from
+// tables of 256 steps over a life. That is done in
 // `afterTick`, after every actor has ticked, so the quads face the camera the seat's own actor moved
 // this frame, and so this plugin is listed before `render3d`, whose `afterTick` draws; listed after
 // it, every particle would be drawn facing last frame's camera, and that throws. A sheet the loader
@@ -387,7 +435,7 @@ import { play, type Frame } from '#plugins/loader/loader.sim.ts'
 import { flight, type Entry, type Land, type Spawn } from './particle3d.sim.ts'
 import { CELL, SHAPES, corners, strip, type Shape } from './shapes.ts'
 import { driven, plan, type Compiled, type Values } from './drivers.ts'
-import { curlInto, noise } from './noise.ts'
+import { curlFrom, curlTable, noise } from './noise.ts'
 
 // The batch key of particle3d's own shapes, which no catalogue name begins with.
 const OWN = '#shapes'
@@ -409,20 +457,23 @@ export const ANCHORS = ['particle', 'effect'] as const satisfies readonly Anchor
 export type Channels = { value: number[]; alpha: number[]; hot: number[] }
 export const CHANNELS = ['value', 'alpha', 'hot'] as const satisfies readonly (keyof Channels)[]
 export type Emitter = {
-  n?: Range; every?: number; after?: number; life?: Range; lasts?: boolean; skip?: number
+  n?: Range; every?: number; apart?: number; after?: number; life?: Range; lasts?: boolean; skip?: number
   sheet?: string; clip?: string; play?: boolean; shape?: Shape
   start?: Range; blend?: boolean; channels?: Channels; erode?: number[][]
   size?: Range; grow?: number; grows?: number[][]
   dir?: number[]; spread?: number; speed?: Range; outward?: Range; jitter?: number[]; box?: number[]
   g?: number; drag?: number; pull?: number; swirl?: number; axis?: number[]; pace?: number[][]; bounce?: number; follow?: boolean
   tint?: number; tint1?: number; tints?: number[][]; gain?: number; a0?: number; a1?: number; fade?: number; alphas?: number[][]
-  spin?: number; origin?: [number, number]; add?: boolean; stretch?: boolean; face?: boolean; beam?: boolean; flips?: number[][]
+  spin?: number; origin?: [number, number]; add?: boolean; stretch?: boolean; face?: boolean; beam?: boolean; ribbon?: boolean; mark?: boolean; flips?: number[][]
   carry?: string; inherit?: number; forces?: Record<string, number | Range>
 }
 export type Lamp = {
   at?: number[]; tint?: number; intensity: number; distance: number; decay: number
   shadow?: boolean; near?: number; flicker?: number; spot?: { angle: number; penumbra: number }
 }
+// The near of a lamp that gives none, metres: three's own. The light bake takes it too, so a lantern's own body stops
+// none of its light in either.
+export const NEAR = 0.5
 export type Lit = { lamp: Lamp }
 // As the file writes it: every number a number or a driver's expression (the header, Drivers).
 export type Driven<T> = T extends number ? number | string : T extends string | boolean | undefined ? T : { [K in keyof T]: Driven<T[K]> }
@@ -438,8 +489,8 @@ export type Listed = Pick<Effects, 'effects' | 'forceGenerators' | 'drivers'>
 // Every field an emitter may have, in the order the header gives them; the fields of an `{ effect }`
 // layer; the fields of the file; and the count of numbers each field that is a point or a box has.
 export const FIELDS = [
-  'n', 'every', 'after', 'life', 'lasts', 'skip', 'start', 'blend', 'channels', 'erode', 'sheet', 'clip', 'play', 'shape', 'size', 'grow', 'grows', 'dir', 'spread', 'speed', 'outward', 'jitter', 'box',
-  'g', 'drag', 'pull', 'swirl', 'axis', 'pace', 'bounce', 'follow', 'flips', 'tint', 'tint1', 'tints', 'gain', 'a0', 'a1', 'fade', 'alphas', 'spin', 'origin', 'add', 'stretch', 'face', 'beam', 'carry', 'inherit', 'forces',
+  'n', 'every', 'apart', 'after', 'life', 'lasts', 'skip', 'start', 'blend', 'channels', 'erode', 'sheet', 'clip', 'play', 'shape', 'size', 'grow', 'grows', 'dir', 'spread', 'speed', 'outward', 'jitter', 'box',
+  'g', 'drag', 'pull', 'swirl', 'axis', 'pace', 'bounce', 'follow', 'flips', 'tint', 'tint1', 'tints', 'gain', 'a0', 'a1', 'fade', 'alphas', 'spin', 'origin', 'add', 'stretch', 'face', 'beam', 'ribbon', 'mark', 'carry', 'inherit', 'forces',
 ] as const satisfies readonly (keyof Emitter)[]
 export const REF = ['effect', 'at'] as const
 export const LAMP = ['at', 'tint', 'intensity', 'distance', 'decay', 'shadow', 'near', 'flicker', 'spot'] as const satisfies readonly (keyof Lamp)[]
@@ -457,14 +508,14 @@ export const WORLD = ['effects', 'hold', 'attach', 'mods'] as const
 // Attachments).
 export type Attach = { on: string; effect: string; of?: string; when?: string }
 export const ATTACH = ['on', 'effect', 'of', 'when'] as const satisfies readonly (keyof Attach)[]
-export type Source = { key: string; on: string; of?: string; effect?: string; at: number[]; dir?: number[]; floor?: number; drivers: Record<string, number> }
+export type Source = { key: string; on: string; of?: string; effect?: string | Layer[]; at: number[]; dir?: number[]; floor?: number; drivers: Record<string, number> }
 export type Sources = (plugins: Plugins) => readonly Source[]
 // The fields of an emitter that are not numbers, which no driver drives: its names, and what is on or off.
 export const NAMES = ['sheet', 'clip', 'shape', 'carry'] as const satisfies readonly (keyof Emitter)[]
-export const SWITCHES = ['lasts', 'play', 'blend', 'follow', 'add', 'stretch', 'face', 'beam'] as const satisfies readonly (keyof Emitter)[]
+export const SWITCHES = ['lasts', 'play', 'blend', 'follow', 'add', 'stretch', 'face', 'beam', 'ribbon', 'mark'] as const satisfies readonly (keyof Emitter)[]
 // What a number driven is kept within, by its field: [least, most].
 const LIMITS: Record<string, [number, number]> = {
-  every: [0, Infinity], bounce: [0, 1], intensity: [0, Infinity], distance: [0, Infinity], decay: [0, Infinity], flicker: [0, 1],
+  every: [0, Infinity], apart: [0, Infinity], bounce: [0, 1], intensity: [0, Infinity], distance: [0, Infinity], decay: [0, Infinity], flicker: [0, 1],
   angle: [0, Math.PI / 2], penumbra: [0, 1],
   falloff: [0, Infinity], range: [0, Infinity], noiseFrequency: [0, Infinity], noiseAmplitude: [0, Infinity],
   dragBySpeed: [0, Infinity], shell: [0, Infinity],
@@ -517,9 +568,11 @@ export type Effect = { readonly name: string; at: number[]; dir?: number[]; to?:
 type Live = Effect & {
   age: number; tint?: number; scale: number; die: Die
   from?: number; fly?: number; land?: Land[]; landed: boolean
+  given?: Layer[] // the layers its source handed it this frame, for an effect no file has
   layers?: Emitter[]; bursts: number[] // per layer, how many of its bursts have been fired
   last: number[] // per layer, the seconds into the effect its last burst was thrown at
   held: boolean[] // per layer, whether it is a stream held at an `every` of 0
+  tread: (Tread | undefined)[] // per layer thrown by distance, where its last burst was thrown, while it is not held
   play?: Play // what its layers are played from now: the page's, or its drivers' own
   uses: Set<Play> // every play its layers have been played from, which its particles may still be of
   lamps?: Lamp[] // its lamp layers, each at its place off the point
@@ -527,7 +580,13 @@ type Live = Effect & {
   root?: Live // for an effect a particle carries, the effect thrown that the chain of carrying began from
   vel: number[] // how fast its point is moving: its carrier's speed, else its point's from the last frame to this
   was?: number[] // where its point was the last frame
+  flown?: number[] // for one that flies, where its point is, as `point` last worked it out
+  now?: number[]; stamp?: number // its point as the frame `stamp` drew it
+  lines?: Map<Emitter, Line> // for each of its ribbon layers, its particles of it as the last frame drew them
 }
+// A ribbon layer's particles of one running effect and where each is drawn: the first `n` of `list` are those of
+// the frame `seen`, and the list and its entries are kept from frame to frame.
+type Line = { l: Emitter; list: { q: Part; at: number[] }[]; n: number; seen: number }
 type Part = {
   fx: Live; layer: Emitter; p: V3; v: V3; o: V3
   age: number; life: number; lasts?: number; s0: number; s1: number; rot: number; spin: number
@@ -535,19 +594,40 @@ type Part = {
   pick: number // rolled at its birth for a word's drawer to choose by
   begin: number // the part of its clip its frames begin at, its layer's `start` rolled at its birth, else 0
   rolls?: Record<string, number> // for each force generator its layer is in by a range, where in the range it was rolled, 0 to 1
+  mark?: Laid // for a mark, how it lies; its `layer` is its own copy, the numbers it was laid with
 }
+// How a mark lies on its surface: its picture's right and up, along the surface, or, for one thrown by distance,
+// its corners: bottom left, bottom right, top right, top left.
+type Lies = { r: V3; u: V3; corners?: V3[] }
+// A mark as it is kept in its mesh's buffers: the mesh it is in and its record there (-1 before it is first
+// drawn), which frame of its clip that record shows, its number among the marks laid, and whether its
+// corners and picture never change, so that only its colour and cut are written each frame.
+type Laid = Lies & { home?: Batch; slot: number; shown: number; serial: number; still: boolean }
+// Where a layer thrown by distance last threw, and the two corners the last mark laid there ended at.
+type Tread = { at: V3; edge?: [V3, V3] }
 type Group = { mesh: any; capacity: number }
 // One particle placed in a batch this frame: the particle, its frame of the sheet and that frame's
 // corners on the page, and how far it is behind the camera's place along the way the camera looks back
 // (the less, the farther in front). Kept by its batch and written over the next frame.
 // With `blend`, the corners of the next frame too, and how far it is laid into it.
-type Placed = { q: Part; f?: Frame; uv?: number[]; uv2?: number[]; mixed: number; back: number }
+// A ribbon's band (`r`) is placed in its stead: from particle `q` to the next, `b`, each end's place and its
+// half width out to its side.
+type Band = { a: number[]; sa: number[]; b: number[]; sb: number[]; qb: Part }
+type Placed = { q: Part; f?: Frame; uv?: number[]; uv2?: number[]; mixed: number; back: number; r?: Band }
 // How a layer's picture is drawn beyond its colour and opacity: its `channels`, whether it lays one
-// frame into the next, whether it erodes; layers drawn alike share a mesh, and `key` says which.
-type How = { key: string; channels?: Channels; blend: boolean; erode: boolean }
+// frame into the next, whether it erodes, whether it is a mark, drawn before the rest; layers drawn alike share a mesh, and `key` says which.
+// `kept` is a mesh of marks that each keep their record (every mark but a ribbon's).
+type How = { key: string; channels?: Channels; blend: boolean; erode: boolean; mark: boolean; kept: boolean }
 // The particles of one page of one sheet (or none), drawn one way, by one mesh: the first `n` of
 // `list` are this frame's, and the batch and its entries are kept from frame to frame.
-type Batch = { sheet?: string; page: number; how: How; group?: Group; list: Placed[]; n: number }
+// A mesh of kept marks has no list: its first `end` records are taken, `dead` of them by marks that have
+// died and draw nothing; `last` is the number of the last mark that took one, `lo` to `hi` the records whose
+// corners or picture were written since they were last sent, `box` the box its marks lie in, `seen` the frame
+// it was last looked at, and `fresh` that every mark of it is to be written again.
+type Batch = {
+  sheet?: string; page: number; how: How; group?: Group; list: Placed[]; n: number
+  end: number; dead: number; last: number; lo: number; hi: number; box: number[]; seen: number; fresh: boolean
+}
 
 const lerp = (r: Range | undefined, u: number, fallback: number) => (r ? r[0] + (r[1] - r[0]) * u : fallback)
 // Of a list of [seconds, ...] in order, the last entry whose seconds a particle `age` old has reached.
@@ -572,6 +652,20 @@ const unit = (a: number[]): V3 => {
   return [a[0] / l, a[1] / l, a[2] / l]
 }
 const cross = (a: number[], b: number[]): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+// The same two written into `out`, which is neither of `cross`'s two; `unitInto`'s may be its `a`.
+const unitInto = (out: V3, a: number[]): V3 => {
+  const l = Math.hypot(a[0], a[1], a[2])
+  out[0] = a[0] / l
+  out[1] = a[1] / l
+  out[2] = a[2] / l
+  return out
+}
+const crossInto = (out: V3, a: number[], b: number[]): V3 => {
+  out[0] = a[1] * b[2] - a[2] * b[1]
+  out[1] = a[2] * b[0] - a[0] * b[2]
+  out[2] = a[0] * b[1] - a[1] * b[0]
+  return out
+}
 // Of stops `[at, value]` in order, the value at `at`: a straight line from each to the next, the first
 // stop's before it and the last's after it.
 const stop = (list: number[][], at: number) => {
@@ -592,6 +686,45 @@ const tintAt = (list: number[][], at: number) => {
   }
   return list[list.length - 1][1]
 }
+// A layer's stops over a particle's life as tables: each of `grows`, `alphas` and `erode` its value at 257
+// parts of the life, 256 steps from its birth to its death, and `tints` its colour's three channels there,
+// linear. A value is read off a table as a straight line between the two entries either side of the part, so
+// the stops are not walked for every particle every frame. A layer's are made the first time one is read,
+// its `tints` the first time a colour is, when the linear colours are there to make it from, and all made
+// again after a driver moves one of its stops (`write`). A mark's layer is its own copy, so its tables are
+// the stops it was laid with.
+type Tables = { grows?: Float64Array; alphas?: Float64Array; erode?: Float64Array; tints?: Float64Array }
+const STEPS = 256
+const tabled = new WeakMap<Emitter, Tables>()
+const tables = (l: Emitter): Tables => {
+  let t = tabled.get(l)
+  if (t) return t
+  tabled.set(l, (t = {}))
+  for (const name of ['grows', 'alphas', 'erode'] as const) {
+    const stops = l[name]
+    if (!stops) continue
+    const a = (t[name] = new Float64Array(STEPS + 1))
+    for (let i = 0; i <= STEPS; i++) a[i] = stop(stops, i / STEPS)
+  }
+  return t
+}
+const tinted = (t: Tables, stops: number[][], lin: ArrayLike<number>) => {
+  if (t.tints) return t.tints
+  const a = (t.tints = new Float64Array(3 * (STEPS + 1)))
+  for (let i = 0; i <= STEPS; i++) {
+    const rgb = Math.floor(tintAt(stops, i / STEPS))
+    a[3 * i] = lin[(rgb >> 16) & 255]
+    a[3 * i + 1] = lin[(rgb >> 8) & 255]
+    a[3 * i + 2] = lin[rgb & 255]
+  }
+  return a
+}
+// A table's value at `part` of a life, 0 to 1, for the one of every `step` numbers that begins at `at`.
+const tabledAt = (a: Float64Array, part: number, step = 1, at = 0) => {
+  const x = Math.min(1, Math.max(0, part)) * STEPS, i = Math.min(STEPS - 1, Math.floor(x))
+  const from = a[step * i + at]
+  return from + (a[step * (i + 1) + at] - from) * (x - i)
+}
 // Each own shape's corners on the strip, worked out once.
 const SHAPE_CORNERS = new Map<Shape, number[]>(SHAPES.map(s => [s, corners(s)]))
 // A whole frame's corners, top left, top right, bottom left, bottom right, for a particle drawn from no
@@ -606,24 +739,50 @@ const alive = (q: Part) => q.age < span(q) - 1e-9
 // How far through its life a particle is, 0 to 1.
 const part = (q: Part) => Math.min(1, q.age / span(q))
 // A particle's size now: its `grows` times its size at birth, else from its size at birth to that at death.
-const sized = (q: Part) => (q.layer.grows ? q.s0 * stop(q.layer.grows, part(q)) : q.s0 + (q.s1 - q.s0) * part(q))
+// A particle's colour now, linear and times its gain, and its opacity, written at `o` of `to`: r, g, b, a.
+const shade = (q: Part, lin: ArrayLike<number>, to: { [i: number]: number }, o: number) => {
+  const l = q.layer, k = q.age / span(q), t = tables(l)
+  const gain = l.gain ?? 1
+  if (l.tints) {
+    const tints = tinted(t, l.tints, lin)
+    to[o] = tabledAt(tints, k, 3, 0) * gain
+    to[o + 1] = tabledAt(tints, k, 3, 1) * gain
+    to[o + 2] = tabledAt(tints, k, 3, 2) * gain
+  } else {
+    const from = l.tint ?? q.fx.tint ?? 0xffffff
+    const rgb = Math.floor(l.tint1 === undefined ? from : mix(from, l.tint1, k))
+    to[o] = lin[(rgb >> 16) & 255] * gain
+    to[o + 1] = lin[(rgb >> 8) & 255] * gain
+    to[o + 2] = lin[rgb & 255] * gain
+  }
+  const fading = l.fade === undefined ? k : Math.max(0, 1 - (span(q) - q.age) / l.fade)
+  to[o + 3] = t.alphas ? tabledAt(t.alphas, k) : (l.a0 ?? 1) + ((l.a1 ?? 1) - (l.a0 ?? 1)) * fading
+}
+const sized = (q: Part) => (q.layer.grows ? q.s0 * tabledAt(tables(q.layer).grows!, part(q)) : q.s0 + (q.s1 - q.s0) * part(q))
 // How hard a force generator acts on a particle: the strength its layer names it by, or where the
 // particle was rolled in a strength that is a range.
 const strength = (q: Part, name: string) => {
   const s = q.layer.forces![name]
   return typeof s === 'number' ? s : s[0] + (s[1] - s[0]) * q.rolls![name]
 }
-// Where an effect's point is: its `at`, or for one that flies, carried from there toward its `to`.
+// Where an effect's point is: its `at`, or for one that flies, carried from there toward its `to`, written
+// into the effect's own `flown`, which the next asking writes over.
 const point = (fx: Live): number[] => {
   if (fx.fly === undefined) return fx.at
   const k = fx.life > 0 ? Math.min(1, fx.age / fx.life) : 1
-  return [0, 1, 2].slice(0, Math.max(fx.at.length, fx.to!.length)).map(i => (fx.at[i] ?? 0) + ((fx.to![i] ?? 0) - (fx.at[i] ?? 0)) * k)
+  const out = (fx.flown ??= []), n = Math.max(fx.at.length, fx.to!.length)
+  out.length = n
+  for (let i = 0; i < n; i++) out[i] = (fx.at[i] ?? 0) + ((fx.to![i] ?? 0) - (fx.at[i] ?? 0)) * k
+  return out
 }
-// Where a particle is drawn: its place, or for one that follows, kept about its effect's point.
+// Where a particle is drawn: its place, or for one that follows, kept about its effect's point, written
+// into `stood`, which the next asking writes over.
+const stood: V3 = [0, 0, 0]
 const place = (q: Part): number[] => {
   if (!q.layer.follow) return q.p
   const at = point(q.fx)
-  return [0, 1, 2].map(i => q.p[i] + at[i] - q.o[i])
+  for (let i = 0; i < 3; i++) stood[i] = q.p[i] + at[i] - q.o[i]
+  return stood
 }
 // The effect a particle carries kept on it: at its place, along the way it goes, its `to` the point
 // of the effect the particle is of.
@@ -653,7 +812,8 @@ const ride = (q: Part) => {
 // Drawer's check reads.
 export function check(file: Effects, own: Record<string, unknown>, words: Record<string, Drawer> = {}, world: Record<string, any> = {}) {
   for (const k of Object.keys(own)) if (!(WORLD as readonly string[]).includes(k)) throw new Error(`world.particle3d has ${k}, which particle3d does not know`)
-  for (const k of Object.keys(file)) if (!(FILE as readonly string[]).includes(k)) throw new Error(`particle3d's effects file has ${k}, which particle3d does not know`)
+  const theirs = modsOf<() => string[]>(world, 'particle3d', 'keys').flatMap(f => f())
+  for (const k of Object.keys(file)) if (!(FILE as readonly string[]).includes(k) && !theirs.includes(k)) throw new Error(`particle3d's effects file has ${k}, which particle3d does not know and no plugin of world.particle3d.mods.keys claims`)
   const names = plan(file.drivers).names
   if (own.attach !== undefined) {
     if (!Array.isArray(own.attach)) throw new Error(`world.particle3d.attach is ${JSON.stringify(own.attach)}, and it is a list, each { ${ATTACH.join(', ')} }`)
@@ -734,6 +894,8 @@ export function check(file: Effects, own: Record<string, unknown>, words: Record
         if (k === 'shape' && 'sheet' in l) throw new Error(`${at} has a shape and a sheet, and it is drawn as one or the other`)
         if (k === 'bounce' && typeof v !== 'string' && !(typeof v === 'number' && v >= 0 && v <= 1)) throw new Error(`${at} has a bounce of ${JSON.stringify(v)}, and a bounce is from 0 to 1`)
         if (k === 'carry' && !(typeof v === 'string' && v in file.effects)) throw new Error(`${at} carries ${JSON.stringify(v)}, which there is none of`)
+        if (k === 'ribbon' && v) for (const o of ['beam', 'stretch', 'face'] as const) if ((l as any)[o]) throw new Error(`${at} has ribbon and ${o}, and a ribbon is drawn as one strip through its particles`)
+        if (k === 'ribbon' && v && Object.keys(l).some(o => !known.includes(o))) throw new Error(`${at} has ribbon and a word, and a ribbon is drawn by particle3d as one strip through its particles`)
         if ((SWITCHES as readonly string[]).includes(k) && typeof v === 'string') throw new Error(`${at} has a ${k} of ${JSON.stringify(v)}, and ${k} is on or off, which no driver drives`)
         if (k === 'forces') {
           if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error(`${at} has forces of ${JSON.stringify(v)}, and its forces are { <force generator>: strength }`)
@@ -808,8 +970,9 @@ function lamped(name: string, i: number, l: Driven<Lit>, numbers: (v: unknown, w
 
 // Every layer an effect stands for, its `{ effect }` layers opened out, in order, each thrown from
 // its `at` off the point: an emitter's box moved by it, or a box of that one point for one with none;
-// a lamp's `at` moved by it.
-function flatten(effects: Record<string, Layer[]>, name: string, path: string[] = []): (Driven<Emitter> | Driven<Lit>)[] {
+// a lamp's `at` moved by it. world3d's light bake (`world3d.lightbake.ts`) reads a place's lamps by it too, so what is
+// baked is what is drawn.
+export function flatten(effects: Record<string, Layer[]>, name: string, path: string[] = []): (Driven<Emitter> | Driven<Lit>)[] {
   if (path.includes(name)) throw new Error(`particle3d effect ${name} is made of itself: ${[...path, name].join(' > ')}`)
   const layers = effects[name]
   if (!layers) throw new Error(path.length ? `particle3d effect ${path[path.length - 1]} names ${name}, which there is none of` : `particle3d has no effect ${name}`)
@@ -839,7 +1002,8 @@ function split(effects: Record<string, Layer[]>, name: string): { layers: Driven
 
 // One number of a played layer, lamp or force generator's entry that the file writes as an expression:
 // where it is written each frame, its function, and what it is kept within.
-type Bind = { on: any; key: string | number; run: Compiled; what: string; text: string; least: number; most: number; axis?: number[] }
+// `stops` is the layer, for a number of one of its stops, whose tables are made again when it changes.
+type Bind = { on: any; key: string | number; run: Compiled; what: string; text: string; least: number; most: number; axis?: number[]; stops?: Emitter }
 // The file played at one set of drivers' values: the page's, or one effect's own `drivers` (with every
 // effect it carries) over the page's. Its values this frame, the numbers it writes from them, each
 // effect's layers and lamps and each force generator's entries copied from the file the first time this
@@ -864,6 +1028,24 @@ export function particle3d() {
   // while no `light` mod is named or it has nothing yet.
   const lit = { value: [1, 1, 1] }
   let parts: Part[] = []
+  // The particles made and not in the air: `stocked` of them are made in all, the file's `cap`, the first
+  // frame the file is read, and each is taken by a birth and handed back when it dies, so a birth makes
+  // none. A file written with a greater `cap` has the rest made, and with a lesser one lets go of those
+  // handed back past it. Marks, which no cap counts, take from `spare`, which is made as they are laid.
+  const free: Part[] = []
+  let stocked = 0
+  const spare: Part[] = []
+  const unborn = (): Part => ({ fx: undefined!, layer: undefined!, p: [0, 0, 0], v: [0, 0, 0], o: [0, 0, 0], age: 0, life: 0, s0: 0, s1: 0, rot: 0, spin: 0, pick: 0, begin: 0 })
+  const retire = (q: Part) => {
+    q.carried = undefined
+    if (q.mark) {
+      q.mark = undefined
+      spare.push(q)
+    } else if (stocked > file!.cap) stocked--
+    else free.push(q)
+  }
+  let serial = 0 // the number of the next mark laid
+  let marks: Part[] = [] // every mark lying, in the order laid, none of them counted in the file's `cap`
   // Every batch made, by sheet, then page, then how it is drawn, and every batch in the order it was made.
   const batches = new Map<string | undefined, Map<number, Map<string, Batch>>>()
   const made: Batch[] = []
@@ -893,6 +1075,7 @@ export function particle3d() {
     const v = b.run(values)
     if (!(Number.isFinite(v) && v >= b.least && v <= b.most))
       throw new Error(`${b.what} is ${JSON.stringify(b.text)}, which is ${v} now, and it is a ${b.least === -Infinity ? 'finite number' : b.most === Infinity ? `number of ${b.least} or more` : `number from ${b.least} to ${b.most}`}`)
+    if (b.stops && b.on[b.key] !== v) tabled.delete(b.stops)
     b.on[b.key] = v
     if (b.axis && Math.hypot(...b.axis) === 0) throw new Error(`${b.what} is ${JSON.stringify(b.text)}, which leaves an axis of no length now, and particle3d swirls about a line`)
   }
@@ -904,7 +1087,7 @@ export function particle3d() {
     const copy = (v: unknown, on: any, key: string | number, what: string, field: string, axis?: number[]) => {
       if (typeof v === 'string') {
         const [least, most] = LIMITS[field] ?? [-Infinity, Infinity]
-        const b: Bind = { on, key, run: driven(v, names, what), what, text: v, least, most, axis }
+        const b: Bind = { on, key, run: driven(v, names, what), what, text: v, least, most, axis, stops: (STOPS as readonly string[]).includes(field) ? out : undefined }
         play.binds.push(b)
         write(b, play.values)
       } else if (Array.isArray(v)) {
@@ -929,11 +1112,13 @@ export function particle3d() {
     if (!g) play.generators.set(name, (g = (file!.forceGenerators?.[name] ?? []).map((f, i) => live(play, f, `particle3d force generator ${name} entry ${i}`, ['anchor']) as Force)))
     return g
   }
-  // An effect's layers opened out and its lamps, as they are played by a play.
-  const playing = (play: Play, name: string) => {
-    let p = play.played.get(name)
+  // An effect's layers opened out and its lamps, as they are played by a play: the file's of its name, or those
+  // its source hands it.
+  const playing = (play: Play, { name, given }: Live) => {
+    const key = given ? JSON.stringify(given) : name
+    let p = play.played.get(key)
     if (p) return p
-    const raw = split(file!.effects, name)
+    const raw = split(given ? { ...file!.effects, [name]: given } : file!.effects, name)
     const layers = raw.layers.map(l => {
       const e: Emitter = live(play, l, `particle3d effect ${name}`, [...NAMES, 'channels', ...Object.keys(l).filter(k => !OWN_FIELDS.has(k))])
       if (e.forces) fields.set(e, Object.keys(e.forces).map(g => ({ name: g, list: generator(play, g) })))
@@ -941,7 +1126,7 @@ export function particle3d() {
       return e
     })
     const lamps = raw.lamps.map(l => live(play, l, `particle3d effect ${name}'s lamp`) as Lamp)
-    play.played.set(name, (p = { layers, lamps }))
+    play.played.set(key, (p = { layers, lamps }))
     return p
   }
   // The play an effect plays from now: its drivers' own when it has any, else the page's.
@@ -961,6 +1146,8 @@ export function particle3d() {
     plays = new Map()
     fields = new WeakMap()
     whens = new Map()
+    for (const b of made) b.fresh = true
+    forget()
   }
 
   // Attachments (the header): each source's effect of each attachment, by the attachment's place in the
@@ -977,11 +1164,12 @@ export function particle3d() {
         if (!Number.isFinite(v)) throw new Error(`particle3d's ${s.on} source ${s.key} has its driver ${n} at ${v}, and a driver is a finite number`)
       }
     }
-    // The effect `effect` kept running on the source, under `key`.
-    const keep = (key: string, effect: string, s: Source) => {
+    // The effect `effect` kept running on the source, under `key`; one handed as layers goes by its source's word.
+    const keep = (key: string, effect: string | Layer[], s: Source) => {
       kept.add(key)
       let fx = attached.get(key)
-      if (!fx) attached.set(key, (fx = spawn(effect, s.at, { dir: s.dir, floor: s.floor, life: Infinity, drivers: s.drivers }, Math.floor(Math.random() * 2 ** 32))))
+      if (!fx) attached.set(key, (fx = spawn(typeof effect === 'string' ? effect : s.on, s.at, { dir: s.dir, floor: s.floor, life: Infinity, drivers: s.drivers }, Math.floor(Math.random() * 2 ** 32))))
+      if (typeof effect !== 'string') fx.given = effect
       fx.at = [...s.at]
       fx.dir = s.dir && [...s.dir]
       fx.floor = s.floor
@@ -1003,7 +1191,7 @@ export function particle3d() {
     // a source that names its own effect, thrown from it with no attachment
     for (const s of sources) {
       if (s.effect === undefined) continue
-      if (!(s.effect in file!.effects)) throw new Error(`particle3d's ${s.on} source ${s.key} throws the effect ${s.effect}, which the effects file has not: list the file that holds it under the effects file's files`)
+      if (typeof s.effect === 'string' && !(s.effect in file!.effects)) throw new Error(`particle3d's ${s.on} source ${s.key} throws the effect ${s.effect}, which the effects file has not: list the file that holds it under the effects file's files`)
       driving(s)
       keep(`:${s.key}`, s.effect, s)
     }
@@ -1046,7 +1234,7 @@ export function particle3d() {
   const spawn = (name: string, at: number[], s: Spawn, seed: number, server?: number, drivers?: Record<string, number>): Live => {
     const fx: Live = {
       name, at: [...at], dir: s.dir ? [...s.dir] : undefined, to: s.to ? [...s.to] : undefined, life: s.life ?? 0, drivers: drivers ?? { ...s.drivers }, age: 0,
-      tint: s.tint, scale: s.scale ?? 1, floor: s.floor, die: seeded(seed), bursts: [], last: [], held: [], uses: new Set(), parts: 0, server,
+      tint: s.tint, scale: s.scale ?? 1, floor: s.floor, die: seeded(seed), bursts: [], last: [], held: [], tread: [], uses: new Set(), parts: 0, server,
       from: s.from, fly: s.fly, land: s.land && structuredClone(s.land), landed: false, lit: true, cast: true, lightmap: -1, vel: [0, 0, 0],
     }
     if (fx.from !== undefined) fx.life = Infinity
@@ -1124,6 +1312,8 @@ export function particle3d() {
     out[2] = from[2] + (c ? c[2] * s : 0)
     return out
   }
+  // The table a `turbulence` is read from (`noise.ts`), made the first frame a file with one is read.
+  let turbulent: Float32Array | undefined
   const middle: V3 = [0, 0, 0], axis: V3 = [0, 0, 0], spot: V3 = [0, 0, 0], swept: V3 = [0, 0, 0], way: number[] = [0, 0, 0]
   const UP = [0, 1, 0]
   // How much of a set of forces reaches a particle where it is: with a `range`, nothing beyond it, and
@@ -1208,7 +1398,7 @@ export function particle3d() {
     if (f.g) v[1] -= f.g * w * s * dt
     if (f.direction) for (let i = 0; i < 3; i++) v[i] += f.direction[i] * w * s * dt
     if (f.turbulence) {
-      const at = field(q, f, spot), c = curlInto(swept, at[0], at[1], at[2])
+      const at = field(q, f, spot), c = curlFrom(turbulent!, swept, at[0], at[1], at[2])
       for (let i = 0; i < 3; i++) v[i] += c[i] * f.turbulence * w * s * dt
     }
   }
@@ -1245,8 +1435,12 @@ export function particle3d() {
     return g
   }
 
-  // One step of a particle's motion.
+  // One step of a particle's motion; a mark only ages.
   const move = (q: Part, dt: number) => {
+    if (q.mark) {
+      q.age += dt
+      return
+    }
     const { layer: l, p, v } = q
     const among = fields.get(l)
     push(q, l, 1, dt)
@@ -1297,54 +1491,131 @@ export function particle3d() {
     q.age += dt
   }
 
-  // A unit direction for a particle of this layer, off `die`.
+  // The points one particle's throw is worked out in, each written over by the next.
+  const aimed: V3 = [0, 0, 0], born: V3 = [0, 0, 0], k0: V3 = [0, 0, 0], k1: V3 = [0, 0, 0], k2: V3 = [0, 0, 0], k3: V3 = [0, 0, 0], k4: V3 = [0, 0, 0], k5: V3 = [0, 0, 0]
+  const SIDE = [1, 0, 0], AHEAD = [0, 0, 1]
+  // A unit direction for a particle of this layer, off `die`, into `aimed`.
   const aim = (fx: Live, l: Emitter): V3 => {
     const u = fx.die(), w = fx.die()
     const d = l.dir ?? fx.dir
     if (l.spread === undefined) {
       const y = 2 * u - 1, r = Math.sqrt(1 - y * y), a = 2 * Math.PI * w
-      return [r * Math.cos(a), y, r * Math.sin(a)]
+      aimed[0] = r * Math.cos(a)
+      aimed[1] = y
+      aimed[2] = r * Math.sin(a)
+      return aimed
     }
     if (!d) throw new Error(`a particle3d layer of ${fx.name} has a spread and no dir, and neither has its spawn`)
-    const z = unit(d)
+    const z = unitInto(k0, d)
     // Two unit vectors square to z and to each other.
-    const x = unit(cross(Math.abs(z[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], z))
-    const y = cross(z, x)
+    const x = unitInto(k1, crossInto(k1, Math.abs(z[1]) < 0.9 ? UP : SIDE, z))
+    const y = crossInto(k2, z, x)
     const cos = 1 - u * (1 - Math.cos(l.spread)), sin = Math.sqrt(1 - cos * cos), a = 2 * Math.PI * w
-    return [0, 1, 2].map(i => z[i] * cos + (x[i] * Math.cos(a) + y[i] * Math.sin(a)) * sin) as V3
+    for (let i = 0; i < 3; i++) aimed[i] = z[i] * cos + (x[i] * Math.cos(a) + y[i] * Math.sin(a)) * sin
+    return aimed
   }
 
-  // One burst of a layer, thrown at `t` seconds into the effect and aged to the effect's age now.
-  const burst = (fx: Live, l: Emitter, t: number, dt: number, cap: number) => {
-    const at = point(fx)
+  // A mark put on its surface (the header, Marks), turned `rot` about the way the surface faces: its place
+  // moved onto the surface met, and how it lies there.
+  const lie = (q: Part): Lies => {
+    const d = unitInto(k0, q.layer.dir ?? q.fx.dir ?? UP), off = q.s0 / 2
+    const from = k1, back = k2
+    for (let k = 0; k < 3; k++) {
+      from[k] = q.p[k] + d[k] * off
+      back[k] = -d[k]
+    }
+    const hit = meet(from, back, 2 * off)
+    if (hit) for (let k = 0; k < 3; k++) q.p[k] = from[k] - d[k] * hit.t
+    const n = hit ? unitInto(k3, hit.normal) : d
+    // level across a wall, and along x on the flat
+    const a = Math.abs(n[1]) > 0.9 ? unitInto(k4, crossInto(k4, n, AHEAD)) : unitInto(k4, crossInto(k4, UP, n)), b = crossInto(k5, n, a)
+    const cos = Math.cos(q.rot), sin = Math.sin(q.rot)
+    return { r: [a[0] * cos + b[0] * sin, a[1] * cos + b[1] * sin, a[2] * cos + b[2] * sin], u: [b[0] * cos - a[0] * sin, b[1] * cos - a[1] * sin, b[2] * cos - a[2] * sin] }
+  }
+
+  // A mark laid from where its layer last threw, `from`, to `at` (the header, Marks): from the corners the last one
+  // ended at, or for the first, either side of `from`.
+  const lay = (q: Part, from: Tread, at: V3): Lies => {
+    const n = unitInto(k0, q.layer.dir ?? q.fx.dir ?? UP), r = unit([at[0] - from.at[0], at[1] - from.at[1], at[2] - from.at[2]])
+    const u = unit(crossInto(k1, n, r)), half = q.s0 / 2
+    const either = (p: V3): [V3, V3] => [[p[0] + u[0] * -half, p[1] + u[1] * -half, p[2] + u[2] * -half], [p[0] + u[0] * half, p[1] + u[1] * half, p[2] + u[2] * half]]
+    const [a, b] = from.edge ?? either(from.at), [c, d] = either(at)
+    return { r, u, corners: [a, c, d, b] }
+  }
+
+  // The force generators a layer is in by a strength that is a range, in the order its `forces` name them,
+  // found once for the layer; and where in each one particle was rolled, written over by the next.
+  const ranges = new WeakMap<Emitter, string[]>()
+  const ranged = (l: Emitter): string[] => {
+    let got = ranges.get(l)
+    if (!got) ranges.set(l, (got = Object.entries(l.forces ?? {}).filter(([, s]) => typeof s !== 'number').map(([g]) => g)))
+    return got
+  }
+  const rolled: number[] = []
+
+  // One burst of a layer, thrown at `t` seconds into the effect and aged to the effect's age now; for one thrown
+  // by distance, at `to`, from where the last was. The corners its mark ended at are handed back.
+  // Each particle is one taken from those made and not in the air, after its rolls, which are rolled in one
+  // order whether or not it is kept.
+  const burst = (fx: Live, l: Emitter, t: number, dt: number, cap: number, from?: Tread, to?: V3): [V3, V3] | undefined => {
+    const at = to ?? point(fx)
+    let edge: [V3, V3] | undefined
     const n = Math.round(lerp(l.n, fx.die(), 1))
+    const among = ranged(l)
     for (let i = 0; i < n; i++) {
       const dir = aim(fx, l)
       const speed = lerp(l.speed, fx.die(), 0) * fx.scale
       const life = lerp(l.life, fx.die(), 0)
       const skip = (l.skip ?? 0) * fx.die()
       const size = lerp(l.size, fx.die(), 1) * fx.scale
-      const j = l.jitter ?? [0, 0, 0]
-      const p: V3 = [0, 1, 2].map(k => at[k] + (fx.die() - fx.die()) * j[k] * fx.scale) as V3
+      const j = l.jitter
+      for (let k = 0; k < 3; k++) born[k] = at[k] + (fx.die() - fx.die()) * (j ? j[k] : 0) * fx.scale
       const spin = l.spin ? (fx.die() * 2 - 1) * l.spin : 0
       const rot = l.spin ? fx.die() * 2 * Math.PI : 0
-      if (l.box) for (let k = 0; k < 3; k++) p[k] += (l.box[k] + (l.box[k + 3] - l.box[k]) * fx.die()) * fx.scale
+      if (l.box) for (let k = 0; k < 3; k++) born[k] += (l.box[k] + (l.box[k + 3] - l.box[k]) * fx.die()) * fx.scale
       // rolled whether or not the particle is kept, so every page rolls the same
       const seed = l.carry ? Math.floor(fx.die() * 2 ** 32) : 0
       const pick = wordsOf(l).length ? fx.die() : 0
       const begin = l.start ? lerp(l.start, fx.die(), 0) : 0
       // straight away from the point, for one that starts off it; the way it was aimed for one on it
       const out = l.outward ? lerp(l.outward, fx.die(), 0) * fx.scale : 0
-      const off = [p[0] - at[0], p[1] - at[1], p[2] - at[2]], far = Math.hypot(off[0], off[1], off[2])
-      const away = far > 1e-9 ? [off[0] / far, off[1] / far, off[2] / far] : dir
+      const ox = born[0] - at[0], oy = born[1] - at[1], oz = born[2] - at[2], far = Math.hypot(ox, oy, oz)
+      const off = far > 1e-9
       // where in each strength that is a range this particle is
-      let rolls: Record<string, number> | undefined
-      for (const [g, s] of Object.entries(l.forces ?? {})) if (typeof s !== 'number') (rolls ??= {})[g] = fx.die()
-      if (parts.length >= cap) continue
+      for (let k = 0; k < among.length; k++) rolled[k] = fx.die()
+      if (!l.mark && parts.length >= cap) continue
       const share = l.inherit ?? 0
-      const q: Part = {
-        fx, layer: l, p, v: [0, 1, 2].map(k => dir[k] * speed + away[k] * out + fx.vel[k] * share) as V3, o: [at[0], at[1], at[2]],
-        age: skip, life, lasts: l.lasts ? t - skip : undefined, s0: size, s1: size * (l.grow ?? 1), rot, spin, pick, begin, rolls,
+      const q = l.mark ? (spare.pop() ?? unborn()) : free.pop()!
+      q.fx = fx
+      q.layer = l
+      q.p[0] = born[0]
+      q.p[1] = born[1]
+      q.p[2] = born[2]
+      q.v[0] = dir[0] * speed + (off ? ox / far : dir[0]) * out + fx.vel[0] * share
+      q.v[1] = dir[1] * speed + (off ? oy / far : dir[1]) * out + fx.vel[1] * share
+      q.v[2] = dir[2] * speed + (off ? oz / far : dir[2]) * out + fx.vel[2] * share
+      q.o[0] = at[0]
+      q.o[1] = at[1]
+      q.o[2] = at[2]
+      q.age = skip
+      q.life = life
+      q.lasts = l.lasts ? t - skip : undefined
+      q.s0 = size
+      q.s1 = size * (l.grow ?? 1)
+      q.rot = rot
+      q.spin = spin
+      q.pick = pick
+      q.begin = begin
+      if (among.length) {
+        const rolls = (q.rolls ??= {})
+        for (let k = 0; k < among.length; k++) rolls[among[k]] = rolled[k]
+      }
+      if (l.mark) {
+        q.layer = structuredClone(l)
+        // what of its record changes over its life: its size, its flips, and its place when it follows or is a beam
+        const still = !(l.grows || (l.grow ?? 1) !== 1 || l.flips || l.follow || l.beam)
+        q.mark = { ...(from ? lay(q, from, to!) : lie(q)), slot: -1, shown: -1, serial: serial++, still }
+        if (q.mark.corners) edge = [q.mark.corners[1], q.mark.corners[2]]
       }
       const thrown = q.age
       for (let left = fx.age - t; left > 1e-9 && alive(q); left -= dt) {
@@ -1352,8 +1623,11 @@ export function particle3d() {
         move(q, Math.min(dt, left))
       }
       behind = 0
-      if (!alive(q)) continue
-      parts.push(q)
+      if (!alive(q)) {
+        retire(q)
+        continue
+      }
+      ;(q.mark ? marks : parts).push(q)
       fx.parts++
       if (!l.carry) continue
       // Its effect, as old as the particle has flown, from where the particle is now, driven by the
@@ -1366,6 +1640,23 @@ export function particle3d() {
       c.vel = [...q.v]
       q.carried = c
       ride(q)
+    }
+    return edge
+  }
+
+  // The bursts of a layer thrown by distance: one each `apart` metres its effect's point has gone from the last.
+  const stride = (fx: Live, l: Emitter, i: number, dt: number, cap: number) => {
+    if (!l.apart || fx.age < (l.after ?? 0) || fx.age >= fx.life) {
+      fx.tread[i] = undefined
+      return
+    }
+    const now = point(fx)
+    let from: Tread = (fx.tread[i] ??= { at: [now[0], now[1], now[2]] })
+    for (;;) {
+      const wx = now[0] - from.at[0], wy = now[1] - from.at[1], wz = now[2] - from.at[2], far = Math.hypot(wx, wy, wz)
+      if (far < l.apart - 1e-9) return
+      const at: V3 = [from.at[0] + (wx * l.apart) / far, from.at[1] + (wy * l.apart) / far, from.at[2] + (wz * l.apart) / far]
+      from = fx.tread[i] = { at, edge: burst(fx, l, fx.age, dt, cap, from, at) }
     }
   }
 
@@ -1382,6 +1673,7 @@ export function particle3d() {
   const fire = (fx: Live, dt: number, cap: number) => {
     const due: [number, number][] = []
     fx.layers!.forEach((l, i) => {
+      if (l.apart !== undefined) return stride(fx, l, i, dt, cap)
       if (paused(fx, l)) {
         fx.held[i] = true
         return
@@ -1405,14 +1697,15 @@ export function particle3d() {
     for (const [t, i] of due) burst(fx, fx.layers![i], t, dt, cap)
   }
 
-  // An effect's layers read again from the play it plays from now: the effects file written again, or
-  // its drivers' play another than the one it played from. Each of its particles follows its layer's new
+  // An effect's layers read again from the play it plays from now: the effects file written again, its
+  // drivers' play another than the one it played from, or other layers from its source. Each of its particles follows its layer's new
   // numbers from then on, and a layer it did not have before fires the bursts it would have fired by now,
   // as a page that first sees the effect late does.
   const relayer = (fx: Live) => {
     const play = playOf(fx)
-    const { layers: next, lamps } = playing(play, fx.name)
+    const { layers: next, lamps } = playing(play, fx)
     for (const q of parts) if (q.fx === fx) q.layer = next[fx.layers!.indexOf(q.layer)] ?? q.layer
+    fx.lines = undefined
     fx.bursts = next.map((_, i) => fx.bursts[i] ?? 0)
     fx.last = next.map((_, i) => fx.last[i] ?? 0)
     fx.held = next.map((_, i) => fx.held[i] ?? false)
@@ -1423,9 +1716,10 @@ export function particle3d() {
   }
 
   // Whether a layer has another burst to come: a stream held at an `every` of 0 while the effect's life
-  // lasts, else its first, or one more `every` before the effect's life is over.
+  // lasts, else its first, or one more `every` before the effect's life is over; and one thrown by distance,
+  // while that life lasts.
   const more = (fx: Live) => fx.layers!.some((l, i) =>
-    paused(fx, l) ? fx.age < fx.life - 1e-9 : fx.bursts[i] === 0 || (!!l.every && next(fx, l, i) < fx.life))
+    paused(fx, l) || l.apart !== undefined ? fx.age < fx.life - 1e-9 : fx.bursts[i] === 0 || (!!l.every && next(fx, l, i) < fx.life))
 
   // A mesh's material: `map`, a page of a sheet, or none for flat squares. One material draws both
   // blends, so a mesh's particles are drawn in one order, far to near, smoke and light together: each
@@ -1433,15 +1727,21 @@ export function particle3d() {
   // 1 for a particle laid over and 0 for one that adds its light, is times the alpha it hides by, so a
   // particle that adds hides nothing.
   //
+  // A mesh is one quad, drawn once for each record of its buffers (`group`), and the vertex shader places
+  // each of the quad's corners from the record: its place, its picture's corner and the next frame's, its
+  // colour (a band's far end in its second colour), and `look`.
+  //
   // A batch drawn another way (`How`) reads its picture so: with `blend`, the next frame's corners
   // (`frame2`) and how far it is laid into it; with `channels`, the picture's channels, back in the
   // numbers the bake wrote, weighed into its brightness, its opacity and how white-hot it is; with
-  // `erode`, its opacity cut below the particle's cut and stretched back to whole.
+  // `erode`, its opacity cut below the particle's cut and stretched back to whole; with `mark`, pulled toward
+  // the camera in depth, so it is seen on the surface it lies in.
   const material = (plugins: Plugins, map: any, how: How) => {
     const { THREE } = plugins.render3d
     const m = new THREE.MeshBasicMaterial({
       map, vertexColors: true, transparent: true, depthWrite: false, alphaTest: file!.alphaTest ?? 0,
       premultipliedAlpha: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+      ...(how.mark && { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
     })
     const vec = (w: number[]) => `vec4(${w.map(n => n.toFixed(6)).join(', ')})`
     const c = how.channels
@@ -1460,8 +1760,10 @@ export function particle3d() {
     m.onBeforeCompile = (shader: { vertexShader: string; fragmentShader: string; uniforms: Record<string, any> }) => {
       shader.uniforms.skyLit = lit
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute float keep;\nvarying float vKeep;\nattribute vec2 frame2;\nattribute vec2 look;\nvarying vec2 vFrame2;\nvarying vec2 vLook;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvKeep = keep;\nvLook = look;\n#ifdef USE_MAP\nvFrame2 = (mapTransform * vec3(frame2, 1.0)).xy;\n#endif')
+        .replace('#include <common>', '#include <common>\nattribute vec3 c0;\nattribute vec3 c1;\nattribute vec3 c2;\nattribute vec3 c3;\nattribute vec4 uvA;\nattribute vec4 uvB;\nattribute vec4 f2A;\nattribute vec4 f2B;\nattribute vec4 color2;\nattribute vec4 look;\nvarying float vKeep;\nvarying vec2 vFrame2;\nvarying vec2 vLook;')
+        .replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv = (mapTransform * vec3(position.y < 0.5 ? (position.x < 0.5 ? uvA.xy : uvA.zw) : (position.x < 0.5 ? uvB.zw : uvB.xy), 1.0)).xy;\nvFrame2 = (mapTransform * vec3(position.y < 0.5 ? (position.x < 0.5 ? f2A.xy : f2A.zw) : (position.x < 0.5 ? f2B.zw : f2B.xy), 1.0)).xy;\n#endif')
+        .replace('#include <color_vertex>', '#include <color_vertex>\nvColor = mix(vColor, color2, position.x * look.w);')
+        .replace('#include <begin_vertex>', 'vec3 transformed = position.y < 0.5 ? (position.x < 0.5 ? c0 : c1) : (position.x < 0.5 ? c3 : c2);\nvKeep = look.z;\nvLook = look.xy;')
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nuniform vec3 skyLit;\nvarying float vKeep;\nvarying vec2 vFrame2;\nvarying vec2 vLook;')
         .replace('#include <map_fragment>', `#ifdef USE_MAP\n${read}\n#endif`)
@@ -1476,11 +1778,19 @@ export function particle3d() {
   const hows = new WeakMap<Emitter, How>()
   const howOf = (l: Emitter): How => {
     let h = hows.get(l)
-    if (!h) hows.set(l, (h = { key: JSON.stringify([l.channels ?? null, !!l.blend, !!l.erode]), channels: l.channels, blend: !!l.blend, erode: !!l.erode }))
+    const kept = !!l.mark && !l.ribbon
+    if (!h) hows.set(l, (h = { key: JSON.stringify([l.channels ?? null, !!l.blend, !!l.erode, !!l.mark, kept]), channels: l.channels, blend: !!l.blend, erode: !!l.erode, mark: !!l.mark, kept }))
     return h
   }
 
-  // The mesh of a page of a sheet, with room for `count` quads. Its material is made again when the
+  // The mesh of a page of a sheet, with room for `count` records: one quad, its four corners at 0 and 1
+  // along x and y, drawn once for each record. A record is its four corners' places, bottom left, bottom
+  // right, top right, top left (`c0` to `c3`); its picture's corners in that order, two to an attribute
+  // (`uvA`, `uvB`), and the next frame's (`f2A`, `f2B`), written for a batch that blends; its colour, and
+  // for a ribbon's band the colour of its right end (`color2`); and `look`: how far it is laid into the next
+  // frame, where its opacity is cut, its keep, and 1 for a band. A mesh of particles the file's `cap`
+  // counts has room for `cap` records from the first, and is made again only when the file, written
+  // with a greater one, puts more in the air than it holds; a mesh of marks, which no cap counts, doubles. Its material is made again when the
   // page or the file's `alphaTest` it was made with is no longer the one there is: a sheet or the
   // effects file written again.
   const group = (plugins: Plugins, b: Batch, count: number): Group => {
@@ -1491,25 +1801,26 @@ export function particle3d() {
     if (!g) {
       const mesh = new THREE.Mesh(new THREE.BufferGeometry(), material(plugins, map, b.how))
       mesh.frustumCulled = false
+      if (b.how.mark) mesh.renderOrder = -1
       scene.add(mesh)
       b.group = g = { mesh, capacity: 0 }
     }
     if (g.mesh.material.map !== map || g.mesh.material.alphaTest !== (file!.alphaTest ?? 0)) {
       g.mesh.material.dispose()
       g.mesh.material = material(plugins, map, b.how)
+      b.fresh = true
     }
     if (count > g.capacity) {
-      const capacity = Math.max(count, g.capacity * 2, 16)
-      const geometry = new THREE.BufferGeometry()
-      geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(capacity * 12), 3))
-      geometry.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(capacity * 8), 2))
-      geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(capacity * 16), 4))
-      geometry.setAttribute('keep', new THREE.BufferAttribute(new Float32Array(capacity * 4), 1))
-      geometry.setAttribute('frame2', new THREE.BufferAttribute(new Float32Array(capacity * 8), 2))
-      geometry.setAttribute('look', new THREE.BufferAttribute(new Float32Array(capacity * 8), 2))
-      const index = new Uint32Array(capacity * 6)
-      for (let i = 0; i < capacity; i++) index.set([4 * i, 4 * i + 1, 4 * i + 2, 4 * i, 4 * i + 2, 4 * i + 3], 6 * i)
-      geometry.setIndex(new THREE.BufferAttribute(index, 1))
+      const capacity = b.how.mark ? Math.max(count, g.capacity * 2, 16) : Math.max(count, file!.cap)
+      const geometry = new THREE.InstancedBufferGeometry()
+      geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0]), 3))
+      geometry.setIndex([0, 1, 2, 0, 2, 3])
+      for (const name of ['c0', 'c1', 'c2', 'c3']) geometry.setAttribute(name, new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3))
+      for (const name of ['uvA', 'uvB', 'f2A', 'f2B', 'color', 'color2', 'look']) geometry.setAttribute(name, new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4))
+      geometry.instanceCount = 0
+      geometry.boundingSphere = new THREE.Sphere()
+      // the records marks keep go with them into the larger buffers
+      if (b.how.kept) for (const [name, a] of Object.entries<any>(g.mesh.geometry.attributes)) if (name !== 'position') geometry.attributes[name].array.set(a.array)
       g.mesh.geometry.dispose()
       g.mesh.geometry = geometry
       g.capacity = capacity
@@ -1582,7 +1893,7 @@ export function particle3d() {
         light.distance = l.distance * fx.scale
         light.decay = l.decay
         light.castShadow = !!l.shadow && fx.cast
-        if (l.near !== undefined) light.shadow.camera.near = l.near * fx.scale
+        light.shadow.camera.near = l.near === undefined ? NEAR : l.near * fx.scale
         light.visible = fx.lit
         light.userData.lightmap = fx.lightmap
         if (l.spot) {
@@ -1598,29 +1909,76 @@ export function particle3d() {
 
   // Each of a colour channel's 256 values made linear, made by three.js the first frame anything is drawn.
   let linear: Float64Array | undefined
-  // The picture's corners `c`, top left, top right, bottom left, bottom right, written at `o` onto the
-  // quad's bottom left, bottom right, top right and top left, swapped side for side or top for bottom
-  // when it is flipped.
-  const quad = (to: { [i: number]: number }, o: number, c: number[], fx: boolean, fy: boolean) => {
+  // The picture's corners `c`, top left, top right, bottom left, bottom right, written at `o` onto a
+  // record's bottom left and bottom right (`a`) and its top right and top left (`b`), swapped side for
+  // side or top for bottom when it is flipped.
+  const quad = (a: { [i: number]: number }, b: { [i: number]: number }, o: number, c: number[], fx: boolean, fy: boolean) => {
     const bottom = fy ? 0 : 4, top = fy ? 4 : 0, left = fx ? 2 : 0, right = fx ? 0 : 2
-    to[o] = c[bottom + left]
-    to[o + 1] = c[bottom + left + 1]
-    to[o + 2] = c[bottom + right]
-    to[o + 3] = c[bottom + right + 1]
-    to[o + 4] = c[top + right]
-    to[o + 5] = c[top + right + 1]
-    to[o + 6] = c[top + left]
-    to[o + 7] = c[top + left + 1]
+    a[o] = c[bottom + left]
+    a[o + 1] = c[bottom + left + 1]
+    a[o + 2] = c[bottom + right]
+    a[o + 3] = c[bottom + right + 1]
+    b[o] = c[top + right]
+    b[o + 1] = c[top + right + 1]
+    b[o + 2] = c[top + left]
+    b[o + 3] = c[top + left + 1]
   }
 
-  // Writes every particle of each mesh into its buffers, as quads facing the camera.
+  // A buffer written from record `start` on, `count` of them, to be sent that far and no farther: added to
+  // what of it is still to be sent, for a frame that was stepped and not drawn.
+  const send = (a: any, start: number, count: number) => {
+    const r = a.updateRanges[0], n = a.itemSize
+    if (r) {
+      const end = Math.max(r.start + r.count, (start + count) * n)
+      r.start = Math.min(r.start, start * n)
+      r.count = end - r.start
+    } else a.addUpdateRange(start * n, count * n)
+    a.needsUpdate = true
+  }
+  // A kept mark's record given up, the mark dead or drawn from another page now: its corners written to one
+  // point, so it draws nothing, and its mesh's records all given up once every one of them is.
+  const erase = (m: Laid) => {
+    const b = m.home!, held = b.group!.mesh.geometry.attributes, o = 3 * m.slot
+    held.c0.array.fill(0, o, o + 3)
+    held.c1.array.fill(0, o, o + 3)
+    held.c2.array.fill(0, o, o + 3)
+    held.c3.array.fill(0, o, o + 3)
+    b.lo = Math.min(b.lo, m.slot)
+    b.hi = Math.max(b.hi, m.slot)
+    b.dead++
+    if (b.dead === b.end) {
+      b.end = b.dead = 0
+      b.last = -1
+    }
+    m.home = undefined
+    m.slot = -1
+  }
+  // What drawing looks up, kept from frame to frame: each layer's sheet, and each frame of a sheet's clip and
+  // its corners on the page, until a sheet or the effects file is written, or `close`; and the ribbons with
+  // a particle this frame.
+  let sheets = new WeakMap<Emitter, any>()
+  const frames = new Map<any, Map<string, ({ f: Frame; uv: number[] } | undefined)[]>>()
+  const watched = new Set<string>()
+  const forget = () => {
+    sheets = new WeakMap()
+    frames.clear()
+  }
+  const lined: Line[] = []
+  // A particle's picture now, written by `picture` in `draw` and written over by the next.
+  const pic: { f?: Frame; uv?: number[]; uv2?: number[]; mixed: number; shown: number } = { mixed: 0, shown: -1 }
+  let frame = 0 // counts the frames drawn
+
+  // Writes every particle of each mesh into its buffers, one record each, as quads facing the camera, and
+  // every mark as one lying on its surface, which keeps its record from the frame it is first drawn: its
+  // corners and picture are written then, and its colour and cut alone each frame after.
   const draw = (plugins: Plugins) => {
+    frame++
     for (const b of made) {
-      b.group?.mesh.geometry.setDrawRange(0, 0)
+      if (b.group) b.group.mesh.geometry.instanceCount = b.how.kept ? b.end : 0
       b.n = 0
     }
     drawn.length = 0
-    if (!parts.length) return
+    if (!parts.length && !marks.length) return
     const { THREE, camera } = plugins.render3d
     if (!camera) throw new Error('particle3d has particles to draw and render3d has no camera')
     // A colour in the file is sRGB, as a three.js material's is, and the buffer's are linear: each of
@@ -1635,17 +1993,14 @@ export function particle3d() {
     const e = camera.matrixWorld.elements
     const R = unit([e[0], e[1], e[2]]), U = unit([e[4], e[5], e[6]]), B = unit([e[8], e[9], e[10]])
     // Each running effect's point this frame, worked out once however many of its particles ask.
-    const points = new Map<Live, number[]>()
     const pointNow = (fx: Live) => {
-      let at = points.get(fx)
-      if (!at) points.set(fx, (at = point(fx)))
-      return at
+      if (fx.stamp !== frame) {
+        fx.stamp = frame
+        fx.now = point(fx)
+      }
+      return fx.now!
     }
-    // Each particle's frame now, and the mesh of its page and its blend; a particle whose sheet the
-    // loader has not handed over yet draws nothing. Each layer's sheet, and each frame of a clip and its
-    // corners on the page, is looked up once this frame, however many particles show it.
-    const sheets = new Map<Emitter, any>()
-    const frames = new Map<any, Map<string, ({ f: Frame; uv: number[] } | undefined)[]>>()
+    lined.length = 0
     const look = (sheet: any, clip: string, n: number) => {
       let clips = frames.get(sheet)
       if (!clips) frames.set(sheet, (clips = new Map()))
@@ -1658,91 +2013,68 @@ export function particle3d() {
       }
       return got
     }
-    for (const q of parts) {
-      if (!alive(q)) continue
-      const l = q.layer, k = q.age / span(q)
-      // where it is drawn: its place, or for one that follows, kept about its effect's point
-      let px = q.p[0], py = q.p[1], pz = q.p[2]
-      if (l.follow) {
-        const at = pointNow(q.fx)
-        px += at[0] - q.o[0]
-        py += at[1] - q.o[1]
-        pz += at[2] - q.o[2]
-      }
-      const said = wordsOf(l)
-      if (said.length) {
-        // drawn by its words' drawings, at its place, turned by its spin about the line square to its
-        // way and up, at its size now
-        const v = q.v, flat = Math.hypot(v[0], v[2])
-        const sx = flat > 1e-9 ? -v[2] / flat : 1, sz = flat > 1e-9 ? v[0] / flat : 0
-        const half = q.rot / 2, s = Math.sin(half)
-        const put = { at: [px, py, pz], rot: [sx * s, 0, sz * s, Math.cos(half)], size: sized(q), pick: q.pick }
-        for (const w of said) {
-          let d = drawings.get(w.key)
-          if (!d) drawings.set(w.key, (d = { list: [] }))
-          if (!d.drawing) d.drawing = words_[w.word].draw(w.data, { plugins, name: `particle3d's ${w.word} of ${q.fx.name}` })
-          d.list.push(put)
-        }
-        continue
-      }
-      let f: Frame | undefined, uv: number[] | undefined, uv2: number[] | undefined, mixed = 0
+    // A particle's picture now, into `pic`: its frame of its sheet and that frame's corners, for one that
+    // blends the next frame's and how far it is laid into it, and which frame of its clip it shows. False
+    // while the loader has not handed its sheet over, when it draws nothing.
+    const picture = (q: Part): boolean => {
+      const l = q.layer
+      pic.f = pic.uv = pic.uv2 = undefined
+      pic.mixed = 0
+      pic.shown = -1
       if (l.sheet) {
         let sheet = sheets.get(l)
-        if (sheet === undefined) sheets.set(l, (sheet = plugins.loader.get(l.sheet) ?? null))
         if (!sheet) {
-          plugins.loader.load(l.sheet)
-          continue
+          sheet = plugins.loader.get(l.sheet)
+          if (!sheet) {
+            plugins.loader.load(l.sheet)
+            return false
+          }
+          sheets.set(l, sheet)
+          if (!watched.has(l.sheet)) {
+            watched.add(l.sheet)
+            plugins.loader.onWritten(l.sheet, forget)
+          }
         }
         const run = sheet.data.clips[l.clip!]?.runs[0]
         if (!run) throw new Error(`particle3d draws clip ${l.clip} of ${l.sheet}, which it does not have`)
         // where in its clip it is, from the part its frames begin at, round past the last when it
         // has a `start`; the frame it shows, the next, and how far it is between them
-        const len = run.length, along = (k + q.begin) * len
+        const len = run.length, along = (q.age / span(q) + q.begin) * len
         const i = l.play ? play(sheet.data, l.clip!, 0, 0, q.age + 1e-9)[0] : l.start ? Math.floor(along) % len : Math.min(len - 1, Math.floor(along))
         const after = l.start ? (i + 1) % len : Math.min(len - 1, i + 1)
         const got = look(sheet, l.clip!, i)
-        f = got.f
-        uv = got.uv
+        pic.f = got.f
+        pic.uv = got.uv
+        pic.shown = i
         if (l.blend) {
-          uv2 = look(sheet, l.clip!, after).uv
-          mixed = along - Math.floor(along)
+          pic.uv2 = look(sheet, l.clip!, after).uv
+          pic.mixed = along - Math.floor(along)
         }
-      } else if (l.shape) uv = SHAPE_CORNERS.get(l.shape)
-      const b = batch(l.shape ? OWN : l.sheet, f?.page ?? 0, howOf(l))
-      if (!b.n) drawn.push(b)
-      // how far it is behind the camera's place, along the way the camera looks back
-      let bx = px, by = py, bz = pz
-      if (l.beam) {
-        const at = pointNow(q.fx)
-        bx = at[0]
-        by = at[1]
-        bz = at[2]
-      }
-      const back = (bx - e[12]) * B[0] + (by - e[13]) * B[1] + (bz - e[14]) * B[2]
-      const at = b.list[b.n]
-      if (at) {
-        at.q = q
-        at.f = f
-        at.uv = uv
-        at.uv2 = uv2
-        at.mixed = mixed
-        at.back = back
-      } else b.list.push({ q, f, uv, uv2, mixed, back })
-      b.n++
+      } else if (l.shape) pic.uv = SHAPE_CORNERS.get(l.shape)
+      return true
     }
-    for (const b of drawn) {
-      const { list, n: count } = b
-      // this frame's particles alone, the farthest from the camera first, so a near one is laid over a
-      // far one; two as far as each other in the order they were thrown
-      list.length = count
-      list.sort((x, y) => x.back - y.back)
-      const g = group(plugins, b, count)
-      const geometry = g.mesh.geometry
-      const pos = geometry.attributes.position.array, uv = geometry.attributes.uv.array, col = geometry.attributes.color.array, keep = geometry.attributes.keep.array
-      const frame2 = geometry.attributes.frame2.array, look = geometry.attributes.look.array
-      for (let n = 0; n < count; n++) {
-        const { q, f, uv: box, uv2, mixed } = list[n]
-        const l = q.layer, k = q.age / span(q)
+    // The buffers records are written into, chosen by `into`.
+    let c0: any, c1: any, c2: any, c3: any, uvA: any, uvB: any, f2A: any, f2B: any, col: any, col2: any, lk: any
+    const into = (b: Batch) => {
+      const held = b.group!.mesh.geometry.attributes
+      c0 = held.c0.array
+      c1 = held.c1.array
+      c2 = held.c2.array
+      c3 = held.c3.array
+      uvA = held.uvA.array
+      uvB = held.uvB.array
+      f2A = held.f2A.array
+      f2B = held.f2B.array
+      col = held.color.array
+      col2 = held.color2.array
+      lk = held.look.array
+    }
+    // One particle's record `n` of those buffers. With `whole`, its corners, its picture's and, for a batch
+    // that blends, the next frame's, its keep and that it is no band; and always how far it is laid into the
+    // next frame, where its opacity is cut, and its colour.
+    const record = (n: number, q: Part, f: Frame | undefined, box: number[] | undefined, uv2: number[] | undefined, mixed: number, blends: boolean, whole: boolean) => {
+      const l = q.layer, k = q.age / span(q)
+      if (whole) {
         const size = sized(q)
         let w = (f ? f.size[0] / ppm() : 1) * size
         const h = (f ? f.size[1] / ppm() : 1) * size
@@ -1797,6 +2129,9 @@ export function particle3d() {
           }
           ox = 0
           oy = 0.5
+        } else if (q.mark) {
+          ;[rx, ry, rz] = q.mark.r
+          ;[ux, uy, uz] = q.mark.u
         } else {
           let turn = q.rot
           const along = l.stretch ? q.v : l.face ? (l.dir ?? q.fx.dir) : undefined
@@ -1827,46 +2162,282 @@ export function particle3d() {
         if (fy) ty = 1 - ty - th
         const left = (tx - ox) * w, right = (tx + tw - ox) * w, bottom = (oy - ty - th) * h, top = (oy - ty) * h
         // its corners: bottom left, bottom right, top right, top left
-        const p = 12 * n
-        pos[p] = ax + left * rx + bottom * ux
-        pos[p + 1] = ay + left * ry + bottom * uy
-        pos[p + 2] = az + left * rz + bottom * uz
-        pos[p + 3] = ax + right * rx + bottom * ux
-        pos[p + 4] = ay + right * ry + bottom * uy
-        pos[p + 5] = az + right * rz + bottom * uz
-        pos[p + 6] = ax + right * rx + top * ux
-        pos[p + 7] = ay + right * ry + top * uy
-        pos[p + 8] = az + right * rz + top * uz
-        pos[p + 9] = ax + left * rx + top * ux
-        pos[p + 10] = ay + left * ry + top * uy
-        pos[p + 11] = az + left * rz + top * uz
+        const p = 3 * n
+        if (q.mark?.corners) {
+          const [m0, m1, m2, m3] = q.mark.corners
+          c0.set(m0, p)
+          c1.set(m1, p)
+          c2.set(m2, p)
+          c3.set(m3, p)
+        } else {
+          c0[p] = ax + left * rx + bottom * ux
+          c0[p + 1] = ay + left * ry + bottom * uy
+          c0[p + 2] = az + left * rz + bottom * uz
+          c1[p] = ax + right * rx + bottom * ux
+          c1[p + 1] = ay + right * ry + bottom * uy
+          c1[p + 2] = az + right * rz + bottom * uz
+          c2[p] = ax + right * rx + top * ux
+          c2[p + 1] = ay + right * ry + top * uy
+          c2[p + 2] = az + right * rz + top * uz
+          c3[p] = ax + left * rx + top * ux
+          c3[p + 1] = ay + left * ry + top * uy
+          c3[p + 2] = az + left * rz + top * uz
+        }
         const c = box ?? WHOLE
-        quad(uv, 8 * n, c, fx, fy)
-        // the next frame's corners and how far it is laid in, and where its opacity is cut
-        quad(frame2, 8 * n, uv2 ?? c, fx, fy)
-        const cut = l.erode ? stop(l.erode, k) : 0
-        for (let v = 0; v < 4; v++) {
-          look[8 * n + 2 * v] = mixed
-          look[8 * n + 2 * v + 1] = cut
-        }
-        const from = l.tint ?? q.fx.tint ?? 0xffffff
-        const rgb = Math.floor(l.tints ? tintAt(l.tints, k) : l.tint1 === undefined ? from : mix(from, l.tint1, k))
-        const fading = l.fade === undefined ? k : Math.max(0, 1 - (span(q) - q.age) / l.fade)
-        const a = l.alphas ? stop(l.alphas, k) : (l.a0 ?? 1) + ((l.a1 ?? 1) - (l.a0 ?? 1)) * fading
-        const gain = l.gain ?? 1
-        const cr = lin[(rgb >> 16) & 255] * gain, cg = lin[(rgb >> 8) & 255] * gain, cb = lin[rgb & 255] * gain
-        for (let v = 0; v < 4; v++) {
-          const o = 16 * n + 4 * v
-          col[o] = cr
-          col[o + 1] = cg
-          col[o + 2] = cb
-          col[o + 3] = a
-        }
-        keep.fill(l.add ? 0 : 1, 4 * n, 4 * n + 4)
+        quad(uvA, uvB, 4 * n, c, fx, fy)
+        // the next frame's corners, for a batch that lays one frame into the next
+        if (blends) quad(f2A, f2B, 4 * n, uv2 ?? c, fx, fy)
+        lk[4 * n + 2] = l.add ? 0 : 1
+        lk[4 * n + 3] = 0
       }
-      geometry.attributes.position.needsUpdate = geometry.attributes.uv.needsUpdate = geometry.attributes.color.needsUpdate = geometry.attributes.keep.needsUpdate = true
-      geometry.attributes.frame2.needsUpdate = geometry.attributes.look.needsUpdate = true
-      geometry.setDrawRange(0, count * 6)
+      lk[4 * n] = mixed
+      lk[4 * n + 1] = l.erode ? tabledAt(tables(l).erode!, k) : 0
+      shade(q, lin, col, 4 * n)
+    }
+    // The box `x` widened to hold record `n`, by its bottom left and top right.
+    const widen = (x: number[], n: number) => {
+      for (let i = 0; i < 3; i++) {
+        const a = c0[3 * n + i], b = c2[3 * n + i]
+        if (Math.min(a, b) < x[i]) x[i] = Math.min(a, b)
+        if (Math.max(a, b) > x[i + 3]) x[i + 3] = Math.max(a, b)
+      }
+    }
+    // Where a mesh is this frame, the middle of the box its records are in, which its one quad does not say:
+    // three draws the meshes of two sheets the farthest of them first by it.
+    const centred = (b: Batch, x: number[]) => {
+      const sphere = b.group!.mesh.geometry.boundingSphere
+      sphere.center.set((x[0] + x[3]) / 2, (x[1] + x[4]) / 2, (x[2] + x[5]) / 2)
+      sphere.radius = Math.hypot(x[3] - x[0], x[4] - x[1], x[5] - x[2]) / 2
+    }
+    // Every mark of a kept mesh written again from its first record, in the order they were laid: when its
+    // records are full and half of them are dead marks', when its sheet or the effects file is written, and
+    // when a mark comes to it that was laid before the last it holds.
+    const pack = (b: Batch) => {
+      let live = 0
+      for (const o of marks) if (o.mark!.home === b) live++
+      group(plugins, b, live)
+      b.fresh = false
+      b.end = b.dead = 0
+      b.box.fill(Infinity, 0, 3).fill(-Infinity, 3, 6)
+      for (const o of marks) {
+        const m = o.mark!
+        if (m.home !== b) continue
+        picture(o)
+        m.slot = b.end++
+        m.shown = pic.shown
+        b.last = m.serial
+        into(b)
+        record(m.slot, o, pic.f, pic.uv, pic.uv2, pic.mixed, b.how.blend, true)
+        widen(b.box, m.slot)
+      }
+      b.lo = 0
+      b.hi = b.end - 1
+    }
+    // A mark in its kept mesh, its picture in `pic`: given the next record the first frame it is drawn, and
+    // from then on written whole only when its corners or picture have changed.
+    const stay = (q: Part, b: Batch) => {
+      const m = q.mark!, { f, uv, uv2, mixed, shown } = pic
+      if (b.seen !== frame) {
+        b.seen = frame
+        group(plugins, b, 0)
+        if (b.fresh) pack(b)
+      }
+      if (m.home !== b) {
+        if (m.home) erase(m)
+        m.home = b
+      }
+      let whole = !m.still || m.shown !== shown
+      if (m.slot < 0) {
+        if (m.serial < b.last || (b.end === b.group!.capacity && b.dead * 2 >= b.end && b.end > 0)) return pack(b)
+        group(plugins, b, b.end + 1)
+        m.slot = b.end++
+        b.last = m.serial
+        whole = true
+      }
+      m.shown = shown
+      into(b)
+      record(m.slot, q, f, uv, uv2, mixed, b.how.blend, whole)
+      if (!whole) return
+      widen(b.box, m.slot)
+      b.lo = Math.min(b.lo, m.slot)
+      b.hi = Math.max(b.hi, m.slot)
+    }
+    for (const list of [marks, parts]) for (const q of list) {
+      if (!alive(q)) continue
+      const l = q.layer
+      // where it is drawn: its place, or for one that follows, kept about its effect's point
+      let px = q.p[0], py = q.p[1], pz = q.p[2]
+      if (l.follow) {
+        const at = pointNow(q.fx)
+        px += at[0] - q.o[0]
+        py += at[1] - q.o[1]
+        pz += at[2] - q.o[2]
+      }
+      const said = wordsOf(l)
+      if (said.length) {
+        // drawn by its words' drawings, at its place, turned by its spin about the line square to its
+        // way and up, at its size now
+        const v = q.v, flat = Math.hypot(v[0], v[2])
+        const sx = flat > 1e-9 ? -v[2] / flat : 1, sz = flat > 1e-9 ? v[0] / flat : 0
+        const half = q.rot / 2, s = Math.sin(half)
+        const put = { at: [px, py, pz], rot: [sx * s, 0, sz * s, Math.cos(half)], size: sized(q), pick: q.pick }
+        for (const w of said) {
+          let d = drawings.get(w.key)
+          if (!d) drawings.set(w.key, (d = { list: [] }))
+          if (!d.drawing) d.drawing = words_[w.word].draw(w.data, { plugins, name: `particle3d's ${w.word} of ${q.fx.name}` })
+          d.list.push(put)
+        }
+        continue
+      }
+      if (l.ribbon) {
+        const of = (q.fx.lines ??= new Map())
+        let line = of.get(l)
+        if (!line) of.set(l, (line = { l, list: [], n: 0, seen: -1 }))
+        if (line.seen !== frame) {
+          line.seen = frame
+          line.n = 0
+          lined.push(line)
+        }
+        const at = line.list[line.n]
+        if (at) {
+          at.q = q
+          at.at[0] = px
+          at.at[1] = py
+          at.at[2] = pz
+        } else line.list.push({ q, at: [px, py, pz] })
+        line.n++
+        continue
+      }
+      if (!picture(q)) continue
+      const { f, uv, uv2, mixed } = pic
+      const b = batch(l.shape ? OWN : l.sheet, f?.page ?? 0, howOf(l))
+      if (b.how.kept) {
+        stay(q, b)
+        continue
+      }
+      if (!b.n) drawn.push(b)
+      // how far it is behind the camera's place, along the way the camera looks back
+      let bx = px, by = py, bz = pz
+      if (l.beam) {
+        const at = pointNow(q.fx)
+        bx = at[0]
+        by = at[1]
+        bz = at[2]
+      }
+      const back = (bx - e[12]) * B[0] + (by - e[13]) * B[1] + (bz - e[14]) * B[2]
+      const at = b.list[b.n]
+      if (at) {
+        at.q = q
+        at.f = f
+        at.uv = uv
+        at.uv2 = uv2
+        at.mixed = mixed
+        at.back = back
+        at.r = undefined
+      } else b.list.push({ q, f, uv, uv2, mixed, back })
+      b.n++
+    }
+    // Each ribbon: its particles oldest first, each joined to the next by a band, unless thrown more than
+    // twice its layer's `every` apart. Each point's side is square to the way the strip runs there and to
+    // the way to the camera, as long as half its size, turned so the band's front faces the camera, as
+    // every quad's does: the mesh draws fronts only.
+    for (const { l, list: line, n } of lined) {
+      line.length = n
+      line.sort((x, y) => y.q.age - x.q.age)
+      const gap = typeof l.every === 'number' ? 2 * l.every + 1e-6 : Infinity
+      const sides = line.map(({ q, at }, i) => {
+        const from = line[Math.max(0, i - 1)].at, to = line[Math.min(line.length - 1, i + 1)].at
+        const along = [to[0] - from[0], to[1] - from[1], to[2] - from[2]]
+        const eye = [e[12] - at[0], e[13] - at[1], e[14] - at[2]]
+        const c = cross(eye, along), cl = Math.hypot(c[0], c[1], c[2]), half = sized(q) / 2
+        return cl > 1e-9 ? [(c[0] / cl) * half, (c[1] / cl) * half, (c[2] / cl) * half] : [U[0] * half, U[1] * half, U[2] * half]
+      })
+      const uv = SHAPE_CORNERS.get(l.shape ?? 'band')
+      for (let i = 0; i + 1 < line.length; i++) {
+        const A = line[i], Bp = line[i + 1]
+        if (A.q.age - Bp.q.age > gap) continue
+        const b = batch(OWN, 0, howOf(l))
+        if (!b.n) drawn.push(b)
+        const mx = (A.at[0] + Bp.at[0]) / 2, my = (A.at[1] + Bp.at[1]) / 2, mz = (A.at[2] + Bp.at[2]) / 2
+        const back = (mx - e[12]) * B[0] + (my - e[13]) * B[1] + (mz - e[14]) * B[2]
+        const r: Band = { a: A.at, sa: sides[i], b: Bp.at, sb: sides[i + 1], qb: Bp.q }
+        const at = b.list[b.n]
+        if (at) {
+          at.q = A.q
+          at.f = undefined
+          at.uv = uv
+          at.uv2 = undefined
+          at.mixed = 0
+          at.back = back
+          at.r = r
+        } else b.list.push({ q: A.q, uv, mixed: 0, back, r })
+        b.n++
+      }
+    }
+    const box = [0, 0, 0, 0, 0, 0]
+    for (const b of drawn) {
+      const { list, n: count } = b
+      // this frame's particles alone, the farthest from the camera first, so a near one is laid over a
+      // far one; two as far as each other in the order they were thrown
+      list.length = count
+      list.sort((x, y) => x.back - y.back)
+      group(plugins, b, count)
+      into(b)
+      const blends = b.how.blend
+      let bands = false
+      box.fill(Infinity, 0, 3).fill(-Infinity, 3, 6)
+      for (let n = 0; n < count; n++) {
+        const { q, f, uv, uv2, mixed, r } = list[n]
+        if (r) {
+          // its corners: bottom left, bottom right, top right, top left; its left end at q, its right at the next
+          const p = 3 * n, { a, sa, b: bb, sb } = r
+          const set = (to: { [i: number]: number }, x: number[], s: number[], sign: number) => {
+            to[p] = x[0] + sign * s[0]
+            to[p + 1] = x[1] + sign * s[1]
+            to[p + 2] = x[2] + sign * s[2]
+          }
+          set(c0, a, sa, -1)
+          set(c1, bb, sb, -1)
+          set(c2, bb, sb, 1)
+          set(c3, a, sa, 1)
+          const c = uv ?? WHOLE
+          quad(uvA, uvB, 4 * n, c, false, false)
+          if (blends) quad(f2A, f2B, 4 * n, c, false, false)
+          // its left end in q's colour and its right in the next's
+          shade(q, lin, col, 4 * n)
+          shade(r.qb, lin, col2, 4 * n)
+          lk[4 * n] = 0
+          lk[4 * n + 1] = 0
+          lk[4 * n + 2] = q.layer.add ? 0 : 1
+          lk[4 * n + 3] = 1
+          bands = true
+        } else record(n, q, f, uv, uv2, mixed, blends, true)
+        widen(box, n)
+      }
+      centred(b, box)
+      // Each buffer written is sent as far as this frame's records reach, and no farther.
+      const geometry = b.group!.mesh.geometry, held = geometry.attributes
+      for (const name in held) {
+        if (name === 'position' || (!blends && (name === 'f2A' || name === 'f2B')) || (!bands && name === 'color2')) continue
+        const a = held[name]
+        a.clearUpdateRanges()
+        a.addUpdateRange(0, count * a.itemSize)
+        a.needsUpdate = true
+      }
+      geometry.instanceCount = count
+    }
+    // A kept mesh draws every record its marks have taken; each frame their colours and cuts are sent, and
+    // the corners and pictures of those written since they were last sent.
+    for (const b of made) {
+      if (!b.how.kept || !b.end) continue
+      const geometry = b.group!.mesh.geometry, held = geometry.attributes
+      geometry.instanceCount = b.end
+      centred(b, b.box)
+      send(held.color, 0, b.end)
+      send(held.look, 0, b.end)
+      if (b.hi >= b.lo) for (const name of b.how.blend ? ['c0', 'c1', 'c2', 'c3', 'uvA', 'uvB', 'f2A', 'f2B'] : ['c0', 'c1', 'c2', 'c3', 'uvA', 'uvB']) send(held[name], b.lo, b.hi - b.lo + 1)
+      b.lo = Infinity
+      b.hi = -1
     }
   }
 
@@ -1878,7 +2449,7 @@ export function particle3d() {
     if (!ways) pages.set(page, (ways = new Map()))
     let b = ways.get(how.key)
     if (!b) {
-      ways.set(how.key, (b = { sheet, page, how, list: [], n: 0 }))
+      ways.set(how.key, (b = { sheet, page, how, list: [], n: 0, end: 0, dead: 0, last: -1, lo: Infinity, hi: -1, box: [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], seen: -1, fresh: false }))
       made.push(b)
     }
     return b
@@ -1953,7 +2524,7 @@ export function particle3d() {
     get drivers(): Readonly<Values> { return page.values },
     // The ledger: every effect this page is running.
     get effects(): readonly Effect[] { return ledger },
-    get count() { return parts.length },
+    get count() { return parts.length + marks.length },
     // Asks the loader for the effects file before the actors tick, so `has` answers them.
     tick(plugins: Plugins) { setup(plugins) },
     afterTick(plugins: Plugins) {
@@ -1983,6 +2554,8 @@ export function particle3d() {
         unchecked = false
         check(file, own, words_, scene.world)
         reread()
+        for (; stocked < file.cap; stocked++) free.push(unborn())
+        if (Object.values(file.forceGenerators ?? {}).some(entries => entries.some(f => f.turbulence))) turbulent = curlTable()
       }
       if (solver) solve(plugins)
       // The attachments' effects started, moved and driven by their sources, or stopped, before anything
@@ -1990,20 +2563,24 @@ export function particle3d() {
       if (solver && (own.attach || modsOf(scene.world!, 'particle3d', 'sources').length)) attach(plugins, own.attach ?? [])
 
       meets = modsOf<Solids>(scene.world!, 'particle3d', 'solids').map(f => f(plugins))
-      for (const q of parts) move(q, dt)
       // A particle that carries an effect takes it along, and the frame it dies its effect stops.
-      let kept = 0
-      for (const q of parts) {
-        if (alive(q)) {
-          if (q.carried) ride(q)
-          parts[kept++] = q
-          continue
+      for (const list of [parts, marks]) {
+        for (const q of list) move(q, dt)
+        let kept = 0
+        for (const q of list) {
+          if (alive(q)) {
+            if (q.carried) ride(q)
+            list[kept++] = q
+            continue
+          }
+          q.fx.parts--
+          if (q.mark?.home) erase(q.mark)
+          // as old as it is about to be this frame, the frame its particle died
+          if (q.carried) q.carried.life = q.carried.age + dt
+          retire(q)
         }
-        q.fx.parts--
-        // as old as it is about to be this frame, the frame its particle died
-        if (q.carried) q.carried.life = q.carried.age + dt
+        list.length = kept
       }
-      parts.length = kept
       for (const fx of ledger) if (!fresh.has(fx)) fx.age += dt
 
       const row = plugins.wire.rows.find(r => r.kind === 'particle3d')
@@ -2055,12 +2632,12 @@ export function particle3d() {
         if (!fx.layers) {
           fx.play = playOf(fx)
           fx.uses.add(fx.play)
-          const { layers, lamps } = playing(fx.play, fx.name)
+          const { layers, lamps } = playing(fx.play, fx)
           fx.layers = layers
           fx.lamps = lamps
           fx.bursts = fx.layers.map(() => 0)
           fx.last = fx.layers.map(() => 0)
-        } else if (playOf(fx) !== fx.play) relayer(fx)
+        } else if (playOf(fx) !== fx.play || (fx.given && playing(fx.play!, fx).layers !== fx.layers)) relayer(fx)
         // how fast its point is moving, which a layer that inherits starts with; a carried effect's is
         // its carrier's, written as it rides
         if (!fx.root) {
@@ -2090,6 +2667,7 @@ export function particle3d() {
       for (const d of drawings.values()) d.drawing?.dispose()
       drawings.clear()
       drawn.length = 0
+      forget()
       for (const lights of lamps.values()) {
         for (const light of lights) {
           plugins.render3d.scene.remove(light)
@@ -2100,7 +2678,9 @@ export function particle3d() {
       lamps.clear()
       attached.clear()
       ledger = []
+      for (const list of [parts, marks]) for (const q of list) retire(q)
       parts = []
+      marks = []
     },
   }
   return me

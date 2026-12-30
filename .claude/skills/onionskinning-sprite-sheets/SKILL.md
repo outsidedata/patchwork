@@ -5,10 +5,9 @@ description: Use when packing an animation's frames into a sheet, and whenever s
 
 # Onionskinning a sprite sheet
 
-Written after mood's pistol (2026-09-13): three fire frames, and the middle one drawn 8 px to the
-right of the two either side of it, every shot, for as long as the game had existed. Nobody could
-see it in a screenshot — a still of frame B looks exactly like a still of frame C. It is only
-visible when the frames are put on top of each other.
+A pistol has three fire frames, and the middle one is drawn 8 px to the right of the two either side
+of it, every shot. Nobody can see it in a screenshot — a still of frame B looks exactly like a still
+of frame C. It is only visible when the frames are put on top of each other.
 
 ## What the pack cannot know and what you can
 
@@ -57,8 +56,8 @@ by identical pixels rather than by overlap:
 
 A few dozen matching pixels pins it exactly. Then: **the best-carrying frame pins the whole
 group, and every other frame that is the same drawing follows it by correlation.** Do not pin each
-frame independently — mood's chaingun has two flash frames, one matched on 392 pixels and the
-other on 64, and pinning them separately put one flame 38 px below the other.
+frame independently — of two flash frames, one matched on hundreds of pixels and the other on a few
+dozen, the weak match can put its flame well below the other.
 
 For a frame that carries nothing (a flame drawn clear of the barrel), fall back to something the
 art itself says: its own middle over the topmost inked row of the body — the end of the barrel.
@@ -85,17 +84,18 @@ am, bm = mask(a), mask(b)             # '1' mode, alpha thresholded
 miss = ImageChops.logical_xor(am, ImageChops.offset(bm, dx, dy)).histogram()[255] / (na + nb)
 ```
 
-8x on mood's sheets — 6.0 s to 0.75 s, which is the difference between a gate that runs on every
-`vitest` and one nobody runs. Gate only the sheets whose rule is "must not move"; the rest is for
+That is the difference between a gate that runs on every `vitest` and one nobody runs. Gate only the sheets whose rule is "must not move"; the rest is for
 the eye.
 
 ## The check it leaves behind
 
-One row, shelling out to the tool, so the rule lives in one place and not two:
+One row, shelling out to the tool, so the rule lives in one place and not two. Core has no such tool:
+the script is the game's own, beside its art, and its `--check` prints `{ "held": [...] }`, the held
+frames that are off their anchor:
 
 ```ts
 test('a held frame that is one drawing with its neighbour is on one anchor', () => {
-  const r = spawnSync('python3', ['tools/onionskin.py', '--check'], { cwd: root, encoding: 'utf8' })
+  const r = spawnSync('python3', ['games/<game>/assets/onionskin.py', '--check'], { cwd: root, encoding: 'utf8' })
   expect(r.error ?? r.stderr).toBeFalsy()
   expect((JSON.parse(r.stdout) as { held: string[] }).held).toEqual([])
 })

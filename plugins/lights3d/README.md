@@ -36,8 +36,13 @@ draws it:
    light, as three's point shadows store it, only what has `castShadow`. A light the tiles do not
    reach is lit unshadowed.
    - **The still atlas** holds every caster not marked moving. A light's still tiles are drawn once,
-     when it is new to them, and kept: nothing that moves after, the light or a caster, draws them
-     again, so a light that moves keeps the still shadow it was first drawn with. A light keeps its
+     when it is new to them, and kept: no caster that moves after draws them again. They are drawn
+     with everything that stands still, what is new this step or still compiling with it (render3d's
+     `whole`). Two things draw them again. A light that moves is shadowed by them from where it stood
+     when they were drawn, until it has gone `step` metres (or a spot's aim has, a metre out), when all
+     of them are drawn from there; with no `step`, never. And a plugin `mods.still` names says each
+     frame where what stands still has changed, spheres of the world, and each tile that looks on one is
+     drawn again (world3d's: the place built, a room come into the draw, a door on its way). A light keeps its
      tiles while it is off or out of view, until a light given tiles finds no room; then the one
      longest without them lets them go. A lamp switched off and on again is not drawn again.
    - **The moving atlas** holds the casters marked moving, `userData.moving = true`, which the plugin
@@ -104,9 +109,11 @@ the atlases has a fixed size: each grows to what the frame needs.
 
 1. List `lights3d` anywhere in `plugins` (render3d must be listed) and give
    `world.lights3d: { grid: [across, up], slices }`, whole numbers above 0, and for shadows
-   `shadows: { atlas, tile, bias, normalBias, budget }`: each atlas `atlas` texels square cut into
+   `shadows: { atlas, tile, bias, normalBias, budget, step? }`: each atlas `atlas` texels square cut into
    tiles `tile` texels square, the biases in metres, and `budget` the most still tiles drawn a frame
-   (the rest owed to the frames after, a light never drawn first, then the nearest). For lit fog, `fog: { density, colour, steps, g, far, resolution, blend }`
+   (the rest owed to the frames after, a light never drawn first, then the nearest), `step` how far a light goes,
+   metres, before its still tiles are drawn again. `mods: { still: [<plugin>, ...] }` names who says where what
+   stands still has changed. For lit fog, `fog: { density, colour, steps, g, far, resolution, blend }`
    (`blend` the share of each new frame kept in a running average over the frames before, read where
    each pixel stood last frame and held to what this frame's nearby pixels show; 0.1 smooths the
    walk's noise, 1 is none; `noise: { size, layers, strength, wind }` swings its thickness by a
@@ -149,7 +156,7 @@ the atlases has a fixed size: each grows to what the frame needs.
 | What | What costs time | It grows with | Cheap when |
 |---|---|---|---|
 | Plain lights (no shadow) | Each pixel loops over the lights in its cell | Lights overlapping the same spot | Lights have a small reach (`distance`) |
-| Still shadows | Each light's still tiles hold a drawing of what never moves, drawn once when it takes them | Lights newly given tiles (`redrawn`) | The same lights stay in view |
+| Still shadows | Each light's still tiles hold a drawing of what never moves, drawn once when it takes them, again as it moves `step` metres or where `mods.still` says the place changed | Lights newly given tiles, and lights on the move (`redrawn`) | The same lights stay in view and stay put |
 | Moving shadows | Every face of a light whose reach meets a moving thing is drawn again every frame, from the moving things alone | Lights in reach of moving things (`moving`); a crowd reaches the lights its people's sphere (`userData.bounds`) meets | Few shadowed lights near what moves |
 | Point light against spot | A point light's shadow is 6 tiles, a spot's 1 | Point lights with shadows | Spots where a cone will do |
 | Shadow taps on surfaces | 9 reads of the still atlas a lit pixel a shadowed light, and 9 of the moving atlas where the light drew a moving tile this frame; one face's matrix each | Shadowed lights overlapping a spot | Few shadowed lights overlap |

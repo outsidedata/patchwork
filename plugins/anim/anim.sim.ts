@@ -42,7 +42,9 @@
 //             each a capsule `radius` metres round from the bone whose name ends with `from` to the
 //             one whose name ends with `to`, or `{ bone, at, radius }`, a ball `radius` metres round
 //             carried by the bone whose name ends with `bone`, `at` [x, y, z] metres in that bone's
-//             frame, its scale taken off (a head). `falls`, which a kind may leave out, is the falls it plays
+//             frame, its scale taken off (a head). `feet` `[{ from, to }]`, which a kind may leave out, is each foot
+//             it leaves prints with, the bone whose name ends with `from`, its ankle, and with `to`, its toes
+//             (`anim.imprint3d.ts`). `falls`, which a kind may leave out, is the falls it plays
 //             by how fast it falls: `[{ above, role }]`, `above` m/s, in rising order, each the role
 //             played once the body falls faster than its `above` (The moments, 1).
 //
@@ -88,10 +90,8 @@
 //            and dismember3d ask it, and nothing here draws by it.
 //   meshes   role to a regular expression matched against a mesh's name (the browser half's).
 //   show     stance to the roles it draws (the browser half's).
-//   blades   the roles of `meshes` that are rigid weapons the body holds, each measured into `ends` as
-//            a segment of its name, its guard to its tip, and into `grips` (`anim.export.py`).
-//   grips    per body, per blade, measured: `{ bone, guard, tip }`, the joint that carries it and its
-//            guard and tip in that joint's frame, which a blade's place is read by off `posed`.
+//   holds    `{ <role of meshes>: { bone, way } }`: each weapon the body holds, the joint it is held in and the way it
+//            points in that joint's frame. How long it is is melee3d's (`anim.melee3d.ts`).
 //   touches  per body, per clip of its own (no mirror), measured: what the clip touches, read off where
 //            the body's skin is on every frame of it as baked (`anim.export.py`, by `anim.touches.mjs`,
 //            whose header says what each reading holds): where its hands grip, its feet stand, its seat
@@ -274,8 +274,7 @@ export type Rig = {
   ends?: Record<string, Record<string, { fps: number } & Record<string, number[][]>>>
   meshes?: Record<string, string>
   show?: Record<string, string[]>
-  blades?: string[]
-  grips?: Record<string, Record<string, Grip>>
+  holds?: Record<string, { bone: string; way: number[] }>
   touches?: Record<string, Record<string, Touch>>
   offsets?: Record<string, Record<string, { beginOffset: number[]; endOffset: number[]; beginTurn: number; normal?: number[] }>>
   poses?: Record<string, Pose>
@@ -288,15 +287,13 @@ export type Plant = { point: string; from: number; to: number; at: number[]; on:
 export type Touch = { case: string; loop: boolean; dur: number; plants: Plant[]; [field: string]: unknown }
 // The limbs anim says are planted, each the run of seconds it is held still on something.
 export type Limb = 'handL' | 'handR' | 'footL' | 'footR'
-// Where a blade stands on the joint that carries it: its guard and its tip in that joint's frame.
-export type Grip = { bone: string; guard: number[]; tip: number[] }
 export type Numbers = {
   still: number; shift: number; leap: number; landFall: number; moves: number; turns: number
-  kinds: Record<string, Body & { rig: string; measured?: string; glb?: string; fade: number; falls?: Fall[]; reads: Reads; aim?: { bones: Record<string, number> }; props?: Prop[]; capsules?: Capsule[] }>
+  kinds: Record<string, Body & { rig: string; measured?: string; glb?: string; fade: number; falls?: Fall[]; reads: Reads; aim?: { bones: Record<string, number> }; props?: Prop[]; capsules?: Capsule[]; feet?: { from: string; to: string }[] }>
 }
 // What a kind's body is drawn from: a loader `model`, or an `item` the `models` mod hands (`anim.plugin.ts`, The model).
 export type Body = { model: string; item?: never } | { item: string; model?: never }
-// A kind's body by its name: its model's, or its item's. The rig's measures (`ends`, `touches`, `grips`, `offsets`)
+// A kind's body by its name: its model's, or its item's. The rig's measures (`ends`, `touches`, `offsets`)
 // are kept under it.
 export const bodyName = (k: Body): string => (k.item === undefined ? k.model : k.item)
 // A band of falling: the role played once the body falls faster than `above`, m/s.

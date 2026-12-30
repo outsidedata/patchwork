@@ -19,15 +19,15 @@ off the page shows what the eye sees at the display's rate. Screenshotting or me
 
 So when this skill is invoked, it is a prompt to hand the check to the person you are working for:
 find the cause in the code against the rules below, make the fix the rules say, and ask them to go and
-look at it in their browser. Say what to watch for (the beam's start against the muzzle while the jeep
+look at it in their browser. Say what to watch for (the beam's start against the muzzle while the car
 drives, the camera through a door). Never take a screenshot to check smoothness, never write a script
 to measure it, and never call it smooth yourself.
 
 ## What is drawn every frame
 
 - **A step behind the clock, between the last two steps.** The page hands each frame `between`, how far
-  its clock is past the step it took, from 0 to 1 (`index.html`: `page.frame(owed / dt)`; `client.html`:
-  `predict` hands it). render3d puts every object of its scene and overlay, and the camera, that far
+  its clock is past the step it took, from 0 to 1 (`index.html`: `page.frame(owed / dt)`; a `client.html`
+  that runs ahead: `predict` hands it). render3d puts every object of its scene and overlay, and the camera, that far
   between where the last two steps left it: position in a straight line, turn the short way round,
   scale; then puts each back where it was set (`steps` in `engine/browser.ts`, Between steps in
   `plugins/render3d/render3d.plugin.ts`). So a look writes its object from its row as the row is, every
@@ -47,20 +47,13 @@ to measure it, and never call it smooth yourself.
 - **A look never blends a row between steps itself.** No reading `wire.between` to place a thing,
   no `(n − 1 + between) × dt` clock, no copy of render3d's share. render3d blends every object of its
   scene, the camera among them, whatever the look set it from (`steps`, `engine/browser.ts`): a thing
-  placed off a row the look already blended is blended a second time. That is a mistake made twice, and
-  the second time it broke a game:
-  - Mech (`games/mech`, 2026-11-19): to stop the legs moving on the page's clock, legs3d, the chase and
-    foot cameras, `base`, `modules`, `whip3d` and `mount3d` were made to read each row "as render3d
-    would draw it this frame" (a `drawn()` that blended `pos`, `yaw` and `heading` between the last two
-    steps by render3d's share) and to step by "the moment drawn", `(n − 1 + between) × dt`. render3d
-    then blended those poses again. The root was drawn two steps behind, each hip, knee and ankle was
-    mixed between poses solved for other places of the body so the legs no longer reached their planted
-    feet, and on every frame that took two steps or none the nodes fell out of the blend and were drawn
-    as set, so the walk flipped between the two. The fix was to delete the helper and do nothing the
-    renderer does: pose on a frame that took a step, from the newest row, and leave the rest to render3d
-    (`games/mech/plugins/mechs/mechs.steps.ts`).
-  - Canyon racer's pod rig (`games/canyonracer/plugins/pod/pod.plugin.ts`, 2026-10-28) was given the same
-    blended row and moment clock, by an earlier version of this guide.
+  placed off a row the look already blended is blended a second time. A walking machine whose looks read
+  each row "as render3d would draw it this frame" and step by `(n − 1 + between) × dt` has its root drawn
+  two steps behind and each hip, knee and ankle mixed between poses solved for other places of the body,
+  so the legs no longer reach their planted feet; and on every frame that takes two steps or none its
+  nodes fall out of the blend and are drawn as set, so the walk flips between the two. The fix is to
+  delete the helper and do nothing the renderer does: pose on a frame that took a step, from the newest
+  row, and leave the rest to render3d.
   The tell, in code: a look that reads `wire.between`, or imports a helper that does. Delete it.
 - **A thing new on the newest step** is not drawn until the clock reaches its step, then drawn where it
   was set (`engine/browser.ts`).
@@ -121,16 +114,15 @@ stands between the steps:
 
 - **Turns are set whole**, as a quaternion: `quaternion.setFromAxisAngle`, `quaternion.fromArray`.
   Never `.rotation` (`rotation.y = yaw`, `rotation.set(...)`), anywhere, on any object or the camera.
-  A `.rotation` set judders. This is certain, not a maybe: doom's enemy sprites (sprite3d's
-  `rotation.y`) and its camera (`rotation.set(0, yaw, 0)`) wiggled, and setting the quaternion instead
-  fixed it completely (2026-10-21). When something wiggles, find every `.rotation` set and replace it
+  A `.rotation` set judders. This is certain, not a maybe: sprites turned by `rotation.y` and a camera
+  by `rotation.set(0, yaw, 0)` wiggled, and setting the quaternion instead fixed it completely. When something wiggles, find every `.rotation` set and replace it
   with the quaternion. That is the fix; don't probe, measure or doubt it first (`writing-the-look`, A
   kind's look).
 - **Motion is a law solved exactly over `dt`**, so it moves the same at every step rate
   (`tuning-feel`, step 1). The three `dt`s (`prefabs.engine.dt` in the manager, `prefabs.scenemanager.dt`
   beside it, each child's `prefabs.engine.dt`) change together.
-- **What the seat's press moves is on its `player` row**, so on `client.html` it is drawn from the page's
-  copy the frame after the key (`designing-a-seat`). A camera follows that row.
+- **What the seat's press moves is on its `player` row**, so on a page that runs ahead (`predict`) it is
+  drawn from the page's copy the frame after the key (`designing-a-seat`). A camera follows that row.
 - **A one-step event is a ledger entry**, not a field set and cleared (`input-and-seats`, Presses and
   ledgers).
 - **Rules compute with `plugins/math`**, never `Math`'s transcendental functions: node and Chrome differ
@@ -169,14 +161,12 @@ stops being blended, once per step it drifts in: the object, its names from the 
 `userData.teleport` up is not handed over. Nothing is checked while nothing listens; it hands back a
 function that stops it.
 
-A game's `dev.html` listens and warns, for each scene's render3d, as drive's does:
+A game's `dev.html` listens and warns, for each scene's render3d, in its mount callback, as
+`games/demo_cutscene/dev.html` does:
 
 ```js
-if (r3 && r3 !== watched) {
-  stopWatching?.()
-  watched = r3
-  stopWatching = r3.drifted(d => console.warn(`drifted off the blend, step ${d.step}: ${d.path}`, { was: d.was, now: d.now, object: d.object }))
-}
+stopWatching?.()
+stopWatching = me.plugins.render3d?.drifted(d => console.warn(`drifted off the blend, step ${d.step}: ${d.path}`, { was: d.was, now: d.now, object: d.object }))
 ```
 
 Play with the console open. A thing that stutters and is warned about is changed by its look or a plugin

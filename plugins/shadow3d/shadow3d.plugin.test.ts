@@ -375,3 +375,19 @@ test('the boxes show as wires round the parts drawn, and close takes every hook 
   expect(scene3.children.filter(o => o.name.startsWith('shadow3d.'))).toEqual([])
   expect(scene3.onBeforeRender).toBe(before)
 })
+
+test('the far part, kept, is drawn with what stands still and render3d leaves out of the frame; a frame that owes it none is drawn as it is', async () => {
+  const { plugins, tree, frame, draw } = await page('sky')
+  const { r, drawn } = renderer()
+  let wholes = 0
+  plugins.render3d.whole = (f: () => unknown) => { wholes++; tree.visible = true; try { return f() } finally { tree.visible = false } }
+  tree.visible = false
+  frame()
+  draw(r)
+  const far = drawn.find(d => which(d) === 'far')!
+  expect((far.materials.get(tree) as THREE.Material).visible).toBe(true)
+  expect([wholes, tree.visible]).toEqual([1, false])
+  frame()
+  draw(r)
+  expect(wholes).toBe(1)
+})

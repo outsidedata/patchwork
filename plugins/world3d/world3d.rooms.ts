@@ -91,6 +91,10 @@ export function distance(r: Room, p: number[]): number {
   return Math.hypot(u, y, v)
 }
 
+// The rooms, the one whose box stands nearest p first.
+export const nearest = (all: Room[], p: number[]): Room[] =>
+  all.map(r => ({ r, d: distance(r, p) })).sort((a, b) => a.d - b.d).map(({ r }) => r)
+
 // The one room p is in: of every room whose shape holds it, the deepest, so a room inside a room is the inner one.
 export function roomAt(all: Room[], p: number[]): Room | undefined {
   let best: Room | undefined

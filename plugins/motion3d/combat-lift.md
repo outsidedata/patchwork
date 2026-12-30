@@ -101,8 +101,8 @@ What the hero, a boss and PvP need of motion3d:
 What a blow does once it lands (both bodies frozen, the struck one shoved, bleeding, jolted and walking back) is
 fight3d's (`plugins/fight3d`), which sweeps through melee3d and reaches each body through its plugin's mod. Each stage
 is a scene of its own in `games/demo_fight3d`, reached from its `dev.html` and tuned in the fight3d workshop (`yarn
-workshop fight3d demo_fight3d`), every number of it on the panel. Bill plays it before the next begins; what is hard to undo is settled only once the stage it rests on has
-been played. A stage is committed when Bill has played it and said it is right, and its tests are pinned then.
+workshop fight3d demo_fight3d`), every number of it on the panel. The user plays it before the next begins; what is hard to undo is settled only once the stage it rests on has
+been played. A stage is committed when the user has played it and said it is right, and its tests are pinned then.
 
 1. **A punch that feels right.** The hero against a standing anim dummy: melee3d's motion3d mod with strikers from
    bone pairs, each strike's window naming its striker, hitstop on both bodies, sparks and cues, the dummy's flinch

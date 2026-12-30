@@ -11,14 +11,16 @@
 // fewer from it over `connected`, and the outdoors' when one fewer than `hops` steps from it is `outside` (`within`,
 // `world3d.rooms.ts`; the scene's `world.world3d.rooms.hops`); but never the run of a room of `far` (the rooms past the
 // scene's `world.world3d.rooms.distance` from the camera); and sets the group's count to what it wrote, uploading only
-// that. Asked for the room, the hops and the far rooms it last showed, it does nothing. `stats()` is what the last `show` drew and what
+// that. Asked for the room, the hops and the far rooms it last showed, it does nothing. It hands back where the draw has
+// gained something, `[x, y, z, r]` spheres: one round each kit thing of a run it did not draw before. `stats()` is what the last `show` drew and what
 // the whole place holds (`Stats`).
 //
 // The areas (`world3d.areas.ts`), a second culling, apart from the rooms': handed `areas`, each vertex's area (`of`)
 // and how many areas there are, each group's triangles are put first by their area, a triangle going with its first
 // vertex's, then in each area by the runs above. `keep(kept)` says which areas are drawn (`kept[n]` 1 for area n),
 // and the index holds a run of an area only when its area is kept and `show` draws the run. Neither changes what the
-// other decides. With no `areas` the place is one area, always kept. With no kit every triangle is the shell's.
+// other decides. With no `areas` the place is one area, always kept. With no kit every triangle is the shell's. `keep`
+// hands back a sphere round each area it did not keep before.
 import type * as THREE from 'three'
 import { roomAt, within, type Room } from './world3d.rooms.ts'
 
@@ -64,14 +66,24 @@ export function drawn(geo: THREE.BufferGeometry, kit: { first: number; count: nu
   }
   const number = new Map(rooms.map((r, n) => [r.name, n]))
   const runOf = new Map<number, number>()
+  // a sphere round each kit thing, by its run, and round each area
+  const round = (b: number[]) => [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2, Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) / 2]
+  const things = new Map<number, number[][]>()
   for (const [row, b] of box) {
     const r = roomAt(rooms, [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2])
-    runOf.set(row, r ? FIRST + number.get(r.name)! : OUTDOORS)
+    const k = r ? FIRST + number.get(r.name)! : OUTDOORS
+    runOf.set(row, k)
+    things.set(k, [...(things.get(k) ?? []), round(b)])
   }
   const runs = FIRST + rooms.length
   const run = (v: number) => (v < first || v >= last ? SHELL : runOf.get(info.getY(v))!)
   const places = areas?.count ?? 1
   const areaOf = (v: number) => (areas ? Math.round(areas.of[v]) : 0)
+  const areaBox = Array.from({ length: places }, () => [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity])
+  if (areas) for (let v = 0; v < pos.count; v++) {
+    const b = areaBox[areaOf(v)], at = [pos.getX(v), pos.getY(v), pos.getZ(v)]
+    for (let k = 0; k < 3; k++) { b[k] = Math.min(b[k], at[k]); b[k + 3] = Math.max(b[k + 3], at[k]) }
+  }
 
   // every group's triangles put in their areas, and in each area in its runs; each group's cells, one for each area and
   // run that holds any, in that order, [start, count] in the full order
@@ -154,24 +166,28 @@ export function drawn(geo: THREE.BufferGeometry, kit: { first: number; count: nu
   return {
     // what the last `show` and `keep` drew, and what the whole place holds
     stats: (): Stats => counted,
-    show(at: string | undefined, hops: number, far: string[]) {
+    show(at: string | undefined, hops: number, far: string[]): number[][] {
       const key = [at ?? '', hops, ...far].join('\n')
-      if (key === shown) return
+      if (key === shown) return []
       shown = key
       room = at
       const gone = far.map(n => FIRST + number.get(n)!)
       const runsShown = (at === undefined ? every : seen(at, hops)).filter(k => !gone.includes(k))
+      const came = runsShown.filter(k => !which[k]).flatMap(k => things.get(k) ?? [])
       which.fill(0)
       for (const k of runsShown) which[k] = 1
       write()
+      return came
     },
     // the areas drawn, `now[n]` 1 for area n
-    keep(now: Uint8Array) {
+    keep(now: Uint8Array): number[][] {
       let same = true
       for (let n = 0; n < places; n++) if (now[n] !== kept[n]) { same = false; break }
-      if (same) return
+      if (same) return []
+      const came = areaBox.filter((b, n) => now[n] && !kept[n] && b[0] <= b[3]).map(round)
       kept.set(now)
       write()
+      return came
     },
   }
 }

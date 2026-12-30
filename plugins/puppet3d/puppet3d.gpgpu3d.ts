@@ -15,28 +15,30 @@
 // `behaviors`. One that names a bone the body has none of throws, naming the kind and the bone.
 import type { SkinnedMesh } from 'three'
 import type { Plugins } from '#engine/browser.ts'
+import type { Row } from '#engine/engine.ts'
+import type { Held } from '#plugins/anim/anim.gpgpu3d.ts'
 import { carried, type Near, type Thing } from '#plugins/gpgpu3d/gpgpu3d.sim.ts'
 
 type Capsule = { from: string; to: string; radius: number } | { bone: string; at: number[]; radius: number }
 
-export function things(plugins: Plugins, near: Near): Thing[] {
-  const capsules = (plugins.wire.scene.world!.puppet3d.capsules ?? {}) as Record<string, Capsule[]>
-  const out: Thing[] = []
-  for (const r of plugins.wire.rows) {
-    const list = capsules[r.kind]
-    if (!list) continue
-    const bodies: SkinnedMesh[] = plugins.puppet3d.bodies(r.id)
-    if (!bodies.length) continue
-    const end = (on: string, at = [0, 0, 0]) => {
-      const bone = bodies.flatMap(b => b.skeleton.bones).find(b => b.name.endsWith(on))
-      if (!bone) throw new Error(`puppet3d capsules.${r.kind} runs to the bone ${on}, which the body has none of`)
-      return carried(bone.matrixWorld.elements, at)
-    }
-    list.forEach((c, i) => {
-      const a = 'bone' in c ? end(c.bone, c.at) : end(c.from), b = 'bone' in c ? a : end(c.to)
-      if (Math.hypot((a[0] + b[0]) / 2 - near.at[0], (a[1] + b[1]) / 2 - near.at[1], (a[2] + b[2]) / 2 - near.at[2]) <= near.reach)
-        out.push({ capsule: { key: `${r.id} ${i}`, a, b, radius: c.radius } })
-    })
+// A body's capsules as they stand, none until its bodies are made.
+export function capsules(plugins: Plugins, r: Row): Held[] {
+  const list = (plugins.wire.scene.world!.puppet3d.capsules as Record<string, Capsule[]> | undefined)?.[r.kind]
+  const bodies: SkinnedMesh[] = list ? plugins.puppet3d.bodies(r.id) : []
+  if (!list || !bodies.length) return []
+  const end = (on: string, at = [0, 0, 0]) => {
+    const bone = bodies.flatMap(b => b.skeleton.bones).find(b => b.name.endsWith(on))
+    if (!bone) throw new Error(`puppet3d capsules.${r.kind} runs to the bone ${on}, which the body has none of`)
+    return carried(bone.matrixWorld.elements, at)
   }
-  return out
+  return list.map((c, i) => {
+    const a = 'bone' in c ? end(c.bone, c.at) : end(c.from)
+    return { key: `${r.id} ${i}`, a, b: 'bone' in c ? a : end(c.to), radius: c.radius }
+  })
+}
+
+export function things(plugins: Plugins, near: Near): Thing[] {
+  return plugins.wire.rows.flatMap(r => capsules(plugins, r))
+    .filter(c => Math.hypot((c.a[0] + c.b[0]) / 2 - near.at[0], (c.a[1] + c.b[1]) / 2 - near.at[1], (c.a[2] + c.b[2]) / 2 - near.at[2]) <= near.reach)
+    .map(capsule => ({ capsule }))
 }

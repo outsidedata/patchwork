@@ -29,6 +29,7 @@ throws. If the scene names no render3d, it throws.
 
 | field      | what it is |
 | ---------- | ---------- |
+| `rig`      | The name of a `rig` entry of the loader catalogue. Its bodies are crowd3d's, each by its word (`crowd3d.scenemanager.ts`). A scene gives `rig` or `bodies`, not both. |
 | `bodies`   | `{ <body>: <model> }`. Each body is a loader `model` entry: a glb of a Mixamo character with its clips baked on. anim's export (`plugins/anim/anim.export.py`, run by `bakeRig` of `plugins/anim/anim.bake.ts` with `merge: false`, since crowd3d reads no table) names each animation after the rig's clip. |
 | `clips`    | `[<clip>]`, the clips to bake. Each is an animation of that name in the first body's glb. |
 | `rate`     | Frames per second that each clip is baked at. |

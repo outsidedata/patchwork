@@ -8,8 +8,9 @@ description: Use in core, or any clone of it, when a game is played by more than
 A game in core is played by more than one person when its manager runs on node behind a socket and
 each person opens `client.html`. Every game `yarn new-game` writes already has both files (the list
 is the header of `scripts/new-game.ts`), so nothing new carries a packet. The template
-still writes `client.html` without `predict` and the seat's square as a `body` row its `player` row
-spawns; both are folded before anything else (`starting-a-game`, Fold the body into the player row).
+writes the seat's square as a `body` row its `player` row spawns, which is folded before anything else
+(`starting-a-game`, Fold the body into the player row), and `client.html` without `predict`, which is
+put in before the game is played over a network (step 7, A scene run ahead).
 The work is the scene's seats, what each seat is sent, what each seat may send, the seat's own thing
 drawn on the frame after its key, and proving the game plays on a bad network. The engine is
 frozen: nothing here edits `engine/`. A line that would tell a game to add a guard, keep a layout,
@@ -48,14 +49,14 @@ between the engine and a game, and each does one thing:
   (`addons/loopback/loopback.addon.ts`), the page and the manager in one process, with a network of
   any shape when it is given one; `socket` (`addons/socket/socket.addon.ts`), a WebSocket between two
   processes.
-- A page names its transport in one line, and every line of a page is the same in every game but the
-  file names it imports: `index.html` a `loopback`, `client.html` a `dial`, `<game>.server.ts` a
-  `serve`.
+- A page names its transport in one line: `index.html` a `loopback`, `client.html` a `dial`,
+  `<game>.server.ts` a `serve`.
 
 Nothing else carries a packet. A test or a tool that needs a page and a truth joined takes a
 transport, `link(dial(url))` against a `serve` or `link(loopback(accept(row)))`, and never joins them
-itself. The last test of `addons/socket/socket.addon.test.ts` fails any file in the repo, a game's
-tests included, that opens a WebSocket or imports `ws`, other than the socket addon itself.
+itself. The last test of `addons/socket/socket.addon.test.ts` fails any `.ts`, `.tsx` or `.html` file
+under `engine/`, `addons/`, `plugins/` or `games/`, a game's tests included, that opens a WebSocket or
+imports `ws`, other than the socket addon and its test.
 
 ## What runs where
 
@@ -64,14 +65,16 @@ tests included, that opens a WebSocket or imports `ws`, other than the socket ad
   `run`s the manager, stepping it by its `engine.dt` as often as the real clock owes a step. Each
   manager step steps every scene whose entry says `suspend: false` and every scene a seat is in. It
   prints nothing while it runs.
-- `client.html`, in the browser: `dial`s `ws://<the host the page came from>:<port>` and always wraps
-  the link in `predict`, `tap(dial(url), wire => predict(link(wire), file, import.meta.url, mount))`,
-  calling `page.input()` then `await page.frame(now)` on every `requestAnimationFrame` (prime
-  directive, The pages). On a scene that gives `world.predict` the page boots its own copy and runs
-  it ahead (step 7, A scene run ahead); on one that gives none, a title or a menu, every envelope goes
-  to the view as it came and the page steps nothing. For the scene its seat is on it loads the browser
-  half of each plugin the scene lists and each row's `<kind>.client.ts`. `tap` wraps the dial: without
-  `?tap=` in the address the page is the predicting page, untouched. A panel, a readout, a second pane or a network shape on the page is `dev.html`'s, never
+- `client.html`, in the browser: `dial`s `ws://<the host the page came from>:<port>`. The page
+  `yarn new-game` writes hands the link to `view` and calls `await page.frame()` on every
+  `requestAnimationFrame`: it draws the packets and steps nothing. A page that runs ahead hands it to
+  `predict` instead, `tap(dial(url), wire => predict(link(wire), file, import.meta.url, mount))`,
+  calling `page.input()` then `await page.frame(now)`, as `games/demo_gamepads/client.html` does. On a
+  scene that gives `world.predict` that page boots its own copy and runs it ahead (step 7, A scene run
+  ahead); on one that gives none, a title or a menu, every envelope goes to the view as it came and the
+  page steps nothing. For the scene its seat is on the page loads the browser half of each plugin the
+  scene lists and the `<kind>.client.ts` of each kind it is sent. `tap` wraps the dial: without
+  `?tap=` in the address the page is untouched. A panel, a readout, a second pane or a network shape on the page is `dev.html`'s, never
   `client.html`'s.
 - `index.html`: the manager and the page in one tab, over a loopback, stepped by the page's clock, with
   no prediction and no lag: a press lands on the next step in the same tab. It is one seat on a truth
@@ -95,8 +98,7 @@ tests included, that opens a WebSocket or imports `ws`, other than the socket ad
    and `dial` calls its `gone`. `client.html` hands `dial` no `gone`, so today that player's page
    draws nothing at all. That is what core does now, not how it must stay. A game that must tell a
    refused player it is full builds that in core: the page `make` writes (`client.html` in
-   `scripts/new-game.ts`), with every game's `client.html` moved over to it, since every
-   line of a page is the same in every game. Never a `gone` listener written into one game's page.
+   `scripts/new-game.ts`), with the same change made in every game's `client.html`. Never a `gone` listener written into one game's page.
 
    On a loopback nothing is refused: `loopback` calls `accept` with nothing around it. So a page past
    the seats throws `no seat free: <n> declared` out of `link` in a page that holds the manager, and
@@ -199,9 +201,7 @@ tests included, that opens a WebSocket or imports `ws`, other than the socket ad
 
    Under vision and interest, a row with no place (a manager, a loader) and a kind listed in `always`
    go to every seat. A `player` row that is the seat's thing has a place, so it is in the fog and the
-   radius as any thing is; the headers of `addons/vision/vision.addon.ts` and
-   `addons/interest/interest.addon.ts` that list a player row among the rows with no place were
-   written when it had none, and the code tests the field, not the kind. `always` is for what every seat sees wherever it stands, the
+   radius as any thing is: the code tests the field, not the kind. `always` is for what every seat sees wherever it stands, the
    map's pieces: a kind listed there is outside the fog and outside the radius. The `start` rows have
    a `pos`, so a seat far from them is not sent them, which nothing in the new game minds. Under
    interest a seat's centre row is always within its own radius. Under vision a seat is sent its own
@@ -235,7 +235,8 @@ tests included, that opens a WebSocket or imports `ws`, other than the socket ad
    can stop the server with one message. Each of these was measured against a served manager:
    - text that is not JSON throws out of the socket addon's `JSON.parse`;
    - the JSON `5` or `null` throws out of the scenemanager's `accept` (`'got' in up`);
-   - a `msg` of `null` throws out of the next step (`m.n`);
+   - a `msg` of `null` throws out of the next step (`m.n`) on a scene that gives no `world.predict`; on
+     one run ahead it is dropped;
    - `args: 5` throws out of the step, which spreads them;
    - `action: 'valueOf'` at the seat's own `player` row throws out of the step. The engine finds an
      act by `kind.acts?.[action]`, which finds what every object inherits.
@@ -271,9 +272,9 @@ tests included, that opens a WebSocket or imports `ws`, other than the socket ad
    never a `try`, a `catch` or a `process.on` in one game's `<game>.server.ts`.
 
 7. **Read a press against the network.** The player plugin (`plugins/player/player.plugin.ts`) sends
-   the seat's press up the wire at its `player` row. Every scene a seat plays in gives
-   `world.predict`, and `client.html` always wraps its link in `predict` (A scene run ahead, below),
-   so on `client.html` what a page draws is:
+   the seat's press up the wire at its `player` row. Give every scene a seat plays in `world.predict`,
+   and have `client.html` wrap its link in `predict` (A scene run ahead, below): `yarn new-game` writes
+   neither. With both, what a page draws is:
 
    - Every row from the page's copy, which took the press on the step it was about to run: the seat's
      own `player` row, and every row the press makes or moves, a shot, a thrown thing, a crate knocked
@@ -286,10 +287,10 @@ tests included, that opens a WebSocket or imports `ws`, other than the socket ad
      two packets in one frame still plays or draws it once (`plugins/audio/audio.sim.ts`;
      `input-and-seats`, Presses and ledgers).
 
-   On a scene that gives no `world.predict`, a title or a menu, the page draws the last packet's rows,
-   its own press among them, when the packet carrying what the server did with it arrives: the up leg,
+   On a scene that gives no `world.predict`, a title or a menu, or on a page that hands its link to
+   `view`, the page draws the last packet's rows, its own press among them, when the packet carrying what the server did with it arrives: the up leg,
    the server's step that takes it, and the down leg. That is a round trip of lag on the seat's own
-   thing, so no scene a seat plays in is left so.
+   thing, so leave no scene a seat plays in so.
 
    What a bad network does to a press: on a scene run ahead, the page keeps each message and sends it
    again every frame until a packet's ack covers it, and the server takes each once, in the order of
@@ -304,8 +305,9 @@ tests included, that opens a WebSocket or imports `ws`, other than the socket ad
    **A scene run ahead.** A child scene whose `world.predict` is `{ "epsilon": e, "cutoff": c,
    "halflife": h, "snap": s, "below": b }` is run ahead on the page (`addons/predict`) and
    run by `rewind` on the server (`addons/rewind`); `predicts` throws on any other shape, naming it.
-   `client.html` wraps its link in `predict(link(wire), file, import.meta.url, mount)`, and its loop
-   calls `page.input()` then `await page.frame(now)`. Without both, the scene's block and the page's
+   In `client.html`, `view(link(wire), file, import.meta.url, mount)` becomes `predict` of the same
+   four, imported from `#addons/predict/predict.addon.ts`, and its loop, handed `now`, calls
+   `page.input()` then `await page.frame(now)` (`games/demo_gamepads/client.html`). Without both, the scene's block and the page's
    `predict`, nothing is predicted, whatever row the thing is on.
 
    - The page asks for the whole truth (`want`) once the scene's files are in, and the server sends a
@@ -329,9 +331,10 @@ tests included, that opens a WebSocket or imports `ws`, other than the socket ad
    - When the copy jumps, going back for another seat's late press or loading the server's truth, the
      page compares every row as it drew it at its last drawn step with the copy's row at that same
      step after the jump, and hands the view the copy's rows plus each difference, an offset that
-     halves every `halflife` ms, dropped once under `below`, and not eased at all past `snap`
-     (`addons/predict`, Easing a jump). A number the jump did not move is drawn exactly where the copy
-     has it. Distances are in the rows' units.
+     halves every `halflife` ms, dropped once under `below` (`addons/predict`, Easing a jump). A number
+     whole on both sides of the jump, a count, an id, a sprite's frame, gets no offset. One number of a
+     row past `snap` leaves the whole row with none: it is drawn where the copy has it at once. A number
+     the jump did not move is drawn exactly where the copy has it. Distances are in the rows' units.
    - Each packet is held against the rows the copy had at its step. Within `epsilon` of each number
      is a drift, a number a browser and node rounded differently (a rule computes with `plugins/math`,
      the same bits on both, so `Math.sin` and the rest are not where one comes from: `designing-a-kind`,
@@ -349,8 +352,8 @@ tests included, that opens a WebSocket or imports `ws`, other than the socket ad
    - `simulate(run)` boots the manager scene `run.file` with `run.sim`, loading its scenes from
      `run.base`. It steps the server with the loop every server runs, on a clock of its own, and opens
      each page of `run.pages` as `view(link(loopback(accept(manager), time, net)))`, or, with
-     `predict: true` on the page, as `predict(...)` on the same link, as `client.html` makes it: a page
-     standing for a player is `predict: true`. Each page has its own `up` and `down` legs, display and
+     `predict: true` on the page, as `predict(...)` on the same link, as a `client.html` that runs ahead
+     makes it: a page standing for a player is `predict: true`. Each page has its own `up` and `down` legs, display and
      presses, and every frame, step, packet and message is written down as a record. A leg is the
      loopback's `Leg`: `delay`, `jitter`, `tail`, `loss`, `reorder`, `dup` and `burst`, every roll from
      one `seed`, so a run is the same bytes every time. `histogram`, `packets`, `standoff` and
@@ -407,8 +410,8 @@ from `engine/` and other addons, never from `games/`. Its server side is handed 
 its page side is a `Wire<U, D>`, both typed in `addons/loopback/loopback.addon.ts`, and `link` and
 `accept` take it as they take the socket's. A game moves to it by changing the one transport line of
 `client.html` and of `<game>.server.ts`. Its signalling, the offers and answers exchanged before a peer
-connection opens, crosses the socket addon's `dial` and `serve` or `upgrades`, because no other file
-may open a WebSocket. Node 22 has no `RTCPeerConnection`, and `ws` is the only network library in
+connection opens, crosses the socket addon's `dial` and `serve` or `upgrades`, because no other addon,
+plugin or game file may open a WebSocket. Node 22 has no `RTCPeerConnection`, and `ws` is the only network library in
 `package.json`. So the server side of a WebRTC transport on node needs a new dependency, added to
 `package.json` with the addon.
 
@@ -467,8 +470,8 @@ is told once that its server has gone.
   or a network panel, two panes or a key table written into `client.html`. A page mounts things and
   nothing else, and `index.html` and the simulator never run that line; a testbed of seats and
   networks is `dev.html`.
-- A test or a tool that opens a WebSocket of its own fails the socket addon's guard. Use
-  `link(dial(url))`.
+- A test, a page or any other file of an addon, a plugin or a game that opens a WebSocket of its own
+  fails the socket addon's guard. Use `link(dial(url))`.
 - An act that trusts its args. Every arg came off the network (step 5).
 - Two pages dialled at the same moment take their slots in either order. A test that needs a given page
   on slot 0 dials the second page once the first is seated.
@@ -495,14 +498,14 @@ is told once that its server has gone.
 - Run with `yarn vitest run games/<game>/<game>.server.test.ts`.
 - The press test, `games/<game>/<game>.predict.test.ts`: what proves the seat's own thing is
   predicted (`designing-a-seat`, The proof). This is the one list of it; `input-and-seats`,
-  `tuning-feel`, `proving-a-game` and `auditing-a-game` point here. Every game whose seat controls
-  anything has it. A test that never checks what a key moves on screen passes on a page that draws a
+  `tuning-feel`, `proving-a-game` and `auditing-a-game` point here. Write it for every game whose seat
+  controls anything; `games/demo_gameui/demo_gameui.predict.test.ts` is one. A test that never checks what a key moves on screen passes on a page that draws a
   press late. The test:
   - boots the game's manager, `load`s it, and steps it with `run(truth, time)` on a clock the test
     moves, as node's timers fall due, `performance.now` spied to that clock;
   - opens a predicting page per seat of the scene, up to two,
-    `predict(link(loopback(accept(manager(truth)), time, net)), file, here, mount)`, as `client.html`
-    makes them, each on a `Net` of its own;
+    `predict(link(loopback(accept(manager(truth)), time, net)), file, here, mount)`, as a
+    `client.html` that runs ahead makes them, each on a `Net` of its own;
   - frames every page at 60 a second, `page.input()` then `await page.frame(now)`, with the seat's
     press sent before the frame at the seat's own row, `possessed(wire.rows)`, once that row stands
     and `page.stats.predicting` is true; a second seat presses too, so the copy goes back for its

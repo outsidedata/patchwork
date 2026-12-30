@@ -19,7 +19,7 @@
 // middle; or thrown, riding a bomb box3d throws across the stage, bouncing, put back and thrown again
 // every so many seconds (`thrown.ts`, its numbers the stage file's `thrown`), the effect thrown afresh
 // with it each time and its `at` the bomb's every step, as a game writes a moving effect's. An effect any of whose layers bursts again `every`
-// so many seconds (its named effects' layers too) is a stream, played without end, as the game plays it
+// so many seconds, or each time it has gone `apart` metres (its named effects' layers too), is a stream, played without end, as the game plays it
 // while it is on. Any other is one burst: thrown by the Throw button, and again every so many whole
 // seconds (2 to start) while its toggle is on, which it is to start. Then, as a rule's `emit` gives them
 // (particle3d's header): `scale`; `dir`, which a layer with no `dir` throws along and swirls about; `to`,
@@ -157,6 +157,7 @@ type Spec =
 const SPEC: Record<(typeof FIELDS)[number], Spec> = {
   n: { kind: 'range', label: 'Count', none: '1', min: 0, max: 400, step: 1 },
   every: { kind: 'number', label: 'Repeat every (s)', none: 'once', min: 0, max: 2, step: 0.005 },
+  apart: { kind: 'number', label: 'Repeat every (m gone)', none: 'by time', min: 0, max: 20, step: 0.01 },
   after: { kind: 'number', label: 'Delay (s)', none: '0', min: 0, max: 5, step: 0.01 },
   life: { kind: 'range', label: 'Lifetime (s)', none: '', min: 0, max: 10, step: 0.01 },
   lasts: { kind: 'bool', label: 'Lives with effect', none: '' },
@@ -201,6 +202,8 @@ const SPEC: Record<(typeof FIELDS)[number], Spec> = {
   stretch: { kind: 'bool', label: 'Stretch on path', none: '' },
   face: { kind: 'bool', label: 'Face direction', none: '' },
   beam: { kind: 'bool', label: 'Beam to target', none: '' },
+  ribbon: { kind: 'bool', label: 'Ribbon', none: '' },
+  mark: { kind: 'bool', label: 'Mark on the surface', none: '' },
   carry: { kind: 'effect', label: 'Each carries', none: 'nothing' },
   inherit: { kind: 'number', label: 'Inherit speed (×)', none: '0', min: 0, max: 2, step: 0.01 },
   forces: { kind: 'forces', label: 'Force generators', none: 'in none' },
@@ -231,9 +234,9 @@ for (const f of FIELDS) if (!SPEC[f]) throw new Error(`the particle workshop has
 // What an opened layer shows first, and the folders under it, each shut until it is opened.
 const HEADLINE: (keyof Emitter)[] = ['n', 'every', 'life', 'shape', 'size', 'tint', 'gain', 'speed', 'swirl', 'carry']
 const FOLDERS: [string, (keyof Emitter)[]][] = [
-  ['Timing', ['after', 'lasts', 'skip']],
+  ['Timing', ['apart', 'after', 'lasts', 'skip']],
   ['Colour and fade', ['tint1', 'tints', 'a0', 'a1', 'fade', 'alphas', 'add']],
-  ['Picture', ['sheet', 'clip', 'play', 'start', 'blend', 'channels', 'erode', 'grow', 'grows', 'spin', 'origin', 'stretch', 'face', 'beam', 'flips']],
+  ['Picture', ['sheet', 'clip', 'play', 'start', 'blend', 'channels', 'erode', 'grow', 'grows', 'spin', 'origin', 'stretch', 'face', 'beam', 'ribbon', 'mark', 'flips']],
   ['Where it starts', ['dir', 'spread', 'outward', 'inherit', 'jitter', 'box']],
   ['Forces', ['g', 'drag', 'pull', 'axis', 'forces', 'pace', 'bounce', 'follow']],
 ]
@@ -565,14 +568,15 @@ async function main() {
     box.onchange = () => { grid.visible = stick.visible = box.checked; put('grid', box.checked) }
     field(bar, 'Grid and stick', box)
   }
-  // The scene's dither3d, when it lists it: on as the scene starts it, or as the address says (`dither`).
-  if (st.plugins.dither3d) {
-    const d = st.plugins.dither3d as { on: boolean }
+  // The effects of the scene's postprocess3d, when it lists it: each on as the scene starts it, or as the
+  // address says under the effect's word (`dither`).
+  for (const word of (st.plugins.postprocess3d?.words() ?? []) as string[]) {
+    const effect = st.plugins.postprocess3d.effect(word) as { on: boolean }
     const box = make('input'); box.type = 'checkbox'
-    d.on = saidBool('dither') ?? d.on
-    box.checked = d.on
-    box.onchange = () => { d.on = box.checked; put('dither', box.checked) }
-    field(bar, 'Dither', box)
+    effect.on = saidBool(word) ?? effect.on
+    box.checked = effect.on
+    box.onchange = () => { effect.on = box.checked; put(word, box.checked) }
+    field(bar, word[0].toUpperCase() + word.slice(1), box)
   }
   // The light the stage is seen in: its background, its sky and sun (which light what a word draws, such
   // as instances3d's rocks), and the exposure the tone mapping is fed. The page's alone, never saved into
@@ -1337,7 +1341,7 @@ async function main() {
     const top = make('div', 'top')
     // Its title: what it draws, and how many how often, dimmer.
     const what = 'lamp' in l ? (l.lamp.spot ? 'spot lamp' : 'lamp') : 'effect' in l ? l.effect : Object.keys(l).find(k => !(FIELDS as readonly string[]).includes(k)) ?? l.shape ?? l.clip ?? 'squares'
-    const often = 'lamp' in l ? `${l.lamp.intensity} strong, ${l.lamp.distance} m${l.lamp.shadow ? ', shadows' : ''}` : 'effect' in l ? 'every layer of it' : `${l.n ? (l.n[0] === l.n[1] ? l.n[0] : `${l.n[0]}–${l.n[1]}`) : 1} ${l.every ? `every ${l.every} s` : 'once'}${l.carry ? `, each carrying ${l.carry}` : ''}`
+    const often = 'lamp' in l ? `${l.lamp.intensity} strong, ${l.lamp.distance} m${l.lamp.shadow ? ', shadows' : ''}` : 'effect' in l ? 'every layer of it' : `${l.n ? (l.n[0] === l.n[1] ? l.n[0] : `${l.n[0]}–${l.n[1]}`) : 1} ${l.apart ? `every ${l.apart} m` : l.every ? `every ${l.every} s` : 'once'}${l.carry ? `, each carrying ${l.carry}` : ''}`
     const title = make('span', 'title')
     title.append(make('span', 'chev', opened.has(i) ? '▾' : '▸'), make('span', 'index', String(i + 1)), make('span', 'what', what), make('span', 'often', often))
     title.onclick = () => { if (opened.has(i)) opened.delete(i); else opened.add(i); editor() }

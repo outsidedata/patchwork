@@ -68,9 +68,8 @@ const RIG: Rig = {
   clips: { cut: { markers: { hit: 0.5 } }, idle: { loop: true }, front: {}, back: {}, left: {}, right: {}, legs: {} },
   roles: { still: 'idle' },
   table: { cut: measure(1), idle: measure(1 / 30), front: measure(0.5), back: measure(0.5), left: measure(0.5), right: measure(0.5), legs: measure(0.5) },
-  blades: ['sword'],
-  // The sword from 10 cm to 1 m ahead of the hand.
-  grips: { model: { sword: { bone: 'Hand', guard: [0, 0, 0.1], tip: [0, 0, 1] } } },
+  // The sword held straight ahead of the hand.
+  holds: { sword: { bone: 'Hand', way: [0, 0, 1] } },
 }
 const READS = { pos: 'pos', yaw: 'yaw', vel: 'vel', grounded: 'grounded', limp: 'limp' }
 const ANIM: Numbers = {
@@ -78,7 +77,7 @@ const ANIM: Numbers = {
   kinds: { striker: { rig: 'rig', model: 'model', glb: 'glb', fade: 0.2, reads: READS }, body: { rig: 'rig', model: 'model', glb: 'glb', fade: 0.2, reads: READS } },
 }
 const MELEE = {
-  kinds: { striker: { anim: {} }, body: { anim: {} } }, limbs: { torso: { from: 'Hips', to: 'Head', radius: 0.15 } }, spacing: 0.04, edge: 2.5, clash: 0.04,
+  sheet: 'weapons', kinds: { striker: { anim: {} }, body: { anim: {} } }, limbs: { torso: { from: 'Hips', to: 'Head', radius: 0.15 } }, spacing: 0.04, edge: 2.5, clash: 0.04,
   mods: { behaviors: ['anim'] },
 }
 const FIGHT = {
@@ -99,6 +98,7 @@ const DT = 1 / 60
 // step; the body's clips are frozen (`freeze`) and its jolt settled each step, and its `hit` is `wound`.
 async function fought(fight: unknown) {
   written('test/fight3d/rig.json', JSON.stringify(RIG))
+  written('test/fight3d/weapons.json', JSON.stringify({ weapons: { sword: { length: 1 } } }))
   written('test/fight3d/model.glb', GLB)
   written('test/fight3d/effects.json', JSON.stringify(EFFECTS))
   const hits: Blow[] = []
@@ -106,6 +106,7 @@ async function fought(fight: unknown) {
     world: {
       anim: { ...structuredClone(ANIM), mods: { bends: ['fight3d'] } }, melee3d: MELEE, fight3d: fight, particle3d: { effects: 'effects', hold: 0.3 },
       loader: { assets: {
+        weapons: { type: 'json', url: 'test/fight3d/weapons.json', preload: true },
         rig: { type: 'json', url: 'test/fight3d/rig.json', preload: true },
         glb: { type: 'binary', url: 'test/fight3d/model.glb', preload: true },
         effects: { type: 'json', url: 'test/fight3d/effects.json', preload: true },
@@ -115,7 +116,7 @@ async function fought(fight: unknown) {
       loader: {},
       particle3d: { next: 1, live: [] },
       // The striker at the origin facing +z, playing its cut; the body a metre along +z, facing it.
-      striker: { pos: [0, 0, 0], yaw: 0, limp: false, state: 'act', clip: 'cut', clipT: 0, edges: {}, swing: null, struck: [], stop: 0 },
+      striker: { pos: [0, 0, 0], yaw: 0, limp: false, state: 'act', clip: 'cut', clipT: 0, melee: { name: 'sword' }, edges: {}, swing: null, struck: [], stop: 0 },
       body: { pos: [0, 0, 1], yaw: Math.PI, limp: false, clip: 'idle', clipT: 0, stop: 0, shove: [0, 0], hits: 0, since: 0, down: 0, fell: '', jolt: {}, at: [0, 1] },
     },
     actors: [{ is: 'loader' }, { is: 'particle3d' }, { is: 'striker' }, { is: 'body' }],

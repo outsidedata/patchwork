@@ -92,7 +92,7 @@ Each one's header says what it reads and from where; read it before using the pl
   `cells(w)`; a starting map is a picture, a `pixels` entry a rule reads and hands to `fill`. The
   browser half draws with the look the game hands it (`plugins/grid/`).
 - `terrain3d`, 3D ground: a field file, the `json` entry `world.terrain3d.field` names, a height
-  program, colour bands and painted layers. It has no row. Other plugins stand on it through its mods, `terrain3d.<p>.ts` beside it (walker,
+  program, ground layers and painted layers. It has no row. Other plugins stand on it through its mods, `terrain3d.<p>.ts` beside it (walker,
   box3d, lod3d, solids, hitscan3d, ocean3d among them), named in `world.<p>.mods`. The whole of
   it is `using-terrain3d`.
 - `grass3d`, a meadow of grass blades on terrain3d's land wherever each grass's rules and the paint's
@@ -265,8 +265,9 @@ and no other page or file does.
 ## A generated level
 
 `build(die, recipe, theme, source, pieces)` of `plugins/mapgen/mapgen.sim.ts` hands back
-`{ map, actors, roles }`, a Tiled map and a list of `actors` entries, each `{ is, pos, ...fields }` at
-its cell's centre. `die` is `seeded(seed)` of `engine/engine.ts`: the same seed and the same inputs
+`{ map, actors, roles }`, a Tiled map and a list of `actors` entries, each `{ is, pos, ...fields }`: at
+its cell's centre, or, for one a set piece brings, where the piece's object stands in it (a rectangle's
+centre). `die` is `seeded(seed)` of `engine/engine.ts`: the same seed and the same inputs
 make the same map, tile for tile, and the same actors. Every number `build` reads is in the recipe,
 a data file of the game's in `assets/`: its size, layers, corridor width, tries, its algorithm
 (`rooms`, `caves`, `halls`) and that algorithm's knobs, the stairs, the actors it places and the set
@@ -414,10 +415,12 @@ yarn tsc
 
 Then play it: `yarn dev`, and `http://localhost:5173/games/<game>/index.html`. The map is
 drawn, the seat's `player` row stands on its start, and held keys walk it up to every wall and along
-it, never through. Against `<game>.server.ts` on `client.html`, which runs the scene ahead, it moves
-on the frame after the key and stops at a wall on the frame it reaches it. A 404
-for `<kind>.client.ts` of a kind with no look (`start`, `tilemap`, `loader`, `scenemanager`) is the
-client finding no actor for it, as it should. A blank page whose console shows a 504 for a file
+it, never through. Against `<game>.server.ts` on `client.html`, it does the same. The
+`client.html` that `yarn new-game` writes draws the server's packets, so the row moves once the press has
+been to the server and back; one that wraps its link in `predict`, on a scene that gives `world.predict`,
+moves it on the frame after the key (`going-multiplayer`, A scene run ahead). A kind with no look (`start`,
+`tilemap`, `loader`, `scenemanager`) is asked for by no request: the client reads `looks.json`, the kinds
+that have one, first. A blank page whose console shows a 504 for a file
 under `node_modules/.vite/deps` is the dev server optimizing a dependency: reload.
 
 ## Questions never asked

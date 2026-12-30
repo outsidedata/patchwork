@@ -1,71 +1,66 @@
 # imprint3d
 
-Soft ground on the land round the camera, snow, sand or mud, that whatever stands on it presses into: a car's
-wheels leave ruts, a body's feet leave prints, and each print fills back in over time. It is the land itself:
-terrain3d draws it, its own surface pressed down where something has pressed it and moved nowhere else, so there
-is no second surface and nothing to see where imprint3d's window ends. It is grass3d's trampling made into ground: the
-same window of land held round the camera, the same things gpgpu3d holds pressing it, each as the plugin that
-owns its word says. It has no row and nothing goes down the wire: every seat draws the same ground from the same
-land.
+The imprints things leave in snow, sand and mud: a foot leaves the shape of its own sole, a tyre its tread, a body
+that falls lies in a print of itself. Each fills back in over time. The ground itself is pressed down; it is never
+raised, so untouched ground looks as it did without imprint3d.
+
+terrain3d says where the ground is soft and how deep, and stands everything on the firm ground under it, so a foot or
+a wheel is down in the snow. imprint3d keeps the imprints and draws them into the ground. It has no row and nothing
+goes down the wire: every page keeps its own.
 
 ## How it works
 
-**Shared half (`imprint3d.sim.ts`).** No row. The scene's numbers and their check, the window of ground held
-round the camera, and `fill`, which reads a block of that ground off the land.
+**The list (`imprint3d.sim.ts`).** Every imprint in the world is kept in one list, wherever the camera is, up to
+`most`, the oldest going first. So imprints are still there when the camera comes back, and bodies out of sight leave
+them too. A foot prints where it is planted, a wheel lays one strip as it rolls, and what lies in the ground prints
+where it lies. A print is never deeper than the ground is soft, the deeper of two shows, and nothing fills in under
+what still stands in it.
 
-`world.imprint3d`:
+**The page (`imprint3d.plugin.ts`, `imprint3d.glsl.ts`).** The list is drawn into square maps of the ground that follow
+the camera, the finest near it. As the camera moves, only the ground that comes into a map is drawn. terrain3d reads
+the maps through its `bends`: near the camera its surface is moved down into the prints, and out to the last map they
+are shaded.
 
-- `grounds`: the name in the scene's loader catalogue of the grounds file, a `json` entry with `preload`.
-  Every number of the soft ground is in that file.
-- `mods`: `land` (required: `terrain3d`), `pressed` (optional: `gpgpu3d`, the things that may press the
-  ground) and `behaviors` (optional, a list: `box3dvehicle`, `walker`, `anim`), how a thing of each word
-  presses it. A thing of a word none delivers presses nothing.
+**The undersides (`imprint3d.shapes.ts`).** `feet` reads a model's own sole off its skin, once; `limb`, `box` and `disc`
+are the rest. A plugin that has things hands them over in its own `<plugin>.imprint3d.ts`.
 
-The grounds file:
+`world.imprint3d`, whose every field is in the header of `imprint3d.sim.ts`:
 
-- `budget`: milliseconds a frame the page fills ground in where it has no workers.
-- `reach`: metres from the camera the soft ground is held to; `fade`, the metres inside it over which a print
-  fades out.
-- `share`: metres between the points each ground's share is read off the land record at, blended between them.
-  The land's height is read at every lattice point; the rules over the land record cost most of a block, and
-  change over metres, not centimetres.
-- `grounds`: name to a ground, each on the same land.
+- `maps`: `[{ reach, cell, fade }]`, finest first, metres. A foot wants a `cell` near 0.0125.
+- `moves`: metres from the camera out to which the ground is moved and not only shaded.
+- `most`: imprints kept.
+- `still`: metres a second under which a foot is planted.
+- `mods`: `land` (`terrain3d`) and `contacts`, a list of the plugins whose things press the ground.
 
-A ground:
+A number that is wrong or a mod that is missing throws, naming it.
 
-- `rules`: ramps over terrain3d's land record (`height`, `slope`, `wet`, `layer:<name>`, …) multiplying the
-  share of the land it covers, times the painted surface's `cover`.
-- `depth`: metres it lies over the land where it covers all of it.
-- `soft`: lattice points round a print its edge is spread over, 0 a sharp edge.
-- `recover`: seconds a print takes to fill most of the way back in (it fills as exp(−age/recover)).
+## Using it
 
-How a ground looks is terrain3d's: a ground layer of the land by the same rules.
+1. Make a ground soft: in terrain3d's field file give its layer `"soft": { "depth": 0.18, "recover": 120, "edge": 0.03 }`,
+   and `analysis` a `softStep` (`plugins/terrain3d/README.md`). Depth and edge are metres, recover seconds.
+2. List `imprint3d` after terrain3d and every plugin in `contacts`, and before `render3d`.
+3. Give the scene:
 
-**Browser half (`imprint3d.plugin.ts`, `imprint3d.glsl.ts`).** Each `afterTick`:
+   ```json
+   "imprint3d": {
+     "maps": [{ "reach": 12, "cell": 0.0125, "fade": 2 }, { "reach": 48, "cell": 0.05, "fade": 8 }],
+     "moves": 24, "most": 20000, "still": 0.6,
+     "mods": { "land": "terrain3d", "contacts": ["box3dvehicle", "anim"] }
+   }
+   ```
 
-- **The ground** round the camera is held in float textures in blocks of 32 × 32 lattice points, the land's
-  `cell` apart (terrain3d's finest ring): each point's height, when it was last pressed and how far, and each
-  ground's share. The window moves a block at a time and only the blocks coming into it are filled, nearest
-  first, in a pool of imprint3d's own workers (`imprint3d.worker.ts`, `imprint3d.blocks.ts`), or on the page
-  within `budget`. A new version of the land fills every block again; what was pressed stays pressed.
-- **Pressing**: each thing the `pressed` mod holds presses every lattice point its word's `under` says it is
-  over, handed the `cell`, since a point stands for the cell round it: where its underside is below the
-  ground's top, the point is pressed down to it, never below the land.
-- **The bend**: terrain3d's Bend (`terrain3d.plugin.ts`, Bends), `bend()`, GLSL that moves terrain3d's drawn
-  surface down at a ground point by what is pressed out of the ground there, spread over `soft` points, filled
-  back in by `recover`, never more than the ground is thick there (Σ share·depth), and thinned to nothing over
-  the last `fade` of the reach, so a print far off fades out. Unpressed, it moves nothing: the land is never
-  raised, so nothing marks where the window ends. The lift is worked out once a frame for every lattice point
-  in a pass of imprint3d's own into a texture, which the bend reads filtered. terrain3d moves every vertex by it
-  and tips the ground's normal by its slope at every pixel, so a print is sharp between vertices and the
-  ground's own look, lights and shadows follow it. Its uniforms are made once and kept, so terrain3d's material reads the same
-  objects whatever is made again under them.
-- **Prepared places**: a place terrain3d prepares is filled ahead, and `ready()` says whether it is;
-  terrain3d waits on it through `imprint3d.terrain3d.ts`.
+   and terrain3d `"mods": { "bends": ["imprint3d"] }`.
+4. Give each kind of body its feet, the ankle's bone and the toes':
+   `"feet": [{ "from": "LeftFoot", "to": "LeftToeBase" }, { "from": "RightFoot", "to": "RightToeBase" }]`, on
+   `world.anim.kinds.<kind>`, `world.motion3d.kinds.<kind>` or `world.puppet3d.feet.<kind>`. A body that can lie limp
+   gives `capsules` too.
+5. Draw terrain3d's first ring fine enough to take the shape of a foot: `{ "reach": 8, "seg": 512 }` is a point every
+   3 cm.
 
-It hands out `bend()`, `ready()`, `blocks()` and `at(i, j)` (the ground held at lattice point (i, j)).
+To judge imprints, look at them on a checkerboard with the shadows off, as demo_imprint3d's `dev.html` does: a texture
+or a shadow hides whether the ground is pressed where it should be.
 
-A dev page tunes every number of the grounds file with imprint3d's panel, `imprint3d.panel.ts`:
+A dev page tunes `world.imprint3d` with `imprint3d.panel.ts`:
 
 ```js
 import { panel as imprintPanel } from '#plugins/imprint3d/imprint3d.panel.ts'
@@ -74,33 +69,19 @@ const imprint = imprintPanel(gui)
 imprint(page.client?.plugins)
 ```
 
-## Using it
-
-1. List `imprint3d` after `terrain3d` and `gpgpu3d`, and before `render3d`, with `loader`.
-2. Write the grounds file in the game's `assets/` and list it in the scene's catalogue.
-3. Give `world.imprint3d: { "grounds": "grounds", "mods": { "land": "terrain3d", "pressed": "gpgpu3d",
-   "behaviors": ["box3dvehicle", "anim"] } }`, and gpgpu3d the things:
-   `"gpgpu3d": { "reach": 60, "mods": { "things": ["box3dvehicle", "anim"], "behaviors": ["box3dvehicle", "anim"] } }`.
-   A walking body as walker hands it is a `cylinder` (`walker` under imprint3d's `behaviors`, `shapes3d`
-   under gpgpu3d's); a body's capsules, anim's, motion3d's or puppet3d's, are a `capsule` (`anim`).
-4. Give terrain3d the bend, `world.terrain3d.mods: { bends: ['imprint3d'] }`, and for a prepared place to wait
-   on the ground, `ready: ['imprint3d']` beside it.
-5. Give the land a ground layer for each ground, of its maps, by the same rules, with an `edge` of 1, so the
-   layer fades in over the rules' ramp as the ground's thickness does.
-6. A print is as fine as the lattice: draw terrain3d's finest ring fine enough for a foot (demo_imprint3d's is
-   `{ "reach": 16, "seg": 512 }`, a point every 0.0625 m).
+`plugins.imprint3d` hands out `prints()`, `at(x, z)` (metres pressed there now), `drawn(plugins, x, z, map)` (the same
+read back off a map, for a dev page), `counts()` and `bend()`.
 
 ## Plugins it works with
 
-- **terrain3d**: `terrain3d.imprint3d.ts` (`land`) is the land it lies on, its lattice and its workers' land;
-  `imprint3d.terrain3d.ts` is terrain3d's `bends`, which draw it, and `ready` for prepared places.
-- **gpgpu3d**: `gpgpu3d.imprint3d.ts` (`pressed`) is the things that may press it.
-- **box3dvehicle**: `box3dvehicle.imprint3d.ts` (`behaviors`) is how a `hyperbox`, a car's body or wheel,
-  presses it.
-- **walker**: `walker.imprint3d.ts` (`behaviors`) is how a `cylinder`, a walking body, presses it.
-- **anim**: `anim.imprint3d.ts` (`behaviors`) is how a `capsule`, a body's limb or foot, presses it.
+- **terrain3d**: `terrain3d.imprint3d.ts` (`land`) is the ground, how soft and how high; `imprint3d.terrain3d.ts`
+  (`bends`) is the imprints in it.
+- **box3dvehicle**, **anim**, **motion3d**, **puppet3d**, **walker**: `<plugin>.imprint3d.ts` (`contacts`), each its own
+  things: wheels and a car lying on its body; feet, and limbs of a limp body; a round foot for a walker with no model.
+
+box3dvehicle's `look.tracks`, the dark marks tyres leave on hard ground, are particles and have nothing to do with this.
 
 ## Keywords
 
-snow, sand, mud, soft ground, deformable ground, deformable terrain, footprints, tyre ruts, tracks, trample,
-prints, fill in, bend, `world.imprint3d`, grounds file, `bend`, `ready`, `blocks`, `at`
+imprints, footprints, tyre tread, ruts, snow, sand, mud, soft ground, deformable ground, prints, sole, `soft`, `maps`,
+`contacts`, `feet`, `world.imprint3d`

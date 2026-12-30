@@ -54,7 +54,7 @@ The mods, each listed before `shadow3d` in `plugins`, and `render3d` after it:
 - `room`: world3d's (`world3d.shadow3d.ts`), the room the camera stands in while it has `outside`, and the sun's light
   let in through it. Given exactly when `parts.room` is.
 - `still`: the plugins whose number changes when what stands still has changed: terrain3d's (`terrain3d.shadow3d.ts`,
-  a ring made) and world3d's (the place built, or what it draws changed). Given exactly when `parts.far` is.
+  a ring made) and world3d's (the place built, what it draws changed, or a door come to rest). Given exactly when `parts.far` is.
 
 Every dressed material that takes light reads the one map, `uShadow3dMap`, one texture slot. The splice takes away
 the share of the sun the parts hide, the near mixed into the far over `blend`, and in a room with windows adds the

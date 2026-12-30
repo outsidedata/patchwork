@@ -479,7 +479,9 @@ async function settled(top: Scene, own: Scene, e: Entry, base: string): Promise<
 // child's `scenemanager` row is sent without `out`:
 // only this addon reads it, and it holds the args of every seat's `go` until this addon moves
 // that seat, so a seat whose packet is made first would otherwise be sent another seat's args.
-export async function load(truth: Truth, base: string): Promise<Map<string, Truth>> {
+export const load = (truth: Truth, base: string): Promise<Map<string, Truth>> => told(() => bootAll(truth, base))
+
+async function bootAll(truth: Truth, base: string): Promise<Map<string, Truth>> {
   const row = manager(truth)
   if (typeof row.data.dt !== 'number') throw new Error('scenemanager row declares no dt')
   if ('backlog' in row.data && !(Number.isInteger(row.data.backlog) && row.data.backlog >= 1))
@@ -488,6 +490,7 @@ export async function load(truth: Truth, base: string): Promise<Map<string, Trut
   await prepare(truth.sim, truth.rows, truth.world)
   const m = new Map<string, Truth>()
   for (const [name, e] of entries(row)) {
+    signal()?.begin(`the rules of scene ${name}`)
     const { scene, sim } = await child(truth.scene, name, e, base)
     const made = boot(scene, sim)
     await prepare(sim, made.rows, made.world)
@@ -500,12 +503,30 @@ export async function load(truth: Truth, base: string): Promise<Map<string, Trut
   loaded.set(row, m)
   owners.set(row, truth)
   truth.onStep(() => {
-    for (const [name, e] of entries(row)) {
-      const child = scene(row, name)
-      if (!e.suspend || busy(child) > 0) advance(child, row.data.dt)
+    try {
+      for (const [name, e] of entries(row)) {
+        const child = scene(row, name)
+        if (!e.suspend || busy(child) > 0) advance(child, row.data.dt)
+      }
+    } catch (e) {
+      signal()?.fail(e)
+      throw e
     }
   })
   return m
+}
+
+// The signal of a dev page (`scenemanager.loading.js`), undefined on any other page and in node. `load`, `view` and the
+// scenes' steps tell it what they load and the errors that stop them, since a page that catches those keeps them to
+// itself. After each whole frame it is told what the page's plugins still wait on: each that has a `loading(plugins)`
+// hands that back in words, or undefined for nothing. A plugin that works on as the camera moves says only what its
+// first place needs.
+export type Signal = { state: 'loading' | 'loaded' | 'failed'; waiting?: string; error?: string; begin(what: string): void; frame(ask: () => string | undefined): void; fail(e: unknown): void }
+export const signal = (): Signal | undefined => (globalThis as { __loading?: Signal }).__loading
+
+// `f`, an error of it told to the signal and thrown on.
+export async function told<T>(f: () => Promise<T>): Promise<T> {
+  try { return await f() } catch (e) { signal()?.fail(e); throw e }
 }
 
 // What every child's truth sends: its `scenemanager` row without `out` (below). A truth a page runs
@@ -781,7 +802,7 @@ export function view(wire: Link, file: Scene, base: string, mount: (me: Client, 
     // `between`, from a loop that steps the truth in the page's own frames, is how far its clock is
     // past the step it took, in steps, which the client draws a step behind (`engine/browser.ts`,
     // Drawing between steps).
-    async frame(between?: number) {
+    frame: (between?: number) => told(async () => {
       if (down.length) {
         const last = down[down.length - 1]
         let from = down.length - 1
@@ -790,6 +811,7 @@ export function view(wire: Link, file: Scene, base: string, mount: (me: Client, 
         if (!live || !same(live, last)) {
           live?.me.close()
           live = undefined
+          signal()?.begin(`scene ${last.scene}`)
           const e = table[last.scene]
           if (!e) throw new Error(`the link carried a packet of ${last.scene}, which the manager does not name`)
           const { scene, sim } = await child(file, last.scene, e, base)
@@ -801,8 +823,14 @@ export function view(wire: Link, file: Scene, base: string, mount: (me: Client, 
         }
         for (const d of visit) live.me.plugins.scenemanager.hand(d.packet)
       }
-      await live?.me.frame(between)
-    },
+      if (!live) return
+      const { me } = live
+      await me.frame(between)
+      signal()?.frame(() => {
+        const on = Object.entries(me.plugins).flatMap(([name, p]) => { const what = 'loading' in p ? p.loading(me.plugins) : undefined; return what === undefined ? [] : [`${name}: ${what}`] })
+        return on.length ? on.join('; ') : undefined
+      })
+    }),
     close() { live?.me.close(); live = undefined },
   }
 }

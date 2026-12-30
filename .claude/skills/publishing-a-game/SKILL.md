@@ -48,14 +48,17 @@ Two ways to play, each a page that is the same in every game but for the file na
   drawn a round trip after the key. `yarn new-game`'s template still writes `client.html` with
   `view(link(wire), …)` in place of `predict`, so a game's `client.html` is put in the shape above, the line the same as every other game's, before it ships.
 
-Neither page is a bundle. Each is an inline module that imports `#engine/…` and `#addons/…`, names
+Each page's file is an inline module that imports `#engine/…` and `#addons/…`, names
 that `package.json`'s `imports` maps to the repo's folders. Of the game's own files, `index.html`
 imports `<game>.sim.ts` and `<game>.scene.json`, and `client.html` imports the scene file alone,
-without an import attribute. Everything else the game is, the pages reach while they run, by URLs
-built at run time.
+without an import attribute. Everything else the game is, its kinds, plugins and assets, no import
+of the page names.
 
 A browser cannot do this by itself. It cannot resolve `#engine/engine.ts`, run a `.ts` file, or import
-a `.json` file without an import attribute. Vite's dev server does all three.
+a `.json` file without an import attribute. So the dev server answers a page's address with a bundle
+esbuild makes of it (`game-bundle` in `vite.config.ts`, `scripts/bundle.ts`), built again each time the
+page is asked for. The bundle holds the page's code and every look, sim, plugin and mod the game loads
+while it runs. The assets are fetched by their catalogue urls.
 
 ## Which way out
 
@@ -72,8 +75,8 @@ a `.json` file without an import attribute. Vite's dev server does all three.
 ## Playing it from your machine
 
 1. **Prove the game where it stands.** Run `yarn tsc`, which checks every `.ts` and `.tsx` in the
-   repo, the game's included (`tsconfig.json`). It does not check a page's inline script, because a
-   page is HTML. Run each test file of the game: `yarn vitest run <file>`. That is the `<game>.sim.test.ts` that `yarn new-game` wrote,
+   repo, the game's included, but the test files, which `tsconfig.json` leaves out. It does not check a
+   page's inline script, because a page is HTML. Run each test file of the game: `yarn vitest run <file>`. That is the `<game>.sim.test.ts` that `yarn new-game` wrote,
    `<game>.server.test.ts` (`going-multiplayer`), `<game>.predict.test.ts`, which presses on pages run
    ahead over the network panel's bad wires and holds the seat's own `player` row to every press by the
    next frame (`designing-a-seat`, The proof), and every test beside what you wrote. Play
@@ -132,7 +135,8 @@ a `.json` file without an import attribute. Vite's dev server does all three.
    yarn publish_gh_pages_game <game>
    ```
 
-   Run it again to publish the game's changes. `--owner <owner>` names the GitHub owner when this
+   It commits the game's whole folder, `dev.html` and tests included, to a public GitHub repo,
+   `<owner>/patchwork-<game>`. Run it again to publish the game's changes. `--owner <owner>` names the GitHub owner when this
    repo's `origin` is not on GitHub. The game is played at
    `https://<owner>.github.io/patchwork-<game>/`. The steps it takes are the header of
    `scripts/publish_gh_pages_game.ts`.
@@ -192,9 +196,9 @@ Page). Shipping meets that rule here:
   page and truth share a tab. A cpu driver, a network panel, two panes or a readout of `stats` is
   `dev.html`'s, never `client.html`'s.
 - Accounts and records on a page are the same: what `world.accounts` and `world.persist` ask of
-  `index.html`, `client.html` and `<game>.server.ts` is one addon call that `gameFiles` writes into
-  every game's pages and that does what the scene file asks, every game moved to it in the same change
-  (`persisting-players`, step 7). Never `persist`, `sqlite`, `indexeddb`, `local`, `signin`, a `keep`
+  `index.html`, `client.html` and `<game>.server.ts` is one addon call, the same in every game's pages,
+  that does what the scene file asks. `gameFiles` does not write it yet: it is built there, every game
+  moved to it in the same change (`persisting-players`, step 7). Never `persist`, `sqlite`, `indexeddb`, `local`, `signin`, a `keep`
   or `accounts` written into one game's page.
 - `yarn tsc` never sees a page. When core changes what a page calls (`boot`, `load`, `manager`,
   `accept`, `link`, `view`, `predict`, `loopback`, `dial`, `tap`), only playing the page shows it. Its fix is the
@@ -204,7 +208,9 @@ Page). Shipping meets that rule here:
 
 `dev.html`, beside `index.html`, is where the game is played to find something out (prime directive,
 Testbed). Vite's dev server serves it like every other file of the folder, so with `--host` anyone on
-the network can open it. It still never ships into anything else, and `yarn publish_gh_pages_game` never takes it.
+the network can open it. The built site leaves it out (`scripts/produce_static_site.ts`), so it is
+not played online. Its source is still public: `yarn publish_gh_pages_game` copies the game's whole
+folder, `dev.html` too, into the public repo it pushes.
 `index.html`, `client.html` and `<game>.server.ts` are written as if it did not exist. No scene file,
 rule, actor, plugin, addon or test imports it, reads what it set, or asks whether it is
 running. The game plays the same with it deleted. What it found out that the game needs is built in
@@ -222,7 +228,7 @@ From `README.md`: a game's repo is a clone of core made with
 
 Everything you change is a commit in your repo and is pushed to `origin`: the game, a new plugin, an
 edit to one of core's own files. Core's `.gitignore` names `node_modules`, `dist`, `.DS_Store`,
-`addons/simulator/runs`, `tools/dvr/out`, `benchmarks/`, `__pycache__`, `.env` and `games/`, and a
+`addons/simulator/runs`, `tools/dvr/out`, `benchmarks/`, `__pycache__`, `.env`, `games/` and `specs/`, and a
 clone copies it, so git sees nothing of `games/<game>/` until the `games/` line is taken out of your
 repo's `.gitignore`. Core ships no games: `git ls-files games` in core lists nothing. Of
 `games/<game>/`, only its source and its baked art are committed, never the raw parts its bake reads
@@ -330,7 +336,7 @@ The steps:
   every game; a scene that does not run ahead gives no `world.predict`.
 - A server address, a port, `wss://`, a readout or a listener put into one game's page: the page is no
   longer the same as every game's, and the next update's page will not have it. The same for a line
-  of `persist`, `local`, `signin` or `accounts`: it is the one call `gameFiles` writes.
+  of `persist`, `local`, `signin` or `accounts`: it is one call, built into `gameFiles` for every game.
 - A link to `dev.html` handed out, or a line of it copied into `index.html`.
 - `yarn tsc` passes after an update, and a page breaks: pages are not typechecked. Play them.
 - A `yarn.lock` conflict written by hand: take core's and run `yarn install`.

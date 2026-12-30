@@ -14,32 +14,33 @@
 // `behaviors()` delivers `capsule`, a thing that moves, its speed its middle's. A line meets it as
 // hitscan3d's `capsule` does; a point within it is put out of it by the nearest way.
 import type { Plugins } from '#engine/browser.ts'
+import type { Row } from '#engine/engine.ts'
 import { carried, type Behavior, type Near, type Thing } from '#plugins/gpgpu3d/gpgpu3d.sim.ts'
 import { animKind, capsulesOf, numbersOf } from './anim.sim.ts'
 
 export type Held = { key: string; a: number[]; b: number[]; radius: number }
 const middle = (c: Held) => [(c.a[0] + c.b[0]) / 2, (c.a[1] + c.b[1]) / 2, (c.a[2] + c.b[2]) / 2]
 
+// A body's capsules as they stand, none until its model is made.
+export function capsules(plugins: Plugins, r: Row): Held[] {
+  const of = animKind(r)
+  if (!plugins.anim.model(r.id)) return []
+  const end = (on: string, at = [0, 0, 0]) => {
+    const bone = plugins.anim.socket(r.id, on)
+    if (!bone) throw new Error(`anim: a capsule of the kind ${of} runs to the bone ${on}, which the body has none of`)
+    return carried(bone.matrixWorld.elements, at)
+  }
+  return capsulesOf(plugins, of).map((c, i) => {
+    const a = 'bone' in c ? end(c.bone, c.at) : end(c.from)
+    return { key: `${r.id} ${i}`, a, b: 'bone' in c ? a : end(c.to), radius: c.radius }
+  })
+}
+
 export function things(plugins: Plugins, near: Near): Thing[] {
   const kinds = numbersOf(plugins.wire)?.kinds ?? {}
-  const out: Thing[] = []
-  for (const r of plugins.wire.rows) {
-    const of = animKind(r)
-    if (!kinds[of] || !plugins.anim.model(r.id)) continue
-    const list = capsulesOf(plugins, of)
-    const end = (on: string, at = [0, 0, 0]) => {
-      const bone = plugins.anim.socket(r.id, on)
-      if (!bone) throw new Error(`anim: a capsule of the kind ${of} runs to the bone ${on}, which the body has none of`)
-      return carried(bone.matrixWorld.elements, at)
-    }
-    list.forEach((c, i) => {
-      const a = 'bone' in c ? end(c.bone, c.at) : end(c.from)
-      const capsule: Held = { key: `${r.id} ${i}`, a, b: 'bone' in c ? a : end(c.to), radius: c.radius }
-      const m = middle(capsule)
-      if (Math.hypot(m[0] - near.at[0], m[1] - near.at[1], m[2] - near.at[2]) <= near.reach) out.push({ capsule })
-    })
-  }
-  return out
+  return plugins.wire.rows.filter(r => kinds[animKind(r)]).flatMap(r => capsules(plugins, r))
+    .filter(c => Math.hypot((c.a[0] + c.b[0]) / 2 - near.at[0], (c.a[1] + c.b[1]) / 2 - near.at[1], (c.a[2] + c.b[2]) / 2 - near.at[2]) <= near.reach)
+    .map(capsule => ({ capsule }))
 }
 
 const CAPSULE = /* glsl */ `

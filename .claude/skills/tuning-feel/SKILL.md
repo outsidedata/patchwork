@@ -33,7 +33,7 @@ Every number has one home, by the prime directive's first question.
   goes to every seat every step, and never a number in code.
 - A plugin's fixed numbers are `world.<plugin>`, always: its server half reads `w.world.<plugin>`,
   its browser half `plugins.wire.scene.world.<plugin>`, whether it has a row or not, never its
-  prefab. A child scene's `world` is the manager's with its own over it, key by key
+  prefab (only render3d, environment3d and the store read theirs off a prefab). A child scene's `world` is the manager's with its own over it, key by key
   (`addons/scenemanager/scenemanager.addon.ts`), so a table every scene uses is written once in the
   manager's file.
 - A scene's own few numbers are fields of its `world`.
@@ -50,11 +50,11 @@ What the movement and camera plugins read, each from its own header:
 | `box3d` | `world.box3d`: `subStepCount`, `static` and `kinds` required, `gravity`, the contact and sleep fields and `enableSpeculative`; `world.box3d.kinds.<kind>`, the Body, a shape's surface under `baseMaterial` | a body's `pos`, `rot` (a quaternion), `vel`, `spin`, `force`, `torque`, `pushes`, `target`, `wind`, and `friction` over its shapes' |
 | `box3dvehicle` | `world.box3dvehicle.vehicles.<name>`: `body`, `axles` (`wheel.friction`, `spring`, `damper`, `bumpStop`, `antiRoll`), `engine`, `steering` | `throttle`, `brake`, `steer`; it writes `compression`, `load`, `grounded`, and for a petrol or electric engine `rpm` and `torque` |
 | `walker` | `world.walker.kinds.<kind>`: `accel` (the rate a second `vel` eases toward `want` by, the law's `friction` in step 1, not a push), `airAccel` (that rate in the air, `accel` when absent), `turnRate`, `turnMax`, `gravity`, `jumpH`, `step`, `maxSlope`, `slide`, … | `pos`, `yaw`, `vel`, `grounded`; the rule sets `want` (its speed, a number of its kind's definition, times `relative(stick, yaw)`), `face`, `jump` |
-| `flight3d` | `world.flight3d`, every field required: `gravity`, `air`, `materials` (what an airframe's mass is priced from), `planes.<name>` (its `airframe`, the sheet, and `gear`), `overspeed`, `sweep` | the stick `pitch`, `roll`, `yaw`, `throttling`, `airbrake`, `brake`, `gearDown` |
+| `flight3d` | `world.flight3d`: `gravity`, `air`, `materials` (what an airframe's mass is priced from), `planes.<name>` (its `airframe`, the sheet, and `gear`), `overspeed`, `sweep`, `parts`; `helicopters`, `kinds`, `mods` and `sources` may be left out | the stick `pitch`, `roll`, `yaw`, and `throttling`, `airbrake`, `gearDown` |
 | `ragdoll3d` | `world.ragdoll3d`: `kinds` (the kinds whose limp rows it lays down; a scene with none throws), `damp`, `friction`, `iter`, `vmax`, `limits`, …, and `physics` for a box3d ragdoll on the server | the dying row's `limp`, `limpFor`, `blow`, `pose` |
 | `volley2d` | the patterns file `world.volley2d.patterns` names: each emitter layer of a pattern, its `speed`, `accel`, `min`, `max`, `curve`, `life`, … | the ledger row |
 | `volley3d` | the patterns file `world.volley3d.patterns` names: each pattern's `speed`, `accel`, `max`, `g`, `life`, `seek`, …; a field it does not know throws | the ledger row |
-| `chasecamera3d` | `world.chasecamera3d`, needed only when `mods.reach` names something: `radius` (the eye's ball, under the body's own), `step` (metres a line over the ground is walked at), `mods.reach: ['shapes3d', 'terrain3d']` | the followed row's `pos`, `lift`, `look` `{ yaw, pitch, dist, side }` |
+| `chasecamera3d` | `world.chasecamera3d`, needed only when a mod is named: `mods.reach: ['shapes3d', 'terrain3d']`, with `radius` (the eye's ball, under the body's own) and `step` (metres a line over the ground is walked at); `mods.eye: 'guns3d'`, where else it looks from (a gun's sights) | the followed row's `pos`, `lift`, `look` `{ yaw, pitch, dist, side }` |
 | `pancamera` | `world.pancamera`: `speed`, `edge`, `keys`, `zooms`, `notch`, `bounds`, `look` | none |
 | `roomcamera` | none | none: an actor hands `look` the point and its room each frame |
 
@@ -69,17 +69,18 @@ The step rate is one number written three times, and `yarn new-game` writes all 
 manager's `prefabs.engine.dt` in `<game>.scene.json` (what `index.html`, `<game>.server.ts` and the
 recorder step the manager by), the manager's `prefabs.scenemanager.dt` beside
 it (what each child step is handed), and each child scene's `prefabs.engine.dt` (what the page's
-plugins take as a step's seconds: skydome3d's time is the packet's step times it, and particle3d
+plugins take as a step's seconds: weather3d's rain and snow fall by the packet's step times it, and particle3d
 moves its particles by it each frame). Changed, all three change together.
 
-What a frame draws is what the view was handed, step by step. On `index.html` the view is handed the truth's packet after each step. On `client.html` the view is handed, after each
+What a frame draws is what the view was handed, step by step. On `index.html` the view is handed the truth's packet after each step. On a `client.html` made with `view`, as `yarn new-game` writes it, the view is handed the server's
+packets as they come, and with no `between`. On one that runs the scene ahead with `predict`, the view is handed, after each
 step of the page's copy, every row the seat may see as the copy has it: the seat's own `player` row
 and every row its press moves answer on the next frame, and every other seat's row runs on from its
-last press (`addons/predict`, What is drawn; `going-multiplayer`). Either way a frame's actors are handed rows of a step, and
+last press (`addons/predict`, What is drawn; `going-multiplayer`). Every way a frame's actors are handed rows of a step, and where the page hands a `between`
 render3d, render2d and ui put each thing they draw between where the last two steps handed put it,
 as far as the frame's `between` says (`engine/browser.ts`, Drawing between steps). So a thing moving
 at a steady speed moves the same distance every frame at any display rate, a step behind the newest
-step it was handed. A page that hands no `between`, a test's, draws each step on as many frames as
+step it was handed. A page that hands no `between`, a test's or that `client.html`, draws each step on as many frames as
 fall in it.
 
 ## The work, in order
@@ -147,8 +148,8 @@ reads what the kind wrote off the rows. For the seat's square, `player.sim.test.
   file of its own at each rate, its three `dt`s set together, into a temporary folder, with a
   `<scene>.sim.ts` importing the game's kinds by their absolute paths, and boots each through `load`,
   as a plugin's test writes its game;
-- the press, in the game's press test, `<game>.predict.test.ts`, beside the manager. A press goes
-  up the wire at the seat's `player` row; on `client.html` the page's copy takes it on the step it
+- the press, where the game's `client.html` runs ahead, in its press test, `<game>.predict.test.ts`,
+  beside the manager. A press goes up the wire at the seat's `player` row; there the page's copy takes it on the step it
   is about to run and the view draws that row from the copy, so the law's first step is on screen
   the frame after the key, at any lag, and the feel the numbers make is the feel the player gets.
   The test, whose one list is `going-multiplayer`'s (How it is proven), holds that on a clean wire
@@ -193,7 +194,8 @@ is `using-the-dev-page`. For tuning it holds:
   speed, the seconds to nine tenths of it, the glide) and the speed of the seat's own `player` row as
   the page draws it, `possessed(client.plugins.wire.rows)` off the client `view` mounts. A
   network of a given shape is a `Net` handed to the loopback, and a page that runs ahead is
-  `predict` on that loopback in place of `view`, as `client.html` makes it, so the testbed feels what
+  `predict` on that loopback in place of `view`, as `games/demo_gamepads/client.html` makes it on its
+  socket, so the testbed feels what
   a player on that network feels. A scene that lists
   `stats` gets its frames a second shown once `dev.html` mounts it,
   `me.plugins.stats?.mount(document.body)`.
@@ -211,8 +213,9 @@ line of `dev.html` is copied into `index.html`.
   loopback, player and the game's own rules and actors, and writes every frame, step, packet and
   message. From node: `node --experimental-strip-types addons/simulator/simulator.addon.ts run
   <config.json> [out.jsonl]`, a config being a `Run` with `game`, the manager scene file's path, in
-  place of `file`, `sim` and `base`, and `seed` and `ms` required. A page standing for a player is
-  `predict: true`, made as `client.html` makes it. Rows are recorded only when it gives a `watch`
+  place of `file`, `sim` and `base`, and `seed` and `ms` required. A page with
+  `predict: true` is made with `predict` and runs the scene ahead; one without is made with `view`, as the
+  `client.html` that `yarn new-game` writes is. Rows are recorded only when it gives a `watch`
   (`kinds`, `fields`, `own`); `own: []` names the seat's `player` row itself, the thing it drives
   (`frameOf` in the simulator), and a list of fields walks from that row to a row it names. It prints the server's steps and their rate, and for
   each page the steps the packet it drew moved each frame (`histogram`), the envelopes each frame took
@@ -226,7 +229,7 @@ line of `dev.html` is copied into `index.html`.
 ## Cameras
 
 A camera is felt as much as the thing it follows. The seat's camera follows its own `player` row,
-which the page draws from its copy, so it moves with the press on the frame after the key, and so does one that follows a row the
+and on a page that runs ahead that row is drawn from the page's copy, so it moves with the press on the frame after the key, and so does one that follows a row the
 press moves. `chasecamera3d` is a rigid
 orbit on one row: the
 row's `pos` raised by `lift`, the eye `look.dist` out along `look.yaw` and `look.pitch`, `look.side`
@@ -262,7 +265,7 @@ is the simulator's `standoff`.
 - A check that has never been seen to fail.
 - "Laggy" on `client.html` tuned with smaller numbers: the scene gives no `world.predict`, or the
   page does not wrap `predict`, so the page draws the packets and the key shows a round trip late,
-  which no definition can fix. Every scene a seat plays in gives the block, the page wraps, and the
+  which no definition can fix. The scene gives the block, the page wraps, and the
   press test holds it.
 - A round trip of lag on anything a press moves taken for a fact of the network. On a predicting
   page every row is drawn from the copy, the frame after the key.
@@ -270,8 +273,8 @@ is the simulator's `standoff`.
 ## How it is proven
 
 The kind's `<kind>.sim.test.ts` holds the closed form and the three step rates, and the game's
-`<game>.predict.test.ts` the press drawn by the frame after the key (step 2), each seen to fail with
+`<game>.predict.test.ts`, where its page runs ahead, the press drawn by the frame after the key (step 2), each seen to fail with
 its fault planted; the game's `<game>.sim.test.ts` follows the new law. Then it is played: `dev.html`
 in Chrome with the override in place, the readout's top speed matching the drawn speed when a key is
 held, a key turning a number and the drawn speed following; `client.html` against the server, the
-thing answering the key on the next frame.
+thing answering the key, on the next frame where the page runs ahead.

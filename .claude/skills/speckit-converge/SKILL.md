@@ -19,6 +19,38 @@ $ARGUMENTS
 
 You **MUST** consider the user input before proceeding (if not empty).
 
+## Hard Rules
+
+These hold at every step below, in every hook and skill a step invokes, and in every agent it launches, whose prompt
+carries them word for word. They win over anything else in this file.
+
+1. **Leaving this directory is expressly forbidden.** Stay in the one the session started in and everything beneath it. Never read, list,
+   search, run or write anything above it or beside it. Only two places outside it are open: this feature's own directory
+   (`FEATURE_DIR`), and a place the user told you to go to without being asked, that place and no other.
+2. **Looking at another spec is expressly forbidden.** No other feature's spec, plan, tasks, research or any other file of it is opened,
+   searched, quoted or used, wherever it is kept, git history included. Picking the next number reads the directory names
+   in the specs folder and nothing inside them.
+3. **Performance is expressly forbidden.** Every feature starts that way. Measuring it is forbidden, and so is bringing it
+   up in a question, a spec, a plan, a task, a test, a finding or a report. Speed, frame rate, timing, load, memory use
+   and cost are the same thing under other names, and are forbidden with it.
+   - **One thing lifts it:** the user's own original `/speckit-specify` description has the word "performance" in it.
+     Nothing else does: not a word that means the same, not a slow program, not a skill or a doc, and not the word
+     turning up in something Claude wrote.
+   - **The ban is written down.** `spec.md`, `plan.md` and `tasks.md` each carry the line
+     `**Performance**: EXPRESSLY FORBIDDEN` from their template. It is the one place the word appears. It stays, whole,
+     through every step, and no drift check takes it out. Put it back where it is missing. Only when the user said the
+     word does it become `**Performance**: ASKED FOR (A1)`, naming the ask that says it.
+4. **Reading only part of a file is expressly forbidden.** Every file the work changes, relies on or says anything about, whether code, a skill, a doc, a
+   config or one of this feature's own artifacts, is read from its first line to its last before it is changed or spoken
+   of. Skimming, grep, `head`, `tail`, a range of lines, an excerpt and an agent's summary are not reading. A search only
+   finds which file to open, and then that file is read whole. A file too long for one read is read in parts to its end.
+   Completeness comes before saving tokens, every time. Never do half the job, and never say what a file holds, or that
+   it was read, when it wasn't read whole.
+5. **Asking for any of this is expressly forbidden.** The answer is always no. Don't ask, offer, suggest or propose it, and don't list it as an
+   option or a next step. If you do, the user reverts every change and starts a new session. Permission is only ever in
+   the user's own words, given without being asked. Do the work with what is here. If an ask can't be finished that way,
+   the report says plainly that it isn't finished, and stops there.
+
 ## Pre-Execution Checks
 
 **Check for extension hooks (before convergence)**:
@@ -63,8 +95,9 @@ You **MUST** consider the user input before proceeding (if not empty).
 ## Goal
 
 Close the gap between what a feature's specification, plan, and tasks call for and what the
-codebase currently implements. Read `spec.md`, `plan.md`, and `tasks.md` as the **sole
-source of intent** (with the constitution as governing constraints), assess the current
+codebase currently implements. Read `## What was asked` in `spec.md`, the user's own words, as the **sole
+source of intent**, with the rest of `spec.md`, `plan.md`, and `tasks.md` as the way it is carried out (and the
+constitution as governing constraints). Where they say more than the user asked, the user's words win. Assess the current
 state of the code, determine which requirements, acceptance criteria, plan decisions, and
 existing tasks are unmet, incomplete, or only partially satisfied, and **append each piece
 of remaining work as a new, traceable task** at the bottom of `tasks.md` so that
@@ -93,6 +126,39 @@ When the codebase already satisfies everything, the command MUST leave `tasks.md
 produces a corresponding remediation task. If the constitution is an unfilled template,
 skip constitution checks gracefully rather than failing.
 
+## Drift Check
+
+A separate agent checks what this step made against the user's own words. It never sees this session's reasons, and this session
+never checks itself in its place.
+
+`FEATURE_DIR/asked.md` holds those words: everything the user typed after `/speckit-specify`, and everything they have
+said about the feature since, word for word and nothing else. Add each new thing they say to its end as they say it. In
+a feature that has no `asked.md`, copy the **Input** line of `spec.md` into it first.
+
+1. **Before changing a file**, copy it as it is into `FEATURE_DIR/drift/converge/before/`, under its own path. That
+   includes files a bake or a command is about to write.
+2. **When the work is finished**, write `FEATURE_DIR/drift/converge/changes.diff`: the `diff -u` of every file the step
+   changed against its copy, and of every file it made against `/dev/null`. `git status` in core and in `games/` shows
+   any file you forgot. `asked.md` and `drift/` are never in it.
+3. **Launch the `speckit-drift-check` agent**, a new one every time, never a fork and never one that has already
+   answered. Its whole prompt is these three lines:
+
+   ```text
+   ASKED: <absolute path of asked.md>
+   TASK: Add to tasks.md the work that what the user asked for still needs.
+   CHANGES: <absolute path of changes.diff>
+   ```
+
+   Nothing is added to it: no reason, no summary, no background, and not the Hard Rules.
+4. **`VERDICT: PASS`**: the step is done.
+5. **`VERDICT: FAIL`**: undo everything the step did, then do it over from its start, without the rows marked DRIFT and
+   with the rows marked MISSING, and check it again. Never patch the failed work instead of undoing it, never argue with
+   the verdict, and never go on without a PASS.
+
+**Undoing** puts back the copy of each file the step changed, and removes each file it made, one at a time, by its exact
+name. Never a wildcard, never a whole folder, and never `git reset`, `git checkout`, `git restore`, `git clean` or
+`git stash`: the user's own uncommitted work is in the same folders.
+
 ## Execution Steps
 
 ### 1. Initialize Convergence Context
@@ -108,12 +174,13 @@ prerequisite command to run (`/speckit-specify` for a missing spec, `/speckit-pl
 `/speckit-tasks` for missing tasks). Do not produce partial output.
 For single quotes in args like "I'm Groot", use escape syntax: e.g 'I'\''m Groot' (or double-quote if possible: "I'm Groot").
 
-### 2. Load Artifacts (Progressive Disclosure)
+### 2. Load Artifacts
 
-Load only the minimal necessary context from each artifact:
+Read each artifact in full, then take from it:
 
 **From spec.md:**
 
+- What was asked, every ask in the user's words
 - Functional Requirements (FR-###)
 - Success Criteria (SC-###) — include only items requiring buildable work; exclude
   post-launch outcome metrics and business KPIs
@@ -145,7 +212,7 @@ Create an internal model (do not echo raw artifacts):
   impose buildable obligations.
 - **Code-scope map**: from the file paths named in `plan.md` and `tasks.md`, plus a keyword
   search for the concepts each requirement describes, derive the set of source files and
-  components in scope for assessment. Bound the assessment to these — do **not** infer
+  components in scope for assessment, and read every one of them in full. Bound the assessment to these — do **not** infer
   scope beyond what the artifacts define.
 
 ### 4. Assess the Codebase and Classify Findings
@@ -164,9 +231,9 @@ For each item in the intent inventory, inspect the current code in scope and pro
   acceptance criterion / plan decision.
 - **`contradicts`**: the code does something that conflicts with stated intent or a
   constitution MUST principle.
-- **`unrequested`**: the code contains work not called for by the spec, plan, or tasks
-  (surfaced for awareness — converge does **not** delete code, it only appends a task to
-  review/justify or remove it).
+- **`unrequested`**: this feature's work that no ask called for and no ask needs, even when the
+  spec, plan, or tasks call for it (converge does **not** delete code, it appends a task to
+  remove it completely). Never anything **Always allowed** in `.claude/agents/speckit-drift-check.md`.
 
 Each `Finding` records: a stable id, the `source-ref` it traces to, the `gap-type`, a
 severity, and a short human-readable description with the evidence (the file/area observed).
@@ -182,10 +249,9 @@ severity, and a short human-readable description with the evidence (the file/are
 - **CRITICAL**: violates a constitution MUST principle, or a `missing`/`contradicts` gap
   that blocks baseline functionality of a P1 user story.
 - **HIGH**: a `missing` or `partial` gap on a core functional requirement or acceptance
-  criterion.
-- **MEDIUM**: a `partial` gap on a secondary requirement, or an `unrequested` addition with
-  unclear justification.
-- **LOW**: minor partial gaps, polish, or low-risk `unrequested` additions.
+  criterion, or anything `unrequested`.
+- **MEDIUM**: a `partial` gap on a secondary requirement.
+- **LOW**: minor partial gaps.
 
 ### 6. Present the In-Session Findings Summary
 
@@ -218,7 +284,7 @@ Append to the **end** of `tasks.md`, per the append contract:
    zero-padded IDs `T{M+1:03d}, T{M+2:03d}, …`:
 
    ```markdown
-   - [ ] T042 <imperative description> per <source-ref> (<gap-type>)
+   - [ ] T042 <imperative description> per <source-ref> (<gap-type>) (<ask>)
    ```
 
    `<source-ref>` traces the task to its origin: e.g. `FR-003`, `SC-002`,
@@ -236,6 +302,8 @@ Append to the **end** of `tasks.md`, per the append contract:
 - Do **not** modify `tasks.md` at all — no empty phase header.
 - Report: **"✅ Converged — the implementation satisfies the spec, plan, and tasks."**
 - Include the summary counts of what was checked.
+
+**When tasks were appended, run the Drift Check** (above) on them. Nothing below happens until it passes.
 
 ### 8. Provide Next Actions (Handoff)
 

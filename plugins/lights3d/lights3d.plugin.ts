@@ -12,10 +12,12 @@
 //   grid     [across, up]: the cells the frame is cut into, across and up.
 //   slices   the cells along the view, from the camera's `near` to its `far`, each the same ratio
 //            deeper than the one before, so the cells near the eye are as shallow as they are wide.
-//   shadows  { atlas, tile, bias, normalBias, budget }, or none. A light's tiles are the same in both
+//   shadows  { atlas, tile, bias, normalBias, budget, step? }, or none. A light's tiles are the same in both
 //            atlases. Its still tiles are drawn once, when it is first given them, from every caster not
-//            marked moving, and kept as they are: nothing that moves after, the light or a caster, draws
-//            them again, so a light that moves keeps the still shadow it was first drawn with. Its moving
+//            marked moving, and kept: no caster that moves after draws them again, and a light that moves is
+//            shadowed by them from where it stood when they were drawn, until it has gone `step` metres, or a
+//            spot's or a rectangle's aim has a metre out, when all of them are drawn again from there. With no
+//            `step` a light keeps the still shadow it was first drawn with. Its moving
 //            tiles are drawn every frame from the casters marked moving alone, `userData.moving` true,
 //            which the plugin that moves a thing sets (anim on the bodies it poses and the props they
 //            hold, crowd3d on its crowds), every face of each light whose reach meets the sphere of one: a
@@ -71,7 +73,10 @@
 //            place facing its way, so a glowing thing, a moving or posed one too, lights where it is drawn.
 //            Rectangles light the standard and physical materials; the glow's cells every one that lights.
 //            Each number is read every frame. With no `areas`, a `RectAreaLight` is three's, as it was.
-//   mods     { glow }: the plugin that hands over what glows, `<glow>.lights3d.ts`, read with `areas.glow`.
+//   mods     { glow, still }: the plugin that hands over what glows, `<glow>.lights3d.ts`, read with `areas.glow`; and
+//            the plugins (a list) that say where what stands still has changed, `still(plugins)`, this frame's spheres of
+//            the world, none on a frame nothing did: each still tile whose view holds one is drawn again (world3d's,
+//            `world3d.lights3d.ts`: the place built, a room come into the draw, a door on its way).
 // Each time the scene is drawn, as three calls the scene's `onBeforeRender` with the camera it draws
 // through (render3d's own, and again for any other camera a pass draws the scene with), it:
 //   1. takes every visible `PointLight` and `SpotLight` of the scene (and, with `areas`, `RectAreaLight`) that is on a
@@ -97,7 +102,7 @@
 //      `decay`, a spot's cone (its direction from its `target` in view space, the cosine of its
 //      `angle` and of its `angle` less its `penumbra`), its first tile and how many it has (none for
 //      one with no shadow, or none given), its shadow's near and far, and its `shadow.bias` and
-//      `shadow.normalBias` added to the scene's, into the lights table, six texels a light, the fifth's last
+//      `shadow.normalBias` added to the scene's, and where its still tiles were drawn from, into the lights table, seven texels a light, the fifth's last
 //      number its kind (`lights3d.glsl.ts`, `TEXELS`; a rectangle's own numbers
 //      `lights3d.lights.ts`, `writeLights`). A point light's cone takes in every direction. A spot's `map` is not
 //      drawn.
@@ -124,7 +129,7 @@
 // put in a cell, counted once a cell, `cells`, the cells, `shadowed`, the lights given tiles, `tiles`,
 // the tiles they took, `redrawn`, the still tiles drawn the last frame, `moving`, the moving tiles drawn
 // the last frame, and `owed`, the still tiles the budget left for later frames. It needs render3d,
-// and is listed anywhere in `plugins`, after supershader3d where `mods.glow` names it: its work is done as the scene is
+// and is listed anywhere in `plugins`, with every plugin `mods` names (`provided`): its work is done as the scene is
 // drawn. `close` gives every light it took
 // its layers back, frees its tables and its atlas and gives the scene its hooks back. One of these per client, as render3d is.
 //
@@ -136,11 +141,13 @@
 //
 // Light maps. A point or spot light whose `userData.lightmap` is a number of 0 or more has its light baked into that
 // light map: on a fragment drawn by it (`lights3dLightmap`, a float every lit shader has, -1 at the start of the
-// lights, set by a splice before them, world3d's), the light is passed over; everywhere else it lights as any other.
+// lights, set by a splice before them, world3d's), the light is passed over, but for what moves in its light: how much of
+// it the moving atlas stops there is summed in `lights3dStopped`, which the light map's splice takes off the map's light,
+// so a person still casts the lamp's shadow on a wall it is baked into. Everywhere else it lights as any other.
 // Anything else in `userData.lightmap` is none.
 import type * as THREE from 'three'
 import type { Plugins } from '#engine/browser.ts'
-import { provided } from '#addons/scenemanager/scenemanager.addon.ts'
+import { modsOf, provided } from '#addons/scenemanager/scenemanager.addon.ts'
 import { lit, MATRIX, ROW, TEXELS } from './lights3d.glsl.ts'
 import { Haze } from './lights3d.fog.ts'
 import { isRect, tables, writeLights, type Built, type Ctx, type Light } from './lights3d.lights.ts'
@@ -154,13 +161,13 @@ export type { Areas } from './lights3d.areas.ts'
 export { fogNoise } from './lights3d.fog.ts'
 export { GLSL, prefiltered } from './lights3d.glsl.ts'
 
-export type Shadows = { atlas: number; tile: number; bias: number; normalBias: number; budget: number }
+export type Shadows = { atlas: number; tile: number; bias: number; normalBias: number; budget: number; step?: number }
 export type FogNoise = { size: number; layers: number; strength: number; wind: [number, number, number] }
 export type FogHeight = { floor: number; thinning: number }
 export type Fog = { density: number; colour: string; steps: number; g: number; far: number; resolution: number; blend: number; noise?: FogNoise; height?: FogHeight }
 export type Probe = { at: number[]; box: number[] }
 export type Probes = { size: number; intensity: number; near: number; far: number; refresh: number; places: Probe[] }
-export type Settings = { grid: [number, number]; slices: number; shadows?: Shadows; fog?: Fog; probes?: Probes; areas?: Areas; mods?: { glow?: string } }
+export type Settings = { grid: [number, number]; slices: number; shadows?: Shadows; fog?: Fog; probes?: Probes; areas?: Areas; mods?: { glow?: string; still?: string | string[] } }
 
 // Throws naming the first number of `s` it cannot cut the frame or the atlas by.
 function checked(s: Settings | undefined): Settings {
@@ -173,6 +180,7 @@ function checked(s: Settings | undefined): Settings {
     if (!whole(sh.atlas) || !whole(sh.tile)) throw new Error(`lights3d shadows atlas ${sh.atlas} and tile ${sh.tile} are not whole numbers above 0`)
     if (sh.atlas % sh.tile !== 0) throw new Error(`lights3d shadows atlas ${sh.atlas} is not a whole number of tiles of ${sh.tile}`)
     if (!(sh.bias >= 0) || !(sh.normalBias >= 0)) throw new Error(`lights3d shadows bias ${sh.bias} and normalBias ${sh.normalBias} are not numbers of 0 or more`)
+    if (sh.step !== undefined && !(sh.step > 0)) throw new Error(`lights3d shadows step ${sh.step} is not above 0`)
     if (!whole(sh.budget)) throw new Error(`lights3d shadows budget ${sh.budget} is not a whole number above 0`)
   }
   const f = s.fog
@@ -303,6 +311,7 @@ export function lights3d() {
       const c: Ctx = { built, uniforms, me, capturing: false, shadowing: false, areas: s.areas }
       ctx = c
       parts = { clusters: makeClusters(c), shadows: makeShadows(c) }
+      provided(plugins.wire.scene, 'lights3d', 'still')
       if (s.areas) {
         provided(plugins.wire.scene, 'lights3d', 'glow')
         parts.areas = makeAreas(c, s.areas)
@@ -358,6 +367,9 @@ export function lights3d() {
     },
   }
 
+  // Where what stands still has changed this frame, by every plugin `mods.still` names.
+  const stirred = (plugins: Plugins) => modsOf<(plugins: Plugins) => THREE.Sphere[]>(plugins.wire.scene.world ?? {}, 'lights3d', 'still').flatMap(f => f(plugins))
+
   // The scene drawn through `camera` into a target of `width` × `height`: its lights found (step 1), their shadows
   // (step 2, `lights3d.shadows.ts`), their records (step 3, `lights3d.lights.ts`) and their cells (step 4,
   // `lights3d.clusters.ts`), and the splice turned on.
@@ -387,9 +399,9 @@ export function lights3d() {
     }
     me.count = found.length
     // 2. the shadows
-    const given = parts!.shadows.shadows(renderer, camera, found)
+    const given = latest!.render3d.whole(() => parts!.shadows.shadows(renderer, camera, found, stirred(latest!)))
     // 3. their place in view space, reach, colour, fall off, cone and shadow
-    writeLights(c, camera, found, given, light => (areas ? areas.first(light) : -1), parts!.shadows.moved)
+    writeLights(c, camera, found, given, light => (areas ? areas.first(light) : -1), parts!.shadows.moved, parts!.shadows.stood)
     // 4. the cells each reaches
     parts!.clusters.cluster(camera, found, width, height)
     uniforms.uLights3dOn.value = 1

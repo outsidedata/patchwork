@@ -253,9 +253,11 @@ type Sight = (w: W, from: number[], to: number[]) => boolean
 type Shoot = (w: W, from: number[], dir: number[], far: number, opts: { skip: number[]; hurt: { damage: number; by: number } }) => Shot
 // A place of a route: [x, y, z], or it with the up of the ground there, or a shapes3d spline whose points
 // run from the place before to its end, with the up at its end.
-export type Leg = number[] | { at: number[]; normal: number[] } | { spline: { points: number[][] }; normal?: number[] }
+export type Leg = number[] | { at: number[]; normal?: number[]; door?: string } | { spline: { points: number[][] }; normal?: number[]; door?: string }
+// The `door` mod (Routes, above): seconds `me` waits before going through the door `name`, 0 to go now.
+type Door = (w: W, me: Row, name: string, time: number) => number
 type Router = (w: W, from: number[], to: number[], who: Row) => Leg[] | undefined
-export type Route = { points: Leg[]; leg: number; speed: number; clip: string }
+export type Route = { points: Leg[]; leg: number; speed: number; clip: string; held?: boolean }
 
 // What carries out an NPC's orders, and where a row of the kind stands.
 export type Body = {
@@ -320,8 +322,14 @@ const normalOf = (leg: Leg): number[] | undefined => (Array.isArray(leg) ? undef
 // A body walks a leg: along its spline where it is one and the body walks a course (crowd3d's); a body
 // moved step by step (walker's) walks to each of the spline's places in turn instead, one leg each, and
 // to each place without its up.
+const doorOf = (leg: Leg): string | undefined => (Array.isArray(leg) ? undefined : leg.door)
 const legsFor = (body: Body, legs: Leg[]): Leg[] =>
-  body.continuous ? legs : legs.flatMap(l => (Array.isArray(l) ? [l] : splined(l) ? l.spline.points.slice(1) : [l.at]))
+  body.continuous ? legs : legs.flatMap(l => {
+    const door = doorOf(l)
+    const ends: Leg[] = Array.isArray(l) ? [l] : splined(l) ? l.spline.points.slice(1) : [l.at]
+    if (door !== undefined) ends[ends.length - 1] = { at: endOf(ends[ends.length - 1]), door }
+    return ends
+  })
 const walkLeg = (me: Row, w: W, time: number, body: Body, leg: Leg, speed: number, clip: string) =>
   body.go(me, w, time, endOf(leg), speed, clip, throughOf(leg), normalOf(leg))
 
@@ -338,11 +346,27 @@ export function travel(me: Row, w: W, time: number, body: Body, to: number[], sp
 
 // `me`'s route on to its next place at `time`, from where the leg before ended: hands back what the
 // body's `go` hands back, or undefined when it was walking to its last.
+// A leg onto a place of a door from a place of the same door is the way through it: before it is walked the scene's
+// `door` mod (`world.npc3d.mods.door`, world3d's) is asked how long to wait, the door opened by it where it is shut.
+// Waiting, `me` stands where it is on its definition's `wait` clip, its route held at the leg before, its `until`
+// the end of the wait, when it asks again.
 function onward(me: Row, w: W, body: Body, time: number): number | undefined {
   const r: Route | null = me.data.route
   if (!r || r.leg >= r.points.length - 1) return undefined
   const leg = r.leg + 1
-  me.data.route = { ...r, leg }
+  const door = doorOf(r.points[leg])
+  const ask = door !== undefined && door === doorOf(r.points[r.leg]) ? mod<Door>(w.world, 'npc3d', 'door') : undefined
+  const wait = ask ? ask(w, me, door!, time) : 0
+  if (wait > 0) {
+    const clip: string | undefined = def(w, me.kind).wait
+    if (clip === undefined) throw new Error(`npc3d's ${me.kind} waits at the door ${door}, and its definition names no wait clip`)
+    if (body.moving(me)) body.halt(me, time)
+    body.stand(me, w, time, clip)
+    if (!r.held) me.data.route = { ...r, held: true }
+    me.data.until = time + wait
+    return me.data.until
+  }
+  me.data.route = { ...r, leg, held: false }
   return walkLeg(me, w, time, body, r.points[leg], r.speed, r.clip)
 }
 
@@ -420,9 +444,13 @@ export function walkerOn(groundFor: (me: Row, w: W) => Ground): Body {
     // clip's end the body goes `limp`, which anim draws no more and walker passes through.
     tick(me, w, dt, time, k) {
       const ground = groundFor(me, w)
+      let there = false
       if (me.data.goal) {
-        let there = seek(me, w, me.data.goal, k.arrive, ground, me.data.pace)
-        while (there && onward(me, w, body, time) !== undefined) there = seek(me, w, me.data.goal, k.arrive, ground, me.data.pace)
+        there = seek(me, w, me.data.goal, k.arrive, ground, me.data.pace)
+        while (there && onward(me, w, body, time) !== undefined && me.data.goal) there = seek(me, w, me.data.goal, k.arrive, ground, me.data.pace)
+      }
+      // held at a door (Routes, above) it stands, its goal let go, until the think at its `until`
+      if (me.data.goal) {
         const gap = math.hypot(me.data.goal[0] - me.data.pos[0], me.data.goal[1] - me.data.pos[2])
         const closing = me.data.gap === null ? Infinity : (me.data.gap - gap) / dt
         me.data.gap = gap
@@ -1068,7 +1096,7 @@ export const npc: Kind = {
       const ended = me.data.until > 0 && me.data.until <= time
       // A walk on a route that has got to a place before its last goes on to the next, from where and
       // when it got there: the walk is not over.
-      if (ended && body.moving(me)) {
+      if (ended && (body.moving(me) || me.data.route?.held)) {
         const next = onward(me, w, body, me.data.until)
         if (next !== undefined) {
           me.data.until = next

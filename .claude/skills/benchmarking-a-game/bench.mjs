@@ -52,7 +52,7 @@ const read = file => { try { return JSON.parse(fs.readFileSync(path.join(out, fi
 
 const index = { ...made('bench', { deep, playtest }), game, scenes: [] }
 const page = [...(playtest ? ['--playtest'] : []), '--settle', '5', '--out', out]
-// A scene with more of the address (`beats?beat=salvage`) has no ticks run: rules-profile.ts boots the
+// A scene with more of the address (`main?plant=monstera`) has no ticks run: rules-profile.ts boots the
 // scene on node with no page, and only the page reads the rest of the address.
 for (const at of scenes) {
   const s = label(at), page_only = at.includes('?')

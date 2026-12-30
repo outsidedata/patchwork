@@ -26,6 +26,8 @@
 //              and lighting nothing round them (`look.lights`, `box3dvehicle.plugin.ts`), and its
 //              headlights' beams are dark while its row's `lights` is off. Left out, every car lights
 //              as its look says, whatever its `lights`.
+//   gauges     true puts the tachometer and speedometer on the screen, and is all there is to give
+//              (`box3dvehicle.gauges.ts`).
 //   mods       below.
 // A Vehicle is the whole car, which the body, the wheels, the joints and the look are all made from:
 //   body      the chassis: a box `length` along x, `height` along y and `width` along z, centred on
@@ -240,6 +242,8 @@ export type Lights = {
   reverse: { glow: number; light: Lamp }
   parking?: { radius: number; depth: number; glow: number }
 }
+// The track each tyre leaves on the land, which the mod for particle3d lays as marks (`box3dvehicle.particle3d.ts`,
+// Tracks, where each number is told).
 export type Tracks = { colour: number; opacity: number; skid: number; slide: number; clear: number; step: number; life: number; max: number; lift: number }
 // A model drawn on the chassis in place of the body the look draws, or on a wheel row in place of the drawn
 // wheel, or at a wheel as its hub: the loader catalogue's `model` entry `asset`, its origin at `at` in the
@@ -333,6 +337,7 @@ export type Fleet = {
   vehicles: Record<string, Vehicle>
   hit?: { speed: number; damage: number }
   lightsOff?: boolean
+  gauges?: boolean
   mods?: { gravity?: string; land?: string; grip?: string; drag?: string; bodies?: string; strike?: string; sound?: string }
 }
 

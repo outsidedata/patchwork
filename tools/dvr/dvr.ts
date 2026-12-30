@@ -11,7 +11,9 @@
 //     drawn and photographed, and the photographs handed to ffmpeg as they come, so no frame is kept
 //     on disk unless asked.
 //       --take <name>       the take played back; the film is as long as the take unless told
-//       --script <path>     a module exporting `think(rows)` and/or `direct(film)` (dvr.page.ts)
+//       --script <path>     a module exporting `think(rows)`, `direct(film)` and/or `ready(film)` (dvr.page.ts)
+//       --with <path>       a JSON file, anywhere on disk, handed to the script as `film.with`: what
+//                           one script films this time (tools/dvr/scripts/shots.ts takes its shots so)
 //       --scale <s>         pixels per canvas pixel (1): a 1280×720 game at 3 is 3840×2160
 //       --ss <k>            drawn k times larger again and shrunk back with lanczos, to smooth edges (1)
 //       --fps <f>           frames a second (60)
@@ -21,7 +23,7 @@
 //                           or png (the frames alone) (mp4)
 //       --frames-too        keep every frame as a PNG beside the film
 //       --out <path>        the film's path, or the frames' folder (tools/dvr/out/…)
-//       --look <l>          dither3d's look: keep (the game's own blocks), sharp (dithered at the
+//       --look <l>          postprocess3d's dither: keep (the game's own blocks), sharp (dithered at the
 //                           film's full size), clean (no dither) (keep)
 //       --hud <on|off>      the ui plugin's canvas shown or hidden (on)
 //       --show              a visible Chrome window instead of a headless one
@@ -218,7 +220,7 @@ async function cook(folder: string, fps: number, format: keyof typeof FORMATS, o
 // ------------------------------------------------------------------ render
 
 type Options = {
-  take?: string; script?: string; scale: number; ss: number; fps: number; from: number
+  take?: string; script?: string; with?: string; scale: number; ss: number; fps: number; from: number
   seconds?: number; frames?: number; format: Format; framesToo: boolean; out?: string; show: boolean
   look: 'keep' | 'sharp' | 'clean'; hud: boolean
 }
@@ -265,6 +267,7 @@ async function render(game: string, o: Options) {
       if (Date.now() > deadline) throw new Error('the page did not boot in 120 s')
       await new Promise(r => setTimeout(r, 100))
     }
+    if (o.with) await evaluate(`dvr.give(${JSON.stringify(JSON.parse(await readFile(resolve(o.with), 'utf8')))})`)
     const info = await evaluate('({ width: dvr.width, height: dvr.height, frames: dvr.frames, dt: dvr.dt })') as { width: number; height: number; frames: number | null; dt: number }
     await page.send('Emulation.setDeviceMetricsOverride', { width: info.width, height: info.height, deviceScaleFactor: o.scale * o.ss, mobile: false })
 
@@ -289,7 +292,19 @@ async function render(game: string, o: Options) {
     let filming = 0
     for (let i = 0; i < first + count; i++) {
       const t0 = Date.now()
-      const r = await evaluate(`dvr.frame(${i})`) as { n: number; scene: string | null; differed: number }
+      let r = await evaluate(`dvr.frame(${i})`) as { n: number; scene: string | null; differed: number; ready: boolean }
+      // The script's `ready` holds the film's time: the same frame drawn again until it says yes on two
+      // draws running, so the draw photographed began with everything whole (a worker's rings land
+      // between draws, after the picture that was waiting on them).
+      const held = Date.now() + 120000
+      for (let was = r.ready, waited = false; !was || waited; ) {
+        if (errors.length) throw new Error(`the page threw on frame ${i}:\n${errors.join('\n')}`)
+        if (Date.now() > held) throw new Error(`frame ${i}: the script's ready still says no after 120 s`)
+        if (!was) await new Promise(ok => setTimeout(ok, 30))
+        r = await evaluate(`dvr.frame(${i}, true)`) as typeof r
+        waited = !(was && r.ready)
+        was = r.ready
+      }
       differed = r.differed
       if (errors.length) throw new Error(`the page threw on frame ${i}:\n${errors.join('\n')}`)
       if (i < first) continue
@@ -459,7 +474,7 @@ if (what === 'serve') {
   const scale = num(o, 'scale', 1)!, ss = num(o, 'ss', 1)!, fps = num(o, 'fps', 60)!
   if (!(scale > 0) || !(ss >= 1) || !(fps > 0)) throw new Error('--scale above 0, --ss 1 or more, --fps above 0')
   await render(rest[0], {
-    take: o.take as string | undefined, script: o.script as string | undefined, scale, ss, fps,
+    take: o.take as string | undefined, script: o.script as string | undefined, with: o.with as string | undefined, scale, ss, fps,
     from: num(o, 'from', 0)!, seconds: num(o, 'seconds'), frames: num(o, 'frames'),
     format: formatOf(o.format), framesToo: o['frames-too'] === true, out: o.out as string | undefined, show: o.show === true,
     look: lookOf(o.look),

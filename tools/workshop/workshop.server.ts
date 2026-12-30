@@ -67,6 +67,9 @@
 //   /tools/workshop/…    the workshop's own files by their repo path, `.ts` with its types stripped: the
 //                        hair and grass workshops' pages and the plugins beside them (`plugins/subjects/`,
 //                        `plugins/grounds/`).
+//   /crowd3d             the crowd workshop, `crowd3d.html` (`crowd3d.ts`): who the people of a game's world3d
+//                        places are and what each of them looks like doing each of their clips, each body alone
+//                        on an empty stage, no game running; it writes nothing.
 //   /views               the views page, `views.html` (`views.ts`): the effects file given by `--effects` on
 //                        the particle workshop's stage alone, which `yarn particle-views` takes pictures of.
 //   /library/characters/…   the library's rigged characters (`PATCHWORK_LIBRARY`, else ~/patchwork-library),
@@ -139,7 +142,8 @@
 //                              `{ "poses": { "<frame>": "<pose>" } }`, a pose a frame from 0. Hands
 //                              back what `GET /api/poses` gives of it.
 //   GET  /api/ui/<game>        the game's UI as the UI workshop draws it (`uiSummary`): its screens file,
-//                              and each scene with a `world.ui`, the file giving it and its definitions file.
+//                              and each scene with a `world.ui` or a plugin that states UI it draws itself,
+//                              the file giving its ui, its definitions file and those plugins' files.
 //   POST /api/ui/<game>        `{ edits: [{ file, path, value }] }`: each value set in place at `path` in
 //                              a scene's ui file or its definitions file (`scenes.ts`'s `set`), the
 //                              layout kept, every file written only once every edit applied. Hands back
@@ -189,6 +193,10 @@
 //                              taken out, the layout kept; every rig clip read by motion3d's `clipOf`, every
 //                              motion's clips found in its rig, and every fight3d number checked before any is
 //                              written (`fightSaving`). Hands back `written`.
+//   GET  /api/crowd3d/<game>   the game's peopled places (`crowdSummary`): each scene whose world3d place has a
+//                              crowd file in its catalogue, the crowd file as it is on disk, each body crowd3d
+//                              names with its catalogue entry, crowd3d's clips, and the scene's render3d prefab
+//                              and step.
 //   GET  /api/puppet3d/<game>  the game's puppet3d bodies as the puppet3d workshop draws them
 //                              (`puppetSummary`): each scene whose world lists puppet3d kinds, its kinds,
 //                              its definitions file and the url of it, its loader catalogue, its solvers'
@@ -264,6 +272,10 @@ const LOADED = fileURLToPath(new URL('./loaded.ts', import.meta.url))
 const transform = stripTypeScriptTypes as unknown as (code: string, options: { mode: 'transform'; sourceUrl: string }) => string
 
 type Json = any
+// Where a file that the effects file at `full` lists (`files`) is on disk: from that file's folder, or, a path that
+// starts with /, from the repo `root`, which the page fetches it from.
+export const listedAt = (root: string, full: string, rel: string) =>
+  rel.startsWith('/') ? path.join(root, rel) : path.resolve(path.dirname(full), rel)
 
 export function start({ port, root, packs: packsGiven, library, effects: effectsGiven, sheets: sheetsGiven }: {
   port: number; root: string; packs?: string; library?: string; effects?: string; sheets?: Record<string, string>
@@ -636,12 +648,14 @@ export function start({ port, root, packs: packsGiven, library, effects: effects
 
   // ---- the UI workshop ----
 
-  // The game's UI as the UI workshop draws it (`ui.ts`), from every scene that gives a `world.ui`:
+  // The game's UI as the UI workshop draws it (`ui.ts`), from every scene that gives a `world.ui` or lists
+  // a plugin that states UI it draws itself (`plugins/<p>/<p>.workshop.ts`):
   //   screens  the url of the game's screens file, `games/<game>/<game>.screens.ts`, or null when it
   //            has none: which scene its screens are drawn in, and each screen's states.
-  //   scenes   each scene with a `world.ui`, `{ name, ui, defs, world, engine }`: `ui` the repo path of
+  //   scenes   each of those scenes, `{ name, ui, defs, world, engine, workshop }`: `ui` the repo path of
   //            the file whose own `world` gives the ui (the scene's, its partial's, or the manager's),
-  //            which a save of a panel or a style writes; `defs` the repo path of its definitions file
+  //            which a save of a panel or a style writes, null with no `world.ui`; `workshop` the url of
+  //            that file of each plugin it lists that has one, by plugin; `defs` the repo path of its definitions file
   //            (`world.defs`'s catalogue entry), which a save of a word or a place writes, or null; `world`
   //            the scene's whole world as the game loads it; and `engine` its engine prefab (its width
   //            and height are the canvas the ui lays its panels on), and `store` its store prefab, the
@@ -649,7 +663,10 @@ export function start({ port, root, packs: packsGiven, library, effects: effects
   function uiSummary(game: string) {
     const managerFile = path.join(gamesDir, game, `${game}.scene.json`)
     const scenes = scenesOf(game)
-      .filter(s => s.scene.world?.ui)
+      .map(s => ({ ...s, workshop: Object.fromEntries(((s.scene.plugins ?? []) as string[])
+        .filter(p => fs.existsSync(path.join(root, 'plugins', p, `${p}.workshop.ts`)))
+        .map(p => [p, `/plugins/${p}/${p}.workshop.ts`])) }))
+      .filter(s => s.scene.world?.ui || Object.keys(s.workshop).length)
       .map(s => {
         const own = (f: string | undefined) => (f && fs.existsSync(f) ? read(f).world?.ui : undefined)
         const uiFile = own(s.file) ? s.file : own(s.partial) ? s.partial! : managerFile
@@ -657,11 +674,12 @@ export function start({ port, root, packs: packsGiven, library, effects: effects
         const defsUrl = typeof defsName === 'string' ? s.scene.world.loader?.assets?.[defsName]?.url : undefined
         return {
           name: s.name,
-          ui: path.relative(root, uiFile),
+          ui: s.scene.world.ui ? path.relative(root, uiFile) : null,
           defs: typeof defsUrl === 'string' ? fileOf(defsUrl) : null,
           world: s.scene.world,
           engine: s.scene.prefabs?.engine ?? {},
           store: s.scene.prefabs?.store ?? {},
+          workshop: s.workshop,
         }
       })
     const screens = path.join(gamesDir, game, `${game}.screens.ts`)
@@ -1069,6 +1087,29 @@ export function start({ port, root, packs: packsGiven, library, effects: effects
   //                   its repo path and the file as it is on disk: fight3d's numbers, `world.fight3d.kinds`
   //   striker         the fight3d kind the body's row is: the kind of `world.fight3d.kinds` that gives `strikes`
   //                   whose prefab is drawn as the motion3d kind (its `as`, else its name); absent when none is
+  // The game's peopled places as the crowd workshop opens them (`crowd3d.ts`).
+  //   scene     the scene
+  //   place     `world.world3d.place`
+  //   crowd     the crowd file (`<place>.crowd` of the catalogue), parsed
+  //   bodies    `{ <body>: <catalogue entry> }`: each body of `world.crowd3d.bodies`, the model it is drawn as
+  //   clips     `world.crowd3d.clips`
+  //   render3d  the scene's render3d prefab; dt its step
+  function crowdSummary(game: string) {
+    const places: Json[] = []
+    for (const s of scenesOf(game)) {
+      const w = s.scene.world ?? {}, place = w.world3d?.place
+      const url = typeof place === 'string' ? w.loader?.assets?.[`${place}.crowd`]?.url : undefined
+      if (typeof url !== 'string') continue
+      const full = inside(root, fileOf(url))
+      if (!full || !full.startsWith(gamesDir + path.sep) || !fs.existsSync(full)) throw new Error(`${s.name}'s crowd file ${url} is not on disk: bake the place (yarn bake ${game} ${s.name})`)
+      const bodies: Json = {}
+      for (const [body, key] of Object.entries((w.crowd3d?.bodies ?? {}) as Record<string, string>)) bodies[body] = w.loader?.assets?.[key] ?? null
+      places.push({ scene: s.name, place, crowd: read(full), bodies, clips: w.crowd3d?.clips ?? [], render3d: s.scene.prefabs?.render3d ?? {}, dt: s.scene.prefabs?.engine?.dt ?? 1 / 60 })
+    }
+    if (!places.length) throw new Error(`${game} has no scene whose world3d place has people (a <place>.crowd file in its catalogue)`)
+    return { game, places }
+  }
+
   function fightSummary(game: string) {
     const manager = path.join(gamesDir, game, `${game}.scene.json`)
     const repo = (f: string) => path.relative(root, f).split(path.sep).join('/')
@@ -1281,8 +1322,8 @@ export function start({ port, root, packs: packsGiven, library, effects: effects
   //             their glbs, sidecars and the looks file in the catalogue too) when the scene lists both, so a
   //             layer's `item` word is drawn, and
   //             `lights3d` when the scene lists lights3d, which draws an effect's `lamp`, and
-  //             `dither3d` when the scene lists dither3d, so the stage draws the frame as the game does.
-  //   plugins   the plugins the stage lists, in the scene's order: particle3d, lights3d, dither3d and
+  //             `postprocess3d` when the scene lists postprocess3d, so the stage draws the frame as the game does.
+  //   plugins   the plugins the stage lists, in the scene's order: particle3d, lights3d, postprocess3d and
   //             skydome3d when the scene lists them, render3d.
   //   render3d  the scene's render3d prefab, so the tone, the exposure and the bloom are the game's.
   //   sky       the scene's skydome3d row's prefab, when the scene lists skydome3d (`world.skydome3d`
@@ -1342,11 +1383,11 @@ export function start({ port, root, packs: packsGiven, library, effects: effects
       const itemed = lists.includes('item3d') && lists.includes('supershader3d') && !!w.item3d?.items && typeof w.supershader3d?.looks === 'string'
       const itemKeys = new Set<string>(itemed ? [w.supershader3d.looks, ...Object.values(w.item3d.items as Record<string, { glb: string; file: string }>).flatMap(i => [i.glb, i.file])] : [])
       const sheets = Object.fromEntries(Object.entries((w.loader.assets ?? {}) as Record<string, Json>).filter(([k, e]) => e.type === 'sheet' || k === key || (landed && k === w.terrain3d.field) || itemKeys.has(k)))
-      const plugins = lists.filter(p => p === 'particle3d' || p === 'instances3d' || p === 'lights3d' || p === 'dither3d' || p === 'skydome3d' || p === 'render3d' || (itemed && (p === 'supershader3d' || p === 'item3d')))
+      const plugins = lists.filter(p => p === 'particle3d' || p === 'instances3d' || p === 'lights3d' || p === 'postprocess3d' || p === 'skydome3d' || p === 'render3d' || (itemed && (p === 'supershader3d' || p === 'item3d')))
       const effects = read(full)
       files.set(file, {
         file, key, scenes: [s.name], effects, listed: listedOf(full, effects),
-        world: { particle3d: w.particle3d, loader: { ...w.loader, assets: sheets }, ...(landed ? { terrain3d: { field: w.terrain3d.field, rings: w.terrain3d.rings } } : {}), ...(itemed ? { supershader3d: w.supershader3d, item3d: { items: w.item3d.items } } : {}), ...(plugins.includes('instances3d') ? { instances3d: w.instances3d } : {}), ...(plugins.includes('lights3d') ? { lights3d: w.lights3d } : {}), ...(plugins.includes('dither3d') ? { dither3d: w.dither3d } : {}), ...(plugins.includes('skydome3d') ? { skydome3d: w.skydome3d } : {}), ...(w.shipped ? { shipped: w.shipped } : {}) },
+        world: { particle3d: w.particle3d, loader: { ...w.loader, assets: sheets }, ...(landed ? { terrain3d: { field: w.terrain3d.field, rings: w.terrain3d.rings } } : {}), ...(itemed ? { supershader3d: w.supershader3d, item3d: { items: w.item3d.items } } : {}), ...(plugins.includes('instances3d') ? { instances3d: w.instances3d } : {}), ...(plugins.includes('lights3d') ? { lights3d: w.lights3d } : {}), ...(plugins.includes('postprocess3d') ? { postprocess3d: w.postprocess3d } : {}), ...(plugins.includes('skydome3d') ? { skydome3d: w.skydome3d } : {}), ...(w.shipped ? { shipped: w.shipped } : {}) },
         plugins, render3d: s.scene.prefabs?.render3d ?? {}, ...(plugins.includes('skydome3d') ? { sky: s.scene.prefabs?.skydome3d } : {}), dt: s.scene.prefabs?.engine?.dt ?? 1 / 60,
         thrown: read(STAGE).thrown,
         ui3d: ui3d ? [ui3d] : [],
@@ -1370,10 +1411,10 @@ export function start({ port, root, packs: packsGiven, library, effects: effects
   // A file an effects file lists (`files`): its path as the page names it (`label`), where it is, and
   // the file as it is on disk.
   type Listed = { file: string; full: string; effects: Json }
-  // Each file the effects file at `full`, read as `effects`, lists, from its folder, in its order.
+  // Each file the effects file at `full`, read as `effects`, lists, in its order.
   function listedOf(full: string, effects: Json): Listed[] {
     return ((effects.files ?? []) as string[]).map(rel => {
-      const at = path.resolve(path.dirname(full), rel)
+      const at = listedAt(root, full, rel)
       if (!fs.existsSync(at)) throw new Error(`${label(full)} lists ${rel}, which is no file`)
       return { file: label(at), full: at, effects: read(at) }
     })
@@ -1704,6 +1745,7 @@ export function start({ port, root, packs: packsGiven, library, effects: effects
       if (p === '/item3d') return file(res, path.join(here, 'item3d.html'))
       if (p === '/guns3d') return file(res, path.join(here, 'guns3d.html'))
       if (p === '/fight3d') return file(res, path.join(here, 'fight3d.html'))
+      if (p === '/crowd3d') return file(res, path.join(here, 'crowd3d.html'))
       if (p === '/views') return file(res, path.join(here, 'views.html'))
       if (parts[0] === 'library' && parts[1] === 'characters') {
         const full = inside(characters, parts.slice(2).join('/'))
@@ -1996,6 +2038,9 @@ export function start({ port, root, packs: packsGiven, library, effects: effects
             const b = await body(req)
             try { return send(res, 200, gunsSaving(parts[2], b)) } catch (e) { return send(res, 400, { error: (e as Error).message }) }
           }
+        }
+        if (parts[1] === 'crowd3d' && parts.length === 3 && req.method === 'GET') {
+          try { return send(res, 200, crowdSummary(parts[2])) } catch (e) { return send(res, 404, { error: (e as Error).message }) }
         }
         if (parts[1] === 'fight3d' && parts.length === 3) {
           if (req.method === 'GET') {

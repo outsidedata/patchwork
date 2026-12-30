@@ -13,15 +13,15 @@ The facts live in the headers of these files; this skill is the map of how they 
 
 ## The words
 
-Use these words with Bill and in every header, doc and UI label of the workshop; `tools/workshop/README.md`
+Use these words with the user and in every header, doc and UI label of the workshop; `tools/workshop/README.md`
 holds the same list for a person.
 
 - **body**: a character the game animates. **prop**: a model a body holds and carries (a rifle); its
   mount points (`stock`, `grip`, `support`) are where it is held.
-- **machine**: a model a body gets onto or into and works (a jimmy, a car, a tractor); the body moves
+- **machine**: a model a body gets onto or into and works (a digger, a car, a tractor); the body moves
   with it, not it with the body.
 - **point**: an empty on a model, a place in its own frame.
-- **interaction**: a body doing one thing with a machine, start to finish (boarding a jimmy, getting
+- **interaction**: a body doing one thing with a machine, start to finish (boarding a digger, getting
   into a car, climbing onto a tractor): a list of **steps** played in order.
 - **step**: one part of an interaction, tuned on its own, pairing a **clip** (swappable for any
   other, pack clips included), an **anchor** (`at`, the machine's point the body stands at the whole
@@ -31,11 +31,11 @@ holds the same list for a person.
 - **tuning a step**: choosing its clip and moving its anchor and IK targets while it plays, with
   nothing of another step, or of the machine's own frames, in reach.
 
-The pattern is general, not one game's: it is the top-level `plugins/interact` (its header is the
-file format and the functions), and mech's jimmy boarding is the first interaction; cars and farm
-machinery are the same shape. The jimmy's boarding (`games/mech/assets/jimmy.board.interaction.json`)
-is climb (at `board`, knelt), sit (at `edge`, knelt) and seated (at `seat`, holding, standing,
-hands on `gripL`/`gripR`, feet on `footL`/`footR`).
+The pattern is general, not one game's: it is the top-level `plugins/interact`, whose header is the
+file format and the functions. An interaction's file is `<machine>.<interaction>.interaction.json` beside
+the machine's model. Boarding a digger would be three steps: climb (at `board`, knelt), sit (at `edge`,
+knelt) and seated (at `seat`, holding, standing, hands on `gripL`/`gripR`, feet on `footL`/`footR`). No
+demo has an interaction.
 
 | File | What it is |
 |---|---|
@@ -83,15 +83,14 @@ and `yarn vitest run plugins/box3dvehicle/box3dvehicle.plugin.test.ts plugins/bo
   `type: "json"` entry whose file is a solids model, `paints` and `parts` (`type: "solids"`), across
   the scenes, each with its `file` (repo path). A solids model also carries `named`, how the game
   finds it: `by: "solids"` for a kind of `world.solids.kinds`, `by: "defs"` for a string at a `model`
-  key of a definition in `world.defs` (`strider.model`, `strider.cabin.model`); and `stand`, how the
+  key of a definition in `world.defs` (`digger.model`, `digger.cabin.model`); and `stand`, how the
   page draws it as the game does: a still row of the kind, drawn by the solids plugin or by the
   scene's own plugins that draw solids models (a shipped plugin whose `.plugin.ts` calls
   `.solids.meshes(`), each one's `world.<p>` with its mods kept only among them.
 - **Bodies**: every kind of `world.anim.kinds`: its model, its rig, its `props` (what it holds).
 - **IK**: `world.ik3d.kinds.<body>`.
 - **Interactions**: every interaction of `world.interact.kinds`, from the first scene that builds its
-  machine with a `fit` (an actor whose `is` is the machine's kind or with a field naming it, as mech's
-  `start` names its `mech`), else the first that has it: its machine's kind and name, its catalogue
+  machine with a `fit` (an actor whose `is` is the machine's kind or with a field naming it), else the first that has it: its machine's kind and name, its catalogue
   key, url and file, its `body`, that `fit`, `poses` (the machine definition's
   `interact.<name>`, `{ <step>: { <field>: value } }`) and `mods` (`world.interact.mods`).
 - **Vehicles**: every vehicle of `world.box3dvehicle.vehicles` in a scene that lists `box3dvehicle`
@@ -100,8 +99,8 @@ and `yarn vitest run plugins/box3dvehicle/box3dvehicle.plugin.test.ts plugins/bo
   `files` (for each scene that has it, the first of its own file, its partial and the manager whose
   own `world` gives `box3dvehicle`, when that fleet has the vehicle's look: the files a save writes),
   `model` (its look's model key, or null for a look drawn in code), and how the page draws it:
-  `plugins` (`box3dvehicle`, and `particle3d` when the scene lists it and the look has an exhaust or
-  dust) and their `world` (the fleet with this vehicle alone and no `mods`, so no gravity and no land,
+  `plugins` (`box3dvehicle`, and `particle3d` when the scene lists it and `world.particle3d.attach`
+  names an effect) and their `world` (the fleet with this vehicle alone and no `mods`, so no gravity and no land,
   and the scene's `world.particle3d`).
 - **Drift**: a body whose anim kind or IK differs between scenes is flagged with the scenes that
   differ. The page shows the first scene's numbers; a save writes every scene.
@@ -122,10 +121,9 @@ A **solids model** is drawn on a stand-in scene of its own (`drawn.ts`): the loa
 plugin, the game's own plugins that draw solids models (imported from `games/<game>/plugins/<p>/` as
 `shipped` imports them, their mods loaded by `prepare`), render3d, and one still row of the kind
 (`pos` 0, `yaw` 0, `vel` 0, `heading` 0, `kneel` 0). A drawer that throws on that row's first frame is let go of
-and named in the hud (mech's mount3d does: a still strider has no `modules`). The strider is drawn
-by legs3d, standing on its legs as the game stands it; a structure by base, its `standing` shown; a
-module or the cockpit, which no plugin draws on a lone row, is hung by the page from solids' own
-`meshes` and `lights`, its parts in pieces at the origin as mount3d and interior3d hang them. The page
+and named in the hud (one that draws the kind only by fields of the game's own, which the still row has
+not). A model no plugin draws on a lone row (a module, a cabin) is hung by the page from solids' own
+`meshes` and `lights`, its parts in pieces at the origin. The page
 finds each node's group and each mesh's node and paint in the drawing by the order every drawer
 hangs them (nodes in model order before meshes; a node's meshes one per paint in the order its parts
 name them). An edit is written into the loader's copy of the model (`written`), so the game's own
@@ -142,20 +140,24 @@ the first fitted model that has it, else the machine's own, as interact's point 
 sets a module's point in its module's frame, read off the empty's drawn object (interact's `object`
 mod).
 
-A **vehicle** (drive's cars) is the other kind of machine, on a stand-in scene of its own
-(`buildCar` in `workshop.ts`): the loader, core's real box3dvehicle page plugin (and particle3d for
-an exhaust), and, in an interaction, anim, interact and ik3d, then render3d, in the order
+A **vehicle** (a car of box3dvehicle's fleet) is the other kind of machine, on a stand-in scene of its own
+(`buildCar` in `workshop.ts`): the loader, core's real box3dvehicle page plugin (and particle3d where
+the scene attaches effects), and, in an interaction, anim, interact and ik3d, then render3d, in the order
 `loader, box3dvehicle, particle3d, anim, interact, ik3d, render3d`. Its rows are still: the car row
 (1) naming the vehicle, its `steer` the panel's steer field; the body (2); the chassis row (3) at
 `[0, standing(v), 0]` unturned; a wheel row (4 on) per corner at `wheelAt(corner, sag)` on it, still
 (box3dvehicle's own `standing`, `corners` and `wheelAt`, as its `build` places a car's parts). The
-body is placed by interact's own `advance` as for the jimmy, through box3dvehicle's point mod. Its
+body is placed by interact's own `advance` as for a solids machine, through box3dvehicle's point mod. Its
 points are its look's `points`, kept under the key `vehicle:<name>` beside the solids models' files
 and read and written through `/api/vehicle`; each edit is put in the stand-in's fleet, so box3dvehicle
 draws the car again with it that frame. The dots sit on the empties box3dvehicle draws (`point`),
 which ride the steering wheel as it turns; the gizmo sets a point in that empty's frame less its own
 place and turn (the chassis's, or the turned wheel's for a `steer` point), the same `moduleFrame` as a
 module's empty. A vehicle has no notes.
+
+No demo's car gives `points`. For a body to drive one, a game adds them to the car's look, say `seat`,
+`footL` and `footR` on the chassis and `gripL` and `gripR` with `part: 'steer'`, and the interactions
+(`enter`, `sit`, `exit`) to `world.interact.kinds.box3dvehicle`, and tunes them here.
 
 ## A game's moves
 
@@ -181,21 +183,20 @@ kept. `?game=<game>&move=<name>&step=<n>` opens one.
 
 - **Nodes**, `{ <name>: { parent?, at, turn?, mirror? } }`: frames, `at` metres in the parent's frame,
   `turn` [rx, ry] radians about x then y (three's `'ZYX'` with z 0). A node no part hangs in is a
-  frame alone: a mount (the strider's `L1`…`B2`, where mount3d hangs a module), `eye`, a crate hook.
-  legs3d throws on a `turn` given to a node it poses (body, torso, hips, knees, feet).
+  frame alone: a mount (where the game hangs a module), `eye`, a crate hook.
 - **Empties**, `{ <name>: [x, y, z] | { at, part?, turn? } }`: points, a module's `muzzle`; one with
-  a `part` rides that piece (the seat's grips on its sticks), moved here by its `at`; one with a `turn`
-  (a quaternion, as a glb's empty holds) is drawn turned by mount3d, and ik3d turns a hand or foot bent
-  onto it to that turn. The page turns an empty with Rotate or the three turn fields (degrees, XYZ, as
+  a `part` rides that piece where the game turns it (a seat's grips on its sticks), moved here by its
+  `at`; one with a `turn` (a quaternion, as a glb's empty holds) is turned by it, and ik3d turns a hand
+  or foot bent onto it to that turn. The page turns an empty with Rotate or the three turn fields (degrees, XYZ, as
   a glb's point), written by `/api/frames`'s `turns`.
 - These are its attachment points; a `stock`/`grip`/`support` on a solids model would be a node of
   those names (a frame with a turn, as a glb empty has). Nothing reads them yet: no body can hold a
   solids model (below).
-- **Fitting one on a body is not built**: anim's `props` hang `plugins.loader.model(name)`, which is
-  a `type: "model"` (glb) entry only, and ik3d reaches points on anim's prop roots. Holding a solids
-  model needs anim and solids expanded (anim taking a prop's object from a mod, a `solids.anim.ts`
-  handing a solids model's drawing, its nodes named), which waits on the yes of the person you are
-  working for (`prime-directive`, Core is not touched).
+- **Fitting one on a body is not built**: anim's `props` hang a loader `model` (a glb), or, for a prop that
+  names an `item` in place of a `model`, what the plugin named in `world.anim.mods.props` makes (item3d's
+  kit items). No plugin hands anim a solids model that way: there is no `solids.anim.ts`. Holding one needs
+  that mod, handing a solids model's drawing with its nodes named, so ik3d finds its points on anim's prop
+  roots, which waits on the yes of the person you are working for (`prime-directive`, Core is not touched).
 
 ## What a prop carries, and what a game carries
 
@@ -254,8 +255,8 @@ still loading is waited for. Every Mixamo skeleton copy gets the solved turns.
   and empties: Move/Rotate or the fields (a node's `turn` about x and y alone, in degrees, saved as
   radians; an empty's about x, y and z, saved as a quaternion); **Add** makes a node hung from the chosen node (an empty in a model with no
   nodes); **Save to game** writes them into the json in place; **Revert** drops them.
-- **A machine with interactions** (in mech, the jimmy; in drive, `vehicle · jeep`, `vehicle · cart`,
-  `vehicle · truck`, listed after the models, `&vehicle=<name>` in the url): **model** (a vehicle's
+- **A machine with interactions** (a solids model, or a car, `vehicle · <name>`,
+  listed after the models, `&vehicle=<name>` in the url): **model** (a vehicle's
   **vehicle**, the car alone with every point of its look) and a button per interaction, then
   its steps. Choosing a step builds the scene for it alone and frames the machine and body. The
   targets are the step's points alone (`at` and each limb's `target`), drawn as dots where
@@ -269,7 +270,7 @@ still loading is waited for. Every Mixamo skeleton copy gets the solved turns.
   the car row's `steer`, not saved): the wheel turns by it times the look's `lock`, and the hands
   bent onto its grips follow.
 - **Notes**: click the model, type, ⌘↩. Kept in `<stem>.notes.json` beside the model's file (the glb,
-  or the solids json: `strider.model.notes.json`) with the point in the model's frame, mesh and
+  or the solids json: `digger.model.notes.json`) with the point in the model's frame, mesh and
   material (a solids model's: node and paint) and camera; a card puts the camera back; Claude marks
   them fixed with a reply (PATCH `/api/notes/<n>?file=<path>` with `status`, `reply`).
 - **Bring…**: a glb model of another game copied into this one (`games/<game>/assets/<file>.glb`), a
@@ -335,38 +336,10 @@ one), `GET /api/events` (SSE
 ## Rules that hold
 
 - Scenes are edited only through `scenes.ts`: in place, layout kept. Saving numbers that are already
-  there writes nothing (checked against mech's real scenes, and every point of drive's three vehicles
-  through `points`).
+  there writes nothing.
 - Solids models are edited only through `solids.ts`: each node on its own line, compact or spaced as
-  the file is. Setting every node and empty of all 27 of mech's solids models to its own value writes
-  every file byte for byte as it was.
+  the file is. Setting a node or an empty to its own value writes the file byte for byte as it was.
 - No game imports the workshop. It never changes how a game draws, only the game's files. It is the
   tool for props.
 - `games/` is its own repo: a save changes files there, committed with `git -C games`.
 - Never scan the disk for textures or clips: only the packs folder above, and only on request.
-
-## Mech, as it stands
-
-The raider rifle (`games/mech/assets/raiders/rifle.glb`) has `stock`, `grip`, `support`, `muzzle`.
-xbot and ybot both hold it by ik3d in all five scenes that draw them (training, defense, night,
-highlands, gym), anchored at `RightShoulder`, elbows posed `[-1,-1,0]` and `[1,-1,0]`.
-
-The jimmy (`jimmy-model`) has the `board` interaction: climb at its own `board` empty, sit at the
-seat's `edge`, seated at `seat` with hands and feet on the seat's grips and pedals, fitted
-as salvage's start fits it (`S1: seat`, `B1`/`B2: shield`).
-
-## Drive, as it stands
-
-Every car of `games/vehicles` (the jeep, the cart, the truck, the UTV and the rover) is a pro-ng kit model
-from the library, its body rigged and its wheels models of their own (`look.model`, `look.wheel`, `look.rig`,
-`pro-ng/kit/modern/vehicles/BOX3DVEHICLE.md`), in `world.box3dvehicle.vehicles.<car>.look` of
-`games/vehicles/vehicles.scene.json` (the manager; road, stylized, desert and gym inherit it). Its looks give no
-`points` and its scenes list no `interact`, so no body gets into one there: a car's `seat`, `footL`, `footR`
-on the chassis and `gripL`, `gripR` riding `steer` (the model's `steer wheel` node), with
-`world.interact.kinds.box3dvehicle`'s `enter`, `sit` and `exit`, are what a game adds for a body to drive
-one, tuned in the workshop.
-
-Mech's 34 solids models: strider, jimmy and lifter (legs3d, by `<kind>.model`); depot, hq, hangar,
-pad, yard, crate and dropship; 20 modules, the seat among them (`<module>.model`, hung by the page;
-their points are `empties`); and the four `socket-*` models, which nothing names. Shooter, sunrace and paladin have
-none: their `"solids"` mods are lod3d's collision solids, not this plugin.

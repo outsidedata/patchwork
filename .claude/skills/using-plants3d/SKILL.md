@@ -29,13 +29,13 @@ the plant. Every time:
    as it ages, so the leaves make the shape.
 2. **Write that plant's rules from that description alone.** Never start from another plant's rules.
 3. **Never call a plant done, or say plants3d can make a plant, until it has been drawn** in `dev.html`
-   (`?plant=<name>&age=<days>`) young and old, through its seasons (its states) and after a cut, and it matches the
+   (`?scene=main&plant=<name>&age=<days>`) young and old, through its seasons (its states) and after a cut, and it matches the
    description. Running and passing a test is not done.
 
 ## There is no data about real plants
 
 No flora, paper, table, dataset or measured photograph will give a plant's numbers: how long, how thick,
-how fast, which angle, which day. None will ever be found. Never search for one, ask Bill for one, or
+how fast, which angle, which day. None will ever be found. Never search for one, ask the user for one, or
 wait on one. Every number in a sheet is chosen by whoever writes it, by eye, and changed until the drawn
 plant looks right. Never write that a number came from a real plant, and never treat a chosen number as
 a problem. Chosen is not random: each number is one value in the sheet, never a range rolled by dice.
@@ -97,8 +97,8 @@ wires. What it taught:
 
 A plant need not start from its seed in the game. `yarn grow-plant <scene.json> <plant> <age> <out.json>` grows it
 outside the game: it reads the scene's plant sheet and atlas, the one plant actor of `<plant>` (grown where it
-stands), and the shapes it meets off the scene's actors, and writes `{ plant, age, next, str }`, the grown string as
-plain json. The scene lists the file in its catalogue as a `json` entry, `preload`ed, and the plant row names it as
+stands), and the shapes it meets off the scene's actors, and writes `{ plant, age, next, str, counts }`, the grown string and
+the plant's counts as plain json. The scene lists the file in its catalogue as a `json` entry, `preload`ed, and the plant row names it as
 `grown` with `age` and `planted` at the file's age. The game then grows nothing at that age, and grows on from the
 file as from any plant: G grows it, P prunes it, R replants it at `planted`. A tend before the file's age throws.
 
@@ -164,8 +164,8 @@ file as from any plant: G grows it, P prunes it, R replants it at `planted`. A t
 - **Flat sprays seen edge-on read as bare.** The spruce's sprays laid in their branch's plane (`face:
   'turtle'`) were full from above and thin lines at eye level. `crossed: 2` on the spray sets stands a
   second copy across each, so a branch reads as foliage from every side.
-- **Check the description against what its jobs can do.** A cut takes what lies past the next stem piece
-  on the axis of the stem piece it is given at. A strawberry leaf has no stem piece past it, so a leaf
+- **Check the description against what its jobs can do.** A cut takes the next stem piece on the axis
+  of the stem piece it is given at, and everything past it. A strawberry leaf has no stem piece past it, so a leaf
   can't be cut off; it is plucked instead.
 
 ## What the hand can do
@@ -175,10 +175,11 @@ of the scene, and the row keeps it all, so the plant is the same wherever and ho
 
 - **Jobs are words.** The sheet's `jobs` lists each job word every plant takes. Each is given at a kind of
   part, as the plant draws it, so it can only land on a part the plant grows: a cut at a stem piece takes
-  away what lies past the next stem piece on its axis and leaves the plant's stump; a pluck at a card takes
+  away the next stem piece on its axis and everything past it, and leaves the plant's stump there; a pluck at a card takes
   that leaf, flower or fruit; a pinch at a stem piece turns the growing tip on its axis into what the
-  plant's growth word says (the grapevine's branches in two, the others stop); a tie at a stem piece holds
-  it to a shape within the tie's `cling` and stops it drooping.
+  plant's growth word says (the grapevine's branches in two, the others stop), and is refused where that
+  word names no tips (`bulb`, `shuttlecock`, `pips`, `rings`, `crown`); a tie at a stem piece holds it to
+  a shape within the tie's `cling` and takes away its `down`, but not its `bend`.
 - **A row's `tends` is every job given**, `{ job, id, age }`, applied after the step at that age. A game
   gives one with `tend(me, w, job, id)`, and asks first with `refusal`, which says why one can't be given.
 - **The page hands the map.** `parts(row)` is every drawn part that can take a job and where it is,
@@ -219,8 +220,10 @@ psychic crystals.
 - **Counts carry.** A grown file and `layout` carry the plant's `counts`; a cutting starts with its parent's.
   `layout` and the page's `states(row)` give the states the plant is in.
 
-The needs scene of demo_plants3d (`dev.html?scene=needs`) has a test plant for each of these, and
-`needs.sim.test.ts` proves each.
+The needs scene of demo_plants3d (`dev.html?scene=needs`) has test plants for the weaknesses and
+for every state above but `dormant`, which no plant in the sheet has, and `needs.sim.test.ts` proves how
+they are worn down, come back, flower and fruit. A words mod's `reckon` is proven in
+`plugins/plants3d/plants3d.states.test.ts`.
 
 ## Badges over a plant
 
@@ -232,7 +235,8 @@ overwatered at once shows both.
   symbol), baked by the bake's `items` tool from the game's items sheet (`Radius` is their size) and drawn by
   item3d. A new state or weakness gets its badge made there, added to the items sheet and to the scene's list.
 - **The scene says which badge is which name**: `world.plants3d.badges` `{ items: { <name>: <item> }, over,
-  spacing }`, the row in `items`' order, and `world.plants3d.mods.badges: 'item3d'` (`item3d.plants3d.ts`). The
+  spacing, across }`, the row in `items`' order, `across` the badges in a line before the next line starts
+  above it (it has no default), and `world.plants3d.mods.badges: 'item3d'` (`item3d.plants3d.ts`). The
   scene lists supershader3d and item3d before plants3d. plants3d knows no name; a name not in `items` shows
   nothing.
 - demo_plants3d's needs scene has all twenty: its bake (`assets/demo_plants3d.bake.ts`) builds them and writes
@@ -248,7 +252,7 @@ came out blue-teal from the words "a slightly blue cast", and were made again.
 
 ## Looking at it
 
-`dev.html?plant=<name>&age=<days>`, then set the seat's `player` row on `window.__scenes.get('main')`
+`dev.html?scene=main&plant=<name>&age=<days>`, then set the seat's `player` row on `window.__scenes.get('main')`
 (`pos` near the ground, `look { yaw, pitch, dist }`) to frame a small plant; the start frames a plant a
 metre tall. Shoot from the side, from above and at eye level. Whether a job, a cutting, a stake or a move
 does what it should is never checked in Chrome: boot the scene on node, drive a seat through its acts and read

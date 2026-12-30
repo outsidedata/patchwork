@@ -56,6 +56,11 @@
 //            with a field of view of `fov` degrees, the ui's `scope` draws the scope's ring over the screen, and the
 //            round's line is the one it is handed, which goes through the middle of the view. The page reads it
 //            through `view(read)`, `{ fov, k }`, `k` the gun's `scoped`.
+//   hip      spread: `{ degrees }`: the cone a gun fired off its sights adds: the round's way turned by a roll within a
+//            cone `degrees` across, less the share the holder is down the sights (the gun's `sighted`, its sights
+//            word's), so down the sights it adds none. Each roll is two of the scene's die, as hitscan3d's `cone`
+//            rolls. `degrees` is the cone it adds now. A gun with no sights word that keeps `sighted` throws.
+import * as math from '#plugins/math/math.sim.ts'
 import { sight as sightLine, type Behavior, type Ctx, type Gun, type Line, type Read } from './guns3d.sim.ts'
 
 type Mode = { name: string; rounds: number | null; move: string; clip: string }
@@ -264,4 +269,28 @@ const scope: Behavior = {
   view: (r: Read) => ({ fov: r.numbers.fov as number, k: r.gun.scoped as number }),
 }
 
-export const behaviors = () => ({ select, hold, spin, charge, cycle, steady, salvo, box, none, magazine, tube, sight, scope })
+// Any unit way square to `d`.
+function across(d: number[]): number[] {
+  const a = Math.abs(d[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]
+  const x = [d[1] * a[2] - d[2] * a[1], d[2] * a[0] - d[0] * a[2], d[0] * a[1] - d[1] * a[0]]
+  const l = Math.hypot(x[0], x[1], x[2])
+  return [x[0] / l, x[1] / l, x[2] / l]
+}
+
+const hip: Behavior = {
+  arm(c: Ctx) {
+    if (!(c.numbers.degrees >= 0)) throw new Error(`guns3d: the gun ${c.name}'s hip word gives ${JSON.stringify(c.numbers.degrees)} degrees, and it is the cone it adds off the sights, 0 or more`)
+    if (typeof c.gun.sighted !== 'number') throw new Error(`guns3d: the gun ${c.name}'s hip word is wider off the sights, and the gun has no sights word that keeps sighted`)
+  },
+  degrees: (r: Read) => r.numbers.degrees * (1 - r.gun.sighted),
+  turn(c: Ctx, dir: number[], die: () => number) {
+    const half = (c.numbers.degrees * (1 - c.gun.sighted)) / 2 * (Math.PI / 180)
+    const off = half * Math.sqrt(die()), round = 2 * Math.PI * die()
+    const u = across(dir)
+    const v = [dir[1] * u[2] - dir[2] * u[1], dir[2] * u[0] - dir[0] * u[2], dir[0] * u[1] - dir[1] * u[0]]
+    const s = math.sin(off), k = math.cos(off), cr = math.cos(round), sr = math.sin(round)
+    return [0, 1, 2].map(i => dir[i] * k + (u[i] * cr + v[i] * sr) * s)
+  },
+}
+
+export const behaviors = () => ({ select, hold, spin, charge, cycle, steady, salvo, box, none, magazine, tube, sight, scope, hip })

@@ -10,7 +10,10 @@
 //   B   its speed [x, y, z] and its life, or for a layer that lasts, the seconds into its effect it lasts from
 //   C   the point it was thrown from [x, y, z] and its turn
 //   D   its size at birth, its spin, its layer's offset in the table and its effect's row, -1 for a free slot
-//   R   its seed
+//   R   its seed; and for a mark, the way its surface faces [x, y, z]
+//
+// A mark thrown by distance (particle3d's Marks) is laid between two edges, each its middle and half its width out
+// to its side: the edge it starts from is A's and B's [x, y, z], the one it ends at C's and R's.
 //
 // An effect's live numbers are `live`, four texels an effect (LIVE_*): its point, the line it goes along, its
 // speed and its `to`. The CPU writes an effect that is not carried; the carry pass writes one a particle carries
@@ -21,6 +24,8 @@ import { defines } from './layout.ts'
 // The width in texels of the table, of the effects texture and of the live texture.
 export const TW = 1024
 export const LIVE = 4
+// The texels a burst is handed to the spawn in (SPAWN's `burstOf`).
+export const BURST = 5
 
 // Reading the table: a number, and two or three in a row by whole texels, one texel read for a run that sits
 // in one texel and two for one that crosses into the next.
@@ -141,11 +146,11 @@ int reached(int off, int n, int width, float age) {
 }
 
 // One particle, as the passes hold it.
-struct P { vec3 p; float age; vec3 v; float life; vec3 o; float rot; float s0; float spin; int layer; int fx; uint seed; };
+struct P { vec3 p; float age; vec3 v; float life; vec3 o; float rot; float s0; float spin; int layer; int fx; uint seed; vec3 e; };
 P load(int slot) {
   ivec2 c = texelOf(slot);
   vec4 a = texelFetch(sA, c, 0), b = texelFetch(sB, c, 0), cc = texelFetch(sC, c, 0), d = texelFetch(sD, c, 0), r = texelFetch(sR, c, 0);
-  return P(a.xyz, a.w, b.xyz, b.w, cc.xyz, cc.w, d.x, d.y, int(d.z), int(d.w), uint(r.x));
+  return P(a.xyz, a.w, b.xyz, b.w, cc.xyz, cc.w, d.x, d.y, int(d.z), int(d.w), uint(r.x), r.yzw);
 }
 bool used(P q) { return q.fx >= 0; }
 // The seconds it lives: its life, or for one that lasts, until its effect's life is over.
@@ -284,6 +289,8 @@ ${meet}
 
 void move(inout P q, float dt) {
   int l = q.layer;
+  // a mark only ages
+  if (on(l + L_mark)) { q.age += dt; return; }
   int off = int(at(l + L_entries)), n = int(at(l + L_entriesN));
   scaleNow = ef(q.fx, E_scale);
   push(q, l, 1.0, dt);
@@ -351,7 +358,7 @@ layout(location = 3) out vec4 oD;
 layout(location = 4) out vec4 oR;
 void store(P q) {
   oA = vec4(q.p, q.age); oB = vec4(q.v, q.life); oC = vec4(q.o, q.rot);
-  oD = vec4(q.s0, q.spin, float(q.layer), float(q.fx)); oR = vec4(float(q.seed), 0.0, 0.0, 0.0);
+  oD = vec4(q.s0, q.spin, float(q.layer), float(q.fx)); oR = vec4(float(q.seed), q.e);
 }
 void free() { oA = vec4(0.0); oB = vec4(0.0); oC = vec4(0.0); oD = vec4(0.0, 0.0, 0.0, -1.0); oR = vec4(0.0); }
 `
@@ -393,9 +400,10 @@ uniform sampler2D burstsTex;
 flat in int vSlot;
 flat in int vBurst;
 flat in uint vSeed;
-// A burst: its effect's row, its layer's offset, the seconds of the effect's age it was thrown at, and the
-// seconds from then to now.
-vec4 burstOf(int b) { return texelFetch(burstsTex, ivec2(b % TW, b / TW), 0); }
+// A burst, a texel each: its effect's row, its layer's offset, the seconds of the effect's age it was thrown at, and
+// the seconds from then to now; for a layer thrown by distance, the point it is thrown at, and 1; and for a mark
+// so thrown, the middle of the edge it starts from, that edge's side, and the side of the one it ends at.
+vec4 burstOf(int b, int k) { int t = b * ${BURST} + k; return texelFetch(burstsTex, ivec2(t % TW, t / TW), 0); }
 vec3 aim(int l, int fx, uint seed) {
   float u = roll(seed, ROLL_dirU), w = roll(seed, ROLL_dirW);
   float spread = at(l + L_spread);
@@ -411,12 +419,12 @@ vec3 aim(int l, int fx, uint seed) {
   return z * c + (x * cos(a) + y * sin(a)) * sn;
 }
 void main() {
-  vec4 bt = burstOf(vBurst);
+  vec4 bt = burstOf(vBurst, 0), there = burstOf(vBurst, 1);
   int fx = int(bt.x), l = int(bt.y);
   float t = bt.z, ahead = bt.w;
   uint seed = vSeed;
   float scale = ef(fx, E_scale);
-  vec3 at0 = pointOf(fx);
+  vec3 at0 = there.w > 0.5 ? there.xyz : pointOf(fx);
   vec3 dir = aim(l, fx, seed);
   float speed = lerpOf(l + L_speed, roll(seed, ROLL_speed)) * scale;
   float life = lerpOf(l + L_life, roll(seed, ROLL_life));
@@ -433,7 +441,19 @@ void main() {
   float far = length(off);
   vec3 away = far > 1e-9 ? off / far : dir;
   vec3 v = dir * speed + away * out_ + live(fx, LIVE_VEL).xyz * at(l + L_inherit);
-  P q = P(p, skip, v, on(l + L_lasts) ? t - skip : life, at0, rot, size, spin, l, fx, seed);
+  P q = P(p, skip, v, on(l + L_lasts) ? t - skip : life, at0, rot, size, spin, l, fx, seed, vec3(0.0));
+  if (on(l + L_row)) {
+    q.p = burstOf(vBurst, 2).xyz; q.v = burstOf(vBurst, 3).xyz;
+    q.o = at0; q.e = burstOf(vBurst, 4).xyz;
+  } else if (on(l + L_mark)) {
+    // put on the surface back along the way it is thrown (particle3d's 'lie')
+    vec4 way = on(l + L_hasDir) ? vec4(at3(l + L_dir), 1.0) : live(fx, LIVE_DIR);
+    vec3 d = way.w > 0.5 ? normalize(way.xyz) : vec3(0.0, 1.0, 0.0), from = q.p + d * size / 2.0, face;
+    float gone;
+    bool hit = meet(from, -d, size, gone, face);
+    if (hit) q.p = from - d * gone;
+    q.e = hit ? normalize(face) : d;
+  }
   for (int i = 0; i < 100000; i++) {
     if (ahead <= 1e-9 || !alive(q)) break;
     behind = ahead;
@@ -473,19 +493,43 @@ void main() {
 }
 `
 
+// Each slot's neighbours in its ribbon (`strands.ts`): the slot before, the slot after, -1 for none, and whether it
+// is joined to the one after. Read for a layer with `ribbon` alone.
+const LINKS = /* glsl */ `
+uniform sampler2D linksTex;
+vec4 linkOf(int slot) { return texelFetch(linksTex, ivec2(slot % TW, slot / TW), 0); }
+// The particle a ribbon's is joined to, the one thrown after it, 'b' its slot; false when it is joined to none.
+bool joined(int slot, out int b, out P next) {
+  vec4 k = linkOf(slot);
+  if (k.z < 0.5) return false;
+  b = int(k.y);
+  next = load(b);
+  return used(next) && alive(next);
+}
+`
+
 // The keys: for each slot, how far its particle is behind the camera's place along the way the camera looks
 // back (particle3d's 'behind'), and the slot; a free slot, and every slot from 'top' up, which the CPU holds
-// free, behind everything, so it sorts last.
-export const KEYS = /* glsl */ `${PRELUDE}
+// free, behind everything, so it sorts last. A ribbon's is its piece's, from its middle; one joined to none is not
+// drawn, and sorts last too. Marks sort before every other particle, in the order they were laid.
+export const KEYS = /* glsl */ `${PRELUDE}${LINKS}
 uniform vec3 eye;
 uniform vec3 back;
 uniform int top;
+uniform float now;
 layout(location = 0) out vec4 o;
 void main() {
   int slot = int(gl_FragCoord.y) * S + int(gl_FragCoord.x);
   P q = load(slot);
   if (slot >= top || !used(q) || !alive(q) || on(q.layer + L_word)) { o = vec4(3.0e38, float(slot), 0.0, 0.0); return; }
+  if (on(q.layer + L_mark)) { o = vec4(now - q.age - 1.0e5, float(slot), 0.0, 0.0); return; }
   vec3 c = on(q.layer + L_beam) ? pointOf(q.fx) : place(q);
+  if (on(q.layer + L_ribbon)) {
+    int b;
+    P next;
+    if (!joined(slot, b, next)) { o = vec4(3.0e38, float(slot), 0.0, 0.0); return; }
+    c = (c + place(next)) / 2.0;
+  }
   o = vec4(dot(c - eye, back), float(slot), 0.0, 0.0);
 }
 `
@@ -523,11 +567,24 @@ void main() {
 //   look5   a flipbook's: the next frame's offset in the table, how far it is laid into it (`blend`), and where
 //           its opacity is cut (`erode`)
 //
+// A ribbon's texel is the piece of its strip from its particle to the next, its flags 8 more:
+//
+//   look0   the particle's place and its batch
+//   look1   its side, half its width long, and its flags
+//   look2   the next one's side and the frame's offset in the table
+//   look3   the next one's place
+//   look4   the particle's colour and alpha
+//   look5   the next one's colour and alpha
+//
+// A mark thrown by distance is laid as a ribbon's piece is, its flags 16 more: look0 to look3 its two edges, look4 and
+// look5 as any particle's.
+//
 // The draw's vertex shader then reads its sorted slot's five texels and the one corner of its picture.
-export const LOOK = /* glsl */ `${PRELUDE}
+export const LOOK = /* glsl */ `${PRELUDE}${LINKS}
 uniform vec3 camR;
 uniform vec3 camU;
 uniform vec3 camB;
+uniform vec3 eye;
 layout(location = 0) out vec4 oPlace;
 layout(location = 1) out vec4 oRight;
 layout(location = 2) out vec4 oUp;
@@ -535,6 +592,32 @@ layout(location = 3) out vec4 oEdges;
 layout(location = 4) out vec4 oTint;
 layout(location = 5) out vec4 oBook;
 vec3 srgbToLinear(vec3 c) { return mix(c * 0.0773993808, pow(c * 0.9478672986 + 0.0521327014, vec3(2.4)), step(0.04045, c)); }
+// A particle's colour now, linear and times its gain, and its opacity.
+vec4 shade(P q) {
+  int l = q.layer;
+  float k = q.age / span(q);
+  vec3 from = on(l + L_hasTint) ? at3(l + L_tint) : ef(q.fx, E_hasTint) > 0.5 ? ef3(q.fx, E_tint) : vec3(1.0);
+  vec3 rgb = on(l + L_hasTint1) ? mix(from, at3(l + L_tint1), k) : from;
+  if (at(l + L_tintsN) > 0.0) {
+    int a, b; float kk;
+    between(int(at(l + L_tints)), int(at(l + L_tintsN)), 4, k, a, b, kk);
+    rgb = mix(at3(a + 1), at3(b + 1), kk);
+  }
+  float fade = at(l + L_fade);
+  float fading = fade < 0.0 ? k : max(0.0, 1.0 - (span(q) - q.age) / fade);
+  float alpha = at(l + L_alphasN) > 0.0 ? stopOf(int(at(l + L_alphas)), int(at(l + L_alphasN)), k) : at(l + L_a0) + (at(l + L_a1) - at(l + L_a0)) * fading;
+  return vec4(srgbToLinear(rgb) * at(l + L_gain), alpha);
+}
+// Half a ribbon's width at the particle in 'slot', out to its side: square to the way the strip runs there, from
+// the particle before to the one after, and to the way to the camera, so the strip's front faces it.
+vec3 sideOf(int slot, P q) {
+  vec4 k = linkOf(slot);
+  vec3 c = place(q);
+  vec3 from = k.x < 0.0 ? c : place(load(int(k.x))), to = k.y < 0.0 ? c : place(load(int(k.y)));
+  vec3 side = cross(eye - c, to - from);
+  float len = length(side);
+  return (len > 1e-9 ? side / len : camU) * sized(q) / 2.0;
+}
 void main() {
   int slot = int(gl_FragCoord.y) * S + int(gl_FragCoord.x);
   P q = load(slot);
@@ -546,6 +629,19 @@ void main() {
   oBook = vec4(0.0);
   if (!used(q) || !alive(q) || on(q.layer + L_word) || !on(q.layer + L_ready)) return;
   int l = q.layer;
+  if (on(l + L_ribbon)) {
+    int b;
+    P next;
+    if (!joined(slot, b, next)) return;
+    int f = int(at(l + L_frames));
+    oPlace = vec4(place(q), at(f + FR_batch));
+    oRight = vec4(sideOf(slot, q), 8.0 + (on(l + L_add) ? 0.0 : 1.0));
+    oUp = vec4(sideOf(b, next), float(f));
+    oEdges = vec4(place(next), 0.0);
+    oTint = shade(q);
+    oBook = shade(next);
+    return;
+  }
   int frame = -1;
   int frame2 = -1;
   float mixed = 0.0;
@@ -597,6 +693,10 @@ void main() {
       vec3 side = cross(camB, r);
       u = length(side) > 1e-9 ? normalize(side) : camU;
       org = vec2(0.0, 0.5);
+    } else if (on(l + L_mark)) {
+      vec3 a = normalize(abs(q.e.y) > 0.9 ? cross(q.e, vec3(0.0, 0.0, 1.0)) : cross(vec3(0.0, 1.0, 0.0), q.e)), b = cross(q.e, a);
+      r = a * cos(q.rot) + b * sin(q.rot);
+      u = b * cos(q.rot) - a * sin(q.rot);
     } else {
       float turn = q.rot;
       vec3 along = vec3(0.0);
@@ -622,22 +722,14 @@ void main() {
     if (fx) tr.x = 1.0 - tr.x - tr.z;
     if (fy) tr.y = 1.0 - tr.y - tr.w;
     float left = (tr.x - org.x) * w, right = (tr.x + tr.z - org.x) * w, bottom = (org.y - tr.y - tr.w) * h, top = (org.y - tr.y) * h;
-    vec3 from = on(l + L_hasTint) ? at3(l + L_tint) : ef(q.fx, E_hasTint) > 0.5 ? ef3(q.fx, E_tint) : vec3(1.0);
-    vec3 rgb = on(l + L_hasTint1) ? mix(from, at3(l + L_tint1), k) : from;
-    if (at(l + L_tintsN) > 0.0) {
-      int a, b; float kk;
-      between(int(at(l + L_tints)), int(at(l + L_tintsN)), 4, k, a, b, kk);
-      rgb = mix(at3(a + 1), at3(b + 1), kk);
-    }
-    float fade = at(l + L_fade);
-    float fading = fade < 0.0 ? k : max(0.0, 1.0 - (span(q) - q.age) / fade);
-    float alpha = at(l + L_alphasN) > 0.0 ? stopOf(int(at(l + L_alphas)), int(at(l + L_alphasN)), k) : at(l + L_a0) + (at(l + L_a1) - at(l + L_a0)) * fading;
+    vec4 tint = shade(q);
     float flags = (on(l + L_add) ? 0.0 : 1.0) + (fx ? 2.0 : 0.0) + (fy ? 4.0 : 0.0);
-    oPlace = vec4(c, float(batch));
-    oRight = vec4(r, flags);
-    oUp = vec4(u, float(frame));
-    oEdges = vec4(left, right, bottom, top);
-    oTint = vec4(srgbToLinear(rgb) * at(l + L_gain), alpha);
+    bool row = on(l + L_row);
+    oPlace = vec4(row ? q.p : c, float(batch));
+    oRight = vec4(row ? q.v : r, flags + (row ? 16.0 : 0.0));
+    oUp = vec4(row ? q.e : u, float(frame));
+    oEdges = row ? vec4(q.o, 0.0) : vec4(left, right, bottom, top);
+    oTint = tint;
     float cut = at(l + L_erodeN) > 0.0 ? stopOf(int(at(l + L_erode)), int(at(l + L_erodeN)), k) : 0.0;
     oBook = vec4(float(frame2), mixed, cut, 0.0);
   }
@@ -686,13 +778,16 @@ export const QUAD_MAIN = /* glsl */ `
     bool fx = (flags & 2) != 0, fy = (flags & 4) != 0;
     int v = int(corner);
     bool isRight = v == 1 || v == 2, isTop = v >= 2;
-    transformed = placed.xyz + (isRight ? edges.y : edges.x) * right.xyz + (isTop ? edges.w : edges.z) * up.xyz;
+    bool ribbon = (flags & 8) != 0;
+    transformed = ribbon || (flags & 16) != 0
+      ? (isRight ? edges.xyz : placed.xyz) + (isTop ? 1.0 : -1.0) * (isRight ? up.xyz : right.xyz)
+      : placed.xyz + (isRight ? edges.y : edges.x) * right.xyz + (isTop ? edges.w : edges.z) * up.xyz;
     int ci = 2 * ((isTop != fy ? 0 : 2) + (isRight != fx ? 1 : 0));
     vQuadUv = at2(int(up.w) + FR_uv + ci);
     vec4 book = texelFetch(look5, c, 0);
-    vFrame2 = at2(int(book.x) + FR_uv + ci);
-    vLook = book.yz;
-    vTint = texelFetch(look4, c, 0);
+    vFrame2 = ribbon ? vQuadUv : at2(int(book.x) + FR_uv + ci);
+    vLook = ribbon ? vec2(0.0) : book.yz;
+    vTint = ribbon && isRight ? book : texelFetch(look4, c, 0);
     vKeep = (flags & 1) != 0 ? 1.0 : 0.0;
   }
 `

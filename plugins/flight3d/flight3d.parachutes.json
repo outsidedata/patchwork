@@ -1,0 +1,17 @@
+{
+  "parachute": {
+    "pivot": 5.2,
+    "airframe": {
+      "clDeltaA": 1.2,
+      "cm0": 0.1667,
+      "cmAlpha": -0.5,
+      "cmQ": -4,
+      "cmDeltaE": 2.4,
+      "maxElevator": 0.5,
+      "cnR": -0.4,
+      "cnDeltaR": 0.8,
+      "maxRudder": 0.5,
+      "pendulum": 0
+    }
+  }
+}

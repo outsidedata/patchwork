@@ -212,3 +212,86 @@ test('a delivered body of npc3d\'s own name takes the place of npc3d\'s; its oth
   expect(all.crowd3d).toBe(bodies.crowd3d)
   expect(() => bodyOf(child.world, 'ghost', { body: 'none' })).toThrow('npc3d has no body none, which ghost\'s definition names: none of its own, and no plugin world.npc3d.mods.bodies names delivers it')
 })
+
+// A door on a route (Routes): a game folder ships a plugin, `hall`, whose `hall.npc3d.ts` delivers a `strider` (the
+// drift body taking routes), a `route` through a door `d` (its places at x 1 and x 2) and a `door` mod that has the
+// NPC wait 1.5 s the first time it is asked and 0 after. The moth walks to the door's first place, stands there held,
+// asked at the moment that leg ended, and goes through once the wait is over.
+const HALL = `${DRIFT.replace(/export const bodies.*\n/, '')}
+const strider = { ...drift, routes: undefined }
+export const bodies = () => ({ strider })
+export const route = (_w, _from, to) => [{ at: [1, 1, 0], door: 'd' }, { at: [2, 1, 0], door: 'd' }, to]
+export const door = (_w, _me, name, time) => { (globalThis.hallAsks ??= []).push([name, time]); return globalThis.hallAsks.length === 1 ? 1.5 : 0 }
+`
+
+test('a moth at a door on its route stands held at its first place for the wait the door mod gives, then goes through', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'npc3d-door-'))
+  dirs.push(dir)
+  const sight = { eye: 0, at: 0, cone: 90, range: 1, edge: { cone: 0, range: 0, weight: 0 }, kinds: [] }
+  const defs = {
+    moth: {
+      body: 'strider', sight, look: { rate: 1, reach: 0 }, notice: { time: 1, fall: 1 }, memory: 1, wait: 'idle',
+      think: 0.5, stay: 0, whim: 0, react: [0, 0],
+      behaviors: { wander: { weight: 1, reach: 2, bounds: [9, 9], speed: 1, clip: 'fly' } },
+    },
+  }
+  writeFileSync(join(dir, 'defs.json'), JSON.stringify(defs))
+  const field = {
+    world: {
+      seed: 7,
+      defs: 'defs',
+      loader: { assets: { defs: { type: 'json', url: relative(process.cwd(), join(dir, 'defs.json')), preload: true } } },
+      shipped: { plugins: ['hall'] },
+      npc3d: { mods: { bodies: ['hall'], route: 'hall', door: 'hall' } },
+    },
+    prefabs: {
+      engine: { dt: DT, width: 320, height: 200 }, scenemanager: { out: {} }, loader: {},
+      npc3d: { time: 0, sounds: [], next: 1 },
+      moth: {
+        pos: [0, 1, 0], from: [0, 1, 0], to: [0, 1, 0], since: 0, speed: 0, went: 0,
+        look: 0, gaze: null, seen: [], noticing: {}, facts: [], doing: '', until: 0, wake: 0, arrived: false, told: null, route: null,
+      },
+    },
+    actors: [{ is: 'scenemanager' }, { is: 'loader' }, { is: 'npc3d' }, { is: 'moth' }],
+    plugins: ['scenemanager'],
+  }
+  writeFileSync(join(dir, 'field.scene.json'), JSON.stringify(field))
+  const path = (p: string) => JSON.stringify(new URL(p, import.meta.url).pathname)
+  writeFileSync(join(dir, 'field.sim.ts'), `
+import { scenemanager } from ${path('../scenemanager/scenemanager.sim.ts')}
+import { loader } from ${path('../loader/loader.sim.ts')}
+import { npc3d, npc } from ${path('./npc3d.sim.ts')}
+import file from './field.scene.json' with { type: 'json' }
+export const sim = { scenemanager, loader, npc3d, moth: npc }
+export const scene = file
+`)
+  mkdirSync(join(dir, 'plugins', 'hall'), { recursive: true })
+  writeFileSync(join(dir, 'plugins', 'hall', 'hall.npc3d.ts'), HALL)
+  const top: Scene = {
+    prefabs: { engine: { dt: DT }, scenemanager: { scenes: { field: { file: 'field.scene.json', suspend: false } }, dt: DT, entry: 'field', port: 0 } },
+    actors: [{ is: 'scenemanager' }],
+    plugins: ['scenemanager'],
+    seats: 1,
+  }
+  const truth = boot(top, { scenemanager })
+  const child = (await load(truth, pathToFileURL(dir + '/').href)).get('field')! as any
+  const moth = () => child.rows.find((r: Row) => r.kind === 'moth') as Row
+  const asks = () => (globalThis as { hallAsks?: [string, number][] }).hallAsks ?? []
+  const steps = (s: number) => { for (let i = 0; i < Math.round(s * 60); i++) truth.step(DT) }
+  for (let i = 0; i < 600 && moth().data.doing !== 'wander'; i++) truth.step(DT)
+  expect(moth().data.doing).toBe('wander')
+  const set = moth().data.since as number
+  // one metre to the door's first place, at speed 1
+  steps(1.2)
+  expect(asks()).toEqual([['d', set + 1]])
+  expect(moth().data.route.held).toBe(true)
+  expect(moth().data.pos[0]).toBeCloseTo(1, 6)
+  steps(1.2)
+  expect(moth().data.pos[0]).toBeCloseTo(1, 6)
+  // the wait over, asked again, it goes through
+  steps(0.5)
+  expect(asks().length).toBe(2)
+  expect(asks()[1][1]).toBeCloseTo(set + 2.5, 6)
+  expect(moth().data.route.held).toBe(false)
+  expect(moth().data.pos[0]).toBeGreaterThan(1)
+})

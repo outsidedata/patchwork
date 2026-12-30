@@ -22,8 +22,11 @@
 // where render3d hands it its own (its `render`, which render3d's RenderPass calls too). Over it, the marks, a scene
 // of the panel's own: a green see-through box of the room world3d shows (`culled().room`), a yellow one of every
 // other room it draws, an arrow from the sky into the room the sky's light is let into, along the sky's key light, in its
-// colour, and a white circle outline, LANDMARK metres across, flat at every landmark of the place's crowd, animals and
-// bugs files (`crowdOf`, `animalsOf`, `bugsOf`). Ticked, it also turns on nav3d's drawing of the scene's graphs
+// colour, a white circle outline, LANDMARK metres across, flat at every landmark of the place's crowd, animals and
+// bugs files (`crowdOf`, `animalsOf`, `bugsOf`), and a mark at every light on the game's scene in its colour, dashed
+// while it is off (`lightMarks`, `lightLines`): a small three-ring star at each; a point's reach as three rings; a
+// spot's cone and its inner cone (the penumbra) out to its reach; a rectangle's outline at its size and a metre out of
+// its lit face; a directional light's arrow along its light; a square round each that casts shadows. Ticked, it also turns on nav3d's drawing of the scene's graphs
 // (`plugins.nav3d.graphs`), its lines where the graphs are, and unticked turns it off. While it is
 // ticked the keys and the mouse fly the god camera and go no further (the panel excepted): w a s d along and across
 // the view, e up, q down, Shift four times as fast, the right button dragged turns and tilts, the wheel sets the
@@ -41,13 +44,88 @@
 // camera and from the god view.
 //
 // For a script: `outlines(on)` swaps the outlines when handed a value and says whether they are on, `god(on)` swaps when handed a value and says whether it is on, `godAt(at, look)` places the god
-// camera, and `marks()` is what the marks show, `{ green, yellow, sun: { on, way } }`, and where the god camera
+// camera, and `marks()` is what the marks show, `{ green, yellow, sun: { on, way }, lights }` (each light a `LightMark`), and where the god camera
 // stands, `camera: { at, yaw, pitch, held, speed }`.
 import type GUI from 'lil-gui'
 import type { Plugins } from '#engine/browser.ts'
 import { presetsOf } from './world3d.scenemanager.ts'
 import { outliner } from './world3d.outlines.ts'
-import { animalsOf, bugsOf, crowdOf } from './world3d.sim.ts'
+import { animalsOf, bugsOf, crowdOf, entry } from './world3d.sim.ts'
+
+// A light's mark in the god view: what kind it is, where it is, the way it shines, its colour (its brightest channel
+// at 1), whether it is on and casts shadows, its reach (its `distance`, UNLIMITED metres when it has none), a spot's
+// cone (`angle`) and the cone its full light fills (`inner`, `angle × (1 − penumbra)`), a rectangle's `size`.
+export type LightMark = {
+  kind: 'point' | 'spot' | 'rect' | 'directional' | 'other'
+  at: number[], way: number[] | null, colour: number[], on: boolean, shadow: boolean,
+  reach?: number, angle?: number, inner?: number, size?: number[], up?: number[]
+}
+// a light with no `distance` drawn this far, metres
+export const UNLIMITED = 5
+export function lightMarks(light: any, T: any): LightMark {
+  light.updateWorldMatrix(true, false)
+  const at = new T.Vector3().setFromMatrixPosition(light.matrixWorld)
+  const kind = light.isSpotLight ? 'spot' : light.isRectAreaLight ? 'rect' : light.isDirectionalLight ? 'directional' : light.isPointLight ? 'point' : 'other'
+  let way: any = null
+  if (kind === 'spot' || kind === 'directional') {
+    light.target.updateWorldMatrix(true, false)
+    way = new T.Vector3().setFromMatrixPosition(light.target.matrixWorld).sub(at).normalize()
+  } else if (kind === 'rect') way = new T.Vector3(0, 0, -1).transformDirection(light.matrixWorld)
+  const c = light.color ?? new T.Color(1, 1, 1), top = Math.max(c.r, c.g, c.b)
+  const mark: LightMark = {
+    kind, at: at.toArray(), way: way?.toArray() ?? null,
+    colour: top > 0 ? [c.r / top, c.g / top, c.b / top] : [0, 0, 0],
+    on: light.visible !== false && (light.intensity ?? 1) > 0, shadow: !!light.castShadow,
+  }
+  if (kind === 'point' || kind === 'spot') mark.reach = light.distance > 0 ? light.distance : UNLIMITED
+  if (kind === 'spot') { mark.angle = light.angle; mark.inner = light.angle * (1 - (light.penumbra ?? 0)) }
+  if (kind === 'rect') { mark.size = [light.width, light.height]; mark.up = new T.Vector3(0, 1, 0).transformDirection(light.matrixWorld).toArray() }
+  return mark
+}
+// the line pairs that draw a light's mark, world space: a three-ring star at every light, a spot's outer and inner cone
+// out to its reach, a point's reach ring, a rectangle's outline and a metre out of its lit face, a directional's arrow,
+// a square round the light when it casts shadows
+export function lightLines(m: LightMark, T: any): number[][] {
+  const out: number[][] = []
+  const at = new T.Vector3().fromArray(m.at)
+  const seg = (a: any, b: any) => out.push(a.toArray(), b.toArray())
+  const ring = (c: any, u: any, v: any, r: number, n = 24) => {
+    for (let i = 0; i < n; i++) {
+      const p = (k: number) => c.clone().addScaledVector(u, Math.cos(k / n * Math.PI * 2) * r).addScaledVector(v, Math.sin(k / n * Math.PI * 2) * r)
+      seg(p(i), p(i + 1))
+    }
+  }
+  const X = new T.Vector3(1, 0, 0), Y = new T.Vector3(0, 1, 0), Z = new T.Vector3(0, 0, 1)
+  ring(at, X, Y, 0.25); ring(at, Y, Z, 0.25); ring(at, Z, X, 0.25)
+  const way = m.way && new T.Vector3().fromArray(m.way)
+  // two directions square to `way`
+  const across = (w: any) => { const u = new T.Vector3().crossVectors(w, Math.abs(w.y) > 0.9 ? X : Y).normalize(); return [u, new T.Vector3().crossVectors(w, u).normalize()] }
+  if (m.kind === 'point' && m.reach) { ring(at, X, Z, m.reach, 48); ring(at, X, Y, m.reach, 48); ring(at, Y, Z, m.reach, 48) }
+  if (m.kind === 'spot' && way) {
+    const [u, v] = across(way)
+    for (const a of [m.angle!, m.inner!]) {
+      if (!(a > 0)) continue
+      const end = at.clone().addScaledVector(way, m.reach! * Math.cos(a)), r = m.reach! * Math.sin(a)
+      ring(end, u, v, r, 32)
+      for (let i = 0; i < 8; i++) seg(at, end.clone().addScaledVector(u, Math.cos(i / 8 * Math.PI * 2) * r).addScaledVector(v, Math.sin(i / 8 * Math.PI * 2) * r))
+    }
+    seg(at, at.clone().addScaledVector(way, m.reach!))
+  }
+  if (m.kind === 'rect' && way) {
+    const up = new T.Vector3().fromArray(m.up!), side = new T.Vector3().crossVectors(up, way).normalize()
+    const [w, h] = m.size!.map(n => n / 2)
+    const c = (a: number, b: number) => at.clone().addScaledVector(side, a * w).addScaledVector(up, b * h)
+    seg(c(-1, -1), c(1, -1)); seg(c(1, -1), c(1, 1)); seg(c(1, 1), c(-1, 1)); seg(c(-1, 1), c(-1, -1))
+    seg(at, at.clone().addScaledVector(way, 1))
+  }
+  if (m.kind === 'directional' && way) {
+    const tip = at.clone().addScaledVector(way, 3), [u, v] = across(way)
+    seg(at, tip)
+    for (const d of [u, v, u.clone().negate(), v.clone().negate()]) seg(tip, tip.clone().addScaledVector(way, -0.6).addScaledVector(d, 0.3))
+  }
+  if (m.shadow) { const [u, v] = across(way ?? Y); const s = 0.4; const c = (a: number, b: number) => at.clone().addScaledVector(u, a * s).addScaledVector(v, b * s); seg(c(-1, -1), c(1, -1)); seg(c(1, -1), c(1, 1)); seg(c(1, 1), c(-1, 1)); seg(c(-1, 1), c(-1, -1)) }
+  return out
+}
 
 // The page's address key the `lighting` list boots the page with.
 export const LIGHTING = 'lighting'
@@ -66,7 +144,7 @@ const LANDMARK = 0.5
 
 const GREEN = '#22ff55', YELLOW = '#ffd21f', KEPT = '#2fb8ff', DROPPED = '#ff3b3b'
 
-type Shown = { green: string | undefined; yellow: string[]; sun: { on: boolean; way: number[] | null }; kept: string[]; dropped: string[] }
+type Shown = { green: string | undefined; yellow: string[]; sun: { on: boolean; way: number[] | null }; kept: string[]; dropped: string[]; lights?: LightMark[] }
 
 export function panel(gui: GUI) {
   const god = {
@@ -128,8 +206,13 @@ export function panel(gui: GUI) {
   // the god camera's own scene of marks, made once world3d has its rooms or its areas
   const markUp = (client: Plugins) => {
     const w3 = client.world3d, T = client.render3d.THREE
-    const landmarks = [crowdOf, animalsOf, bugsOf].flatMap(of => Object.values(of(client.wire).landmarks))
-    if (!w3?.rooms().length && !w3?.areas().length && !landmarks.length) return null
+    // of the place's crowd, animals and bugs files, those its catalogue has
+    const world = client.wire.scene.world!, assets = world.loader?.assets ?? {}
+    const lives = ([['crowd', crowdOf], ['animals', animalsOf], ['bugs', bugsOf]] as const).filter(([part]) => entry(world, part) in assets)
+    const landmarks = lives.flatMap(([, of]) => Object.values(of(client.wire).landmarks))
+    let lit = false
+    client.render3d.scene?.traverse((o: any) => { if (o.isLight) lit = true })
+    if (!w3?.rooms().length && !w3?.areas().length && !landmarks.length && !lit) return null
     const scene = new T.Scene()
     const fill = (c: string) => new T.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.14, depthTest: false, depthWrite: false, side: T.DoubleSide, toneMapped: false })
     const line = (c: string) => new T.LineBasicMaterial({ color: c, transparent: true, depthTest: false, depthWrite: false, toneMapped: false })
@@ -179,7 +262,7 @@ export function panel(gui: GUI) {
     arrow.renderOrder = sun.renderOrder = 3
     arrow.visible = sun.visible = false
     scene.add(arrow, sun)
-    return { scene, rooms, looks, areas, areaLooks, arrow, sun, way: new T.Vector3(), colour: new T.Color() }
+    return { scene, rooms, looks, areas, areaLooks, arrow, sun, lights: new Map(), way: new T.Vector3(), colour: new T.Color() }
   }
   // the marks laid out for this frame, from what world3d showed and the sky's light it let in, and drawn over the frame
   const drawMarks = (client: Plugins) => {
@@ -220,7 +303,29 @@ export function panel(gui: GUI) {
       m.arrow.setLength(reach, Math.min(1.2, reach * 0.3), Math.min(0.6, reach * 0.15))
       m.arrow.setColor(m.colour)
     }
-    god.shown = { green, yellow, sun: { on: beam, way: beam ? m.way.toArray() : null }, kept, dropped }
+    // every light on the game's scene: its mark drawn in its colour, dashed while it is off, gone when the light goes
+    const T = r3.THREE, seen = new Set(), lights: LightMark[] = []
+    r3.scene?.traverse((o: any) => {
+      if (!o.isLight || o.isAmbientLight) return
+      const mark = lightMarks(o, T)
+      lights.push(mark)
+      seen.add(o.uuid)
+      let k = m.lights.get(o.uuid)
+      if (!k) {
+        k = new T.LineSegments(new T.BufferGeometry(), new T.LineDashedMaterial({ transparent: true, depthTest: false, depthWrite: false, toneMapped: false, dashSize: 0.15, gapSize: 0.15 }))
+        k.renderOrder = 3
+        k.frustumCulled = false
+        m.scene.add(k)
+        m.lights.set(o.uuid, k)
+      }
+      k.geometry.setAttribute('position', new T.Float32BufferAttribute(lightLines(mark, T).flat(), 3))
+      k.computeLineDistances()
+      const black = mark.colour.every(n => n === 0)
+      k.material.color.setRGB(...(black ? [0.5, 0.5, 0.5] : mark.colour))
+      k.material.gapSize = mark.on ? 0 : 0.15
+    })
+    for (const [id, k] of m.lights) if (!seen.has(id)) { m.scene.remove(k); k.geometry.dispose(); k.material.dispose(); m.lights.delete(id) }
+    god.shown = { green, yellow, sun: { on: beam, way: beam ? m.way.toArray() : null }, kept, dropped, lights }
     const renderer = r3.renderer, was = renderer.autoClear
     renderer.autoClear = false
     renderer.setRenderTarget(null)

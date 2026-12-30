@@ -42,7 +42,15 @@ test('steered at a standstill the tracks run opposite ways and it turns on the s
   expect(last.m.band[0]).toBeGreaterThan(1)
   expect(last.m.band[1]).toBeLessThan(-1)
   expect(last.m.yaw).toBeGreaterThan(180)
-  expect(Math.hypot(last.pos[0], last.pos[2])).toBeLessThan(1e-6)
+  // the kit's zero moves a few centimetres as the hull settles about its centre of mass, and no further
+  expect(Math.hypot(last.pos[0], last.pos[2])).toBeLessThan(0.05)
+})
+
+test('held forward and steered, let go of the steer it drives straight at once', async () => {
+  const { samples } = await drive({ script: [{ t: 0, throttle: 1 }, { t: 6, throttle: 1, steer: -1 }, { t: 8, throttle: 1 }], seconds: 10 })
+  const turning = at(samples, 7.9).m.yaw - at(samples, 7.8).m.yaw
+  expect(Math.abs(turning)).toBeGreaterThan(0.1)
+  expect(Math.abs(at(samples, 9.9).m.yaw - at(samples, 8.25).m.yaw)).toBeLessThan(0.05)
 })
 
 test('over a ridge it pitches nose up climbing and nose down coming off, and drives on', async () => {
@@ -65,6 +73,30 @@ test('a wall stops it, and a block lower than its climb it drives up onto', asyn
   expect(Math.max(...wall.samples.map(s => s.pos[0]))).toBeLessThan(10)
   expect(Math.max(...low.samples.map(s => s.pos[1]))).toBeGreaterThan(0.3)
   expect(low.samples[low.samples.length - 1].pos[0]).toBeGreaterThan(20)
+})
+
+test('thrown up spinning it lands and comes to rest', async () => {
+  const { samples } = await drive({ script: [{ t: 0 }], seconds: 20, every: (_w, me, t) => { if (Math.abs(t - 1) < DT / 2) Object.assign(me.data, { rise: 15, tilt: [5, 7] }) } })
+  expect(Math.max(...samples.map(s => s.pos[1]))).toBeGreaterThan(8)
+  expect(Math.max(...samples.map(s => Math.abs(s.m.roll)))).toBeGreaterThan(170)
+  const late = at(samples, 18), last = samples[samples.length - 1]
+  expect(Math.hypot(...last.pos.map((v, i) => v - late.pos[i]))).toBeLessThan(0.001)
+  expect(Math.abs(last.m.pitch - late.m.pitch) + Math.abs(last.m.roll - late.m.roll)).toBeLessThan(0.01)
+})
+
+test('sliding on its roof it scrapes to a stop and stays on its roof, and its tracks do not drive it', async () => {
+  const flip = (_w: unknown, me: { data: Record<string, any> }, t: number) => {
+    if (Math.abs(t - 1) < DT / 2) Object.assign(me.data, { roll: Math.PI, pos: [0, 3.5, 0], coast: [10, 0], grounded: false })
+  }
+  const { samples } = await drive({ script: [{ t: 0 }, { t: 10, throttle: 1 }], seconds: 16, every: flip })
+  const stopped = at(samples, 10), last = samples[samples.length - 1]
+  expect(stopped.pos[0]).toBeGreaterThan(3)
+  expect(stopped.m.speed).toBe(0)
+  expect(Math.abs(last.m.roll)).toBeGreaterThan(170)
+  expect(last.m.grounded).toBe(false)
+  expect(last.m.band[0]).toBeGreaterThan(5)
+  expect(Math.abs(last.pos[0] - stopped.pos[0])).toBeLessThan(0.01)
+  expect(last.pos[1]).toBeGreaterThan(2)
 })
 
 test('the turret and the gun slew to the aim at their rates and stop at the gun limits', async () => {

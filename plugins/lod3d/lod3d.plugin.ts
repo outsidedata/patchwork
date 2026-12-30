@@ -123,6 +123,8 @@ export function lod3d() {
   let nextTask = 0
   // Whether this field's share of the prepared place is done, as of the last frame (Prepared places).
   let share = false
+  // Whether every layer has once been filled round the camera (`loading`).
+  let whole = false
   // The camera's height above the ground for the shells, -1 while none is handed (Height).
   let height = -1
 
@@ -169,6 +171,15 @@ export function lod3d() {
   const me = {
     layers: () => lives,
     ready: () => share,
+    // What is left of the camera's first place: its tiles not yet held; nothing once every layer has been filled.
+    loading(): string | undefined {
+      if (whole) return undefined
+      if (!share) return 'its share of the place'
+      const left = Object.values(lives).reduce((n, l) => n + l.queue.length - l.next + (l.away ? l.away.asked.size + l.away.back.length : 0), making.size)
+      if (left) return `${left} tiles`
+      whole = onScene
+      return undefined
+    },
     height(h: number) {
       if (!(h === -1 || (Number.isFinite(h) && h >= 0))) throw new Error(`lod3d's height ${h} is not -1 or a number of metres at or above 0`)
       height = h

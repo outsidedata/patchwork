@@ -80,7 +80,8 @@ The commands, run from the repo's root:
 - `GAME=1 yarn vitest run <file>` for a `.game.test.ts` or a `<game>.predict.test.ts`.
   `yarn test:game` runs every one of them.
 - `yarn tsc`: the whole repo, every game in `games/` with it, so an error in another game shows
-  in the output too. Read it for your files. This is what checks a game's rules and tests.
+  in the output too. Read it for your files. This is what checks the types of a game's
+  rules and looks. `tsconfig.json` leaves out every `.test.ts` and `.test.tsx`, so it says nothing of a test.
 
 ## A kind's test, and a scene's
 
@@ -181,12 +182,12 @@ for (let f = 0; f < 240; f++) { await page.frame(); truth.step(DT) }
 page.close()
 ```
 
-or as `client.html` does, a page that runs the scene ahead of a server stepping on its own: the
+or as a `client.html` that wraps `predict` does, a page that runs the scene ahead of a server stepping on its own: the
 manager stepped by `run(truth, time)` on a clock the test moves, `performance.now` spied to that
 clock, and the page `predict(link(loopback(accept(manager(truth)), time, net)), file, here, mount)`,
 framed with `page.input()` then `await page.frame(now)`; the press test is written so
 (`going-multiplayer`, How it is proven). What such a page draws is `page.client.plugins.wire.rows`:
-the seat's own `player` row from the copy, every other row from the packets.
+every row the seat may see, as the copy has it, the seat's own `player` row and every other.
 
 - `here` is `new URL('./', import.meta.url).href`, the game's folder: the client finds each row's
   `<kind>.client.ts` there.
@@ -204,14 +205,14 @@ the seat's own `player` row from the copy, every other row from the packets.
   mouse button a table binds, a UI button whose tap calls `plugins.player.<act>()`), pins the step
   each press lands on: the row as it was on the step before, and changed on that step
   (`input-and-seats`, How it is proven). It never steps a count of frames and reads the rows within
-  a few steps. That proves the binding and the step the truth takes; what the player sees on
-  `client.html` is the press test's, which pins the frame each press is drawn on.
+  a few steps. That proves the binding and the step the truth takes; what the player sees on a
+  page that runs ahead is the press test's, which pins the frame each press is drawn on.
 - A HUD's places are read off the page: where the ui put a panel is `ui.panel(name).position`, and a
   thing's place inside it is its own `position`. A test never works `world.ui`'s anchor, `at` and the
   canvas's size through again to find them (`building-the-hud`, How it is proven).
 
-A page the template writes (`gameFiles` in `scripts/new-game.ts`, which writes every page a game
-has) is proven by a test that makes its views as its lines make them, on a game the test writes on
+A page the template writes (`gameFiles` in `scripts/new-game.ts`, which writes `index.html` and
+`client.html`) is proven by a test that makes its views as its lines make them, on a game the test writes on
 a root of its own, as `scripts/new-game.test.ts` writes one, and by
 playing the page in Chrome. A test that reads the page's text for a line proves nothing about what
 the page does.
@@ -227,8 +228,8 @@ each the real path a press takes:
   before every frame of a simulated page with the rows its client holds, the press called on the
   page's player plugin, which sends it up the link as a bound key's press is sent. The scene needs no
   playtester and nothing of it changes. This is how a test has a scene a person plays play itself:
-  `pages: [{ display, up, down, think, predict: true }]` to `simulate`, the page made as
-  `client.html` makes it, on next to no network (`{ delay: 0.1 }` each way) or a bad one.
+  `pages: [{ display, up, down, think, predict: true }]` to `simulate`, the page made
+  with `predict`, on next to no network (`{ delay: 0.1 }` each way) or a bad one.
 - The player addon's `playtest(truth, think)` (`addons/player/player.addon.ts`): a seat the server
   drives, with no page and no client files, for the rules alone. Each step it asks the think with
   the rows that seat is sent and puts the press in the inbox at the seat's `player` row. It joins
@@ -271,8 +272,8 @@ header lists every knob and record; read it before a run.
 - `simulate(run)` in a test. `run` is `{ file, sim, base, seed, ms, pages, server?, watch?,
   mount?, ready?, turns?, cost?, write? }`: the manager file, its sim, the game folder's url, and a
   page per seat; `mount(client, scene)` is handed each client a page makes. A page is `{ display: { hz, phase?, at?, wobble?, drop?, long?, hidden?, stall? }, up,
-  down, join?, open?, clock?, presses?, think?, predict? }`; `predict: true` makes it as
-  `client.html` does, running the scene ahead, and a page that stands for a player is made so. Each leg `{ delay, jitter?, tail?, loss?,
+  down, join?, open?, clock?, presses?, think?, predict? }`; `predict: true` makes it
+  with `predict`, running the scene ahead, and without it the page is `view`'s; a page that stands for a player is made so. Each leg `{ delay, jitter?, tail?, loss?,
   reorder?, dup?, burst?, wait? }` is the loopback's, in milliseconds. The server is `{ late?,
   pause?, grain?, ppm?, loop?, steps? }`. A press is `{ at, key }` (a `KeyboardEvent.code` handed to
   the listeners the actor bound, `up: true` for the key coming up, the code `keyCode` from
@@ -362,15 +363,16 @@ fault, the real source with one fault written in and mocked in its place, shows 
 - In one tab: `yarn dev` serves every game's pages: `http://localhost:5173/games/<game>/index.html`.
   `--port <n>` after it serves on another port.
 - Against its server: `yarn serve <game>` runs `games/<game>/<game>.server.ts` on the manager's
-  `port` beside the pages, and `http://localhost:5173/games/<game>/client.html` dials it. A key is pressed
-  and the seat's own thing is seen to move on the next frame; one that moves a beat later is drawn
+  `port` beside the pages, and `http://localhost:5173/games/<game>/client.html` dials it. The
+  `client.html` that `yarn new-game` writes makes its page with `view`; once it wraps `predict`
+  (`going-multiplayer`), a key is pressed and the seat's own thing is seen to move on the next frame; one that moves a beat later is drawn
   from the packets (`designing-a-seat`, What goes wrong). The scene `yarn new-game` writes has one
   seat: a second page is refused, its socket closed with 1013 and `no seat free: 1 declared`, and it
   draws nothing. A page left open elsewhere holds the seat; restart the server, or close that page.
 - In `dev.html`: the testbed above, at `http://localhost:5173/games/<game>/dev.html`.
 - In Chrome: `.claude/skills/good-webviews/`.
-  `node --experimental-websocket .claude/skills/good-webviews/webview.mjs shot <out.png> <url> <ms>`
-  loads the page, waits `<ms>` and writes the picture; then read the PNG. `eval <js>` asks the page
+  `node --experimental-websocket .claude/skills/good-webviews/webview.mjs shot <out.png> <url>`
+  opens the page, waits until its dev page says it has loaded, and writes the picture; then read the PNG. `eval <js>` asks the page
   a question, such as how many canvases it holds. The tab is keyed by the session, and agents of one
   session share it: set `WEBVIEW_TAB=<a name of your own>` on every call, or another agent's page is
   what you photograph. `close` when done.
@@ -420,8 +422,7 @@ fault, the real source with one fault written in and mocked in its place, shows 
 - A page of the template proven by reading its text: it is proven by making its views as its lines
   do, and by playing it.
 - A game called done with no `<game>.predict.test.ts`, or one whose only checks of a press read the
-  server's rows: every game in core passed such tests while its thing was drawn a round trip after
-  its key. The press test reads what the page draws.
+  server's rows: a game passes such tests while its thing is drawn a round trip after its key. The press test reads what the page draws.
 - A round trip of lag on the seat's own thing stated as a fact of the game or the network. On a page
   that runs ahead the seat's own `player` row answers on the next frame; lag on it means the thing is
   on another row, the scene gives no `world.predict`, or the page does not wrap `predict`.
@@ -442,7 +443,7 @@ fault, the real source with one fault written in and mocked in its place, shows 
 - The game replays: its scene's test plays a real page under the recorder and seeks back across the
   run, each step holding the rows it held when played, `rec.failure` undefined and `rec.skipped`
   empty after every step and every seek (A kind's test, and a scene's).
-- `yarn tsc` shows no error in the files you wrote.
+- `yarn tsc` shows no error in the files you wrote. It does not read the tests.
 - A run over a bad network is read back from its records, not only its summary.
 - The game is played in one tab, and against its server, a key moving the seat's thing on the next
   frame, and looked at in Chrome.

@@ -9,19 +9,21 @@
 //                         its velocity (m/s, world) and its angular velocity (rad/s, body frame).
 //   aileron, elevator, rudder   the surfaces' angles (rad), each chasing the stick at its rate.
 //   pitch, roll, yaw      the stick, each -1 to 1: +pitch is nose up, +roll is right wing down,
-//                         +yaw is nose right (and, on the ground, the steered wheels turn right).
+//                         +yaw is nose right.
 //   throttle              the lever, 0 to 1.
 //   throttling            which way the lever is being pushed, -1 to 1: it moves at the airframe's
 //                         `throttleRate` (full travel a second) times this.
 //   airbrake              0 to 1.
-//   brake                 the wheel brakes, 0 to 1.
-//   gear                  how far the gear is down, 0 up to 1 locked down.
-//   gearDown              the gear lever: true down, false up.
-//   press                how far each wheel of its gear is pressed in (m), 0 off the ground: written
-//                         each step for the browser half to draw.
-//   crashed               true once it has met the ground other than on its wheels; a crashed plane
-//                         lies where it hit.
-// A rule writes `type` when it makes the plane, and the stick, `throttling`, `airbrake`, `brake` and `gearDown`;
+//   gear                  how far the gear is down, 0 up to 1 down: only drawn, nothing flies or lands by it.
+//   gearDown              the gear button: true down, false up.
+//   autopilot             optional, a plane's: `{ altitude, heading, speed }`, any of them, what the autopilot flies it to,
+//                         and `route`, the points it flies it through
+//                         (`flight3d.autopilot.ts`).
+//   angle, angling        a VTOL plane's: its engine's angle, 0 forward to 90 down, degrees, and which way it is being
+//                         turned, -1 to 1, + down (`flight3d.vtol.ts`).
+//   ignited               a rocket's: true once it is launched (`flight3d.rocket.ts`).
+//   crashed               true once it has hit the ground too hard (THE GROUND, below); a crashed plane lies where it hit.
+// A rule writes `type` when it makes the plane, and the stick, `throttling`, `angling`, `airbrake` and `gearDown`;
 // this plugin writes the rest. How fast it flies, its angle of attack, its sideslip and how stalled it
 // is are not on the row: they follow from `vel` and `rot`, and `windAngles` and `aero` hand them to
 // whatever shows them.
@@ -33,27 +35,54 @@
 //   materials   what an airframe's mass is priced from (`price`): `engineDensity`, N of thrust a kg
 //               of engine; `wingDensity`, kg a m² of wing; `structureDrag`, m² of drag area a kg of
 //               structure.
-//   planes      the planes there are, by name, each `{ airframe, gear, look }`:
+//   planes      the planes there are, by name, each `{ airframe, gear, look, engines, tips }`:
 //                 airframe  the sheet (`Sheet`): what was bought, with no mass on it — the mass is its
 //                           parts'.
-//                 gear      its wheels and what else of it may touch the ground (`Gear`, below).
+//                 gear      `{ retract, stand, sit }`: the seconds the gear takes to go up or down, only drawn; and, for a
+//                           plane that lands, its middle over the ground on its wheels, m, and how far nose up it sits
+//                           parked, rad.
 //                 look      how the browser half draws it (`flight3d.plugin.ts`).
+//                 engines   its engines, each `{ name, side, rear, hinge }` (`Engine`).
+//                 tips      where its wing tips are, m, in the body frame, `[]` for a plane with none:
+//                           `flight3d.particle3d.ts` places effects at them, and at each engine's `rear`.
 //                 shape     optional `{ spread, tucked }` (`Shape`): factors on its airframe's numbers at throttle 0
 //                           and 1, blended between by the throttle each step (a wingsuit's body: spread is slow and
 //                           floating, tucked fast; `running: 0` in both makes the lever give no thrust).
+//                 hover     optional (`Hover`, `flight3d.hover.ts`): a second way to fly it, upright and gentle, with
+//                           a button between the two (a jetpack man).
+//                 autopilot optional `{ pitch, roll, throttle, g }` (`Envelope`): the most of each input the autopilot uses, % of
+//                           full, and its G limit (`flight3d.autopilot.ts`).
 //   overspeed   the cap on speed, as a multiple of a sheet's top speed at y = 0 (`topSpeed`).
 //   sweep       m: the path a step flies is checked against the ground this often along it.
+//   landing     `{ hard, brake, settle }`: the fastest a plane may come into the ground and land, m/s; how hard the
+//               throttle held down brakes it on the ground, m/s²; how fast it comes level there, rad/s
+//               (`flight3d.landing.ts`). With none, any touch of the ground is a crash.
 //   mods        `{ ground: '<a>' }`: the plugin whose mod `plugins/<a>/<a>.flight3d.ts` hands flight3d
 //               `ground(w, x, z)`, the height of the ground under a world x, z (`addons/scenemanager`'s
-//               mods). With none the plane flies over nothing, never touches down and never crashes.
+//               mods). With none the plane flies over nothing and never crashes. `updrafts: '<a>'`: the plugin whose
+//               `updrafts(w, at)` is how fast the air rises at a point, m/s, 0 out of every updraft
+//               (`shapes3d.flight3d.ts`). `carried: '<a>'`: the plugin that
+//               says where each engine and wing tip is and what has been done to it (`flight3d.particle3d.ts`).
+//               The instruments (`flight3d.ui.ts`) ask three more, each on the page and handed its `plugins`:
+//               `land: '<a>'`, the ground this page has, `{ height(x, z) }`, or undefined before it has come down, with
+//               none no height over it is shown; `craft: '<a>'`, `craft(plugins, row)`, what the instruments read of an
+//               aircraft the game flies by a rule of its own (`Craft`), undefined for one flight3d flies; and
+//               `cues: ['<a>', ...]`, each a list of the targets its `cue` word marks this frame (`Cue`).
 //   helicopters the helicopters there are, by name, each `{ rotor, tail, engine, body, fin, elevator, aid,
-//               gear, look }`: a row whose `type` names one is flown by `flight3d.heli.ts` (`step` sends it
+//               look }`: a row whose `type` names one is flown by `flight3d.heli.ts` (`step` sends it
 //               there), which reads `materials.powerDensity` and `materials.bladeDensity` too; its header
 //               holds the whole of it.
+//   rockets     the rockets there are, by name: a row whose `type` names one is flown by `flight3d.rocket.ts` (`step`
+//               sends it there), whose header holds the whole of an entry.
+//   weapons     `{ hold, kinds, types }`: the bombs and rockets a plane lets go of, each a row of its own
+//               (`flight3d.weapon.ts`, whose header holds the whole of it).
 //   kinds       the kinds whose rows are planes, `['flight3d']` when it gives none: a game whose seat
 //               flies its own `player` row lists `player`, and that kind's rule flies it with `step` (or
 //               this kind's `tick`), so a page running the scene ahead draws the seat's plane from its
 //               copy. The browser half draws every row of these kinds.
+//   sources     the kinds whose rows hand particle3d their wing tips and engines to throw effects from
+//               (`flight3d.particle3d.ts`), needed only where a scene names that mod.
+//   navball     true puts the nav ball on the screen, and is all there is to give (`flight3d.navball.ts`).
 //
 // THE ENGINE. Thrust is `maxThrust` times the lever, falling with the air's density; a propeller's
 // (`propSpeed` > 0) also falls as propSpeed / speed above `propSpeed`, so it is power, not force, that
@@ -64,21 +93,12 @@
 // H × ω. A clockwise engine rolls the plane left under power, drops the nose in a right turn and
 // raises it in a left, and yaws it right in a pull: the Camel's whole reputation.
 //
-// THE GEAR, `{ wheels, brakeGrip, sink, touch, retract, drag }`. Gear with `retract` > 0 retracts: `gear`
-// travels toward `gearDown` over `retract` seconds end to end, and is held down while any wheel bears
-// weight; fixed gear (`retract` 0) stays down. Only gear locked down (`gear` 1) has wheels: below that the
-// plane meets the ground on its `touch` points, and a landing with the gear up is a crash. The gear adds
-// `drag` m² of drag area, times how far it is down, straight back. Each wheel is `{ at, radius, spring, damper, roll,
-// grip, brake, steer }`: its axle `at` in the body frame. Where the ground comes nearer the axle than
-// its radius the wheel is pressed in by the difference, and pushes back along the ground's normal (the
-// ground's slope, read off `ground` itself) as a spring, N·m⁻¹, and a damper, N·s·m⁻¹, never pulling.
-// That push N buys friction at the tyre: along its rolling direction `roll`·N, and `brakeGrip`·N times
-// `brake` more on a wheel with `brake`; across it up to `grip`·N; each growing over the first 0.5 m/s
-// of slip so a plane at rest does not chatter. A wheel with `steer` rolls `steer`·yaw radians off the
-// nose. The plane crashes, where it is, when a wheel meets the ground faster than `sink` m/s, when a
-// wheel is pressed in past its radius, or when any `touch` point (body frame: a wingtip, the prop's
-// tip, the tail) is below the ground; and, as it always has, when the path its centre flies in a step
-// meets the ground.
+// THE GEAR is only drawn: `gear` travels toward `gearDown` over the plane's `gear.retract` seconds end to end.
+// Nothing about flying or landing reads it. A plane on the ground has it down.
+//
+// THE GROUND. A plane that meets it closing faster than `landing.hard` crashes, where it is; slower, it lands and rolls on
+// its wheels until its lift carries it off again (`flight3d.landing.ts`). With no `landing`, or no `gear.stand` on the plane,
+// it crashes when the path its centre flies in a step meets the ground.
 //
 // FRAMES AND SIGNS. World: x/z is the ground plane, y is up, metres. Body: +X is the right wing, +Y
 // is up, −Z is the nose. The aerodynamics are written in the aviation frame, x forward, y right,
@@ -100,8 +120,16 @@
 // not (THE ENGINE): its H lies along −Z_body, so the engine's moment on the airframe is
 // (h·wy, −h·wx, engineTorque·throttle) with h = engineInertia·engineSpin·throttle.
 //
+// A PARACHUTE is a plane drawn from a model `flight3d.parachutes.json` names (its `look.model`): the numbers of the
+// `airframe` there are flown in place of the scene's, and it turns about a point in its canopy, `pivot` metres up the body
+// from `pos`. Its weight acts at that point, so it does not roll it upright. `vel` is how that point moves, and `pos`, the
+// person, swings round it.
+//
+// AN UPDRAFT is air that rises. A plane in one flies on its velocity through that air, its own less the
+// air's `rise`, so the air comes at its wing from below and lifts it.
+//
 // Each step, in `tick`: the surfaces slew toward the stick, the lever moves, the forces (world) and
-// moments (body) of the air and the engine are worked out (`aero`) and the gear's added (`contact`),
+// moments (body) of the air and the engine are worked out (`aero`),
 // the angular velocity then the attitude, and the velocity then the position, are stepped —
 // semi-implicit, which keeps a circling turn from spiralling out at a fixed step — and the path from
 // where the plane was to where it is now is checked against the ground every `sweep` metres, so a
@@ -110,6 +138,14 @@ import type { Kind, Row, W } from '#engine/engine.ts'
 import * as math from '#plugins/math/math.sim.ts'
 import { mod } from '#addons/scenemanager/scenemanager.addon.ts'
 import { isHelicopter, stepHeli, type Heli, type Helicopter, type Rotors } from './flight3d.heli.ts'
+import { isRocket, stepRocket, type Burn, type Rocket } from './flight3d.rocket.ts'
+import type { Weapons } from './flight3d.weapon.ts'
+import type { Jammer, Radar, Receiver, Seeker } from './flight3d.radar.ts'
+import { autopilot, routed, type Envelope, type Goals } from './flight3d.autopilot.ts'
+import { touch } from './flight3d.landing.ts'
+import { computer, pushWay, type Vtol } from './flight3d.vtol.ts'
+import { hoverPush, hoverShare, moveHover, onFeet, type Hover } from './flight3d.hover.ts'
+import parachutes from './flight3d.parachutes.json' with { type: 'json' }
 
 export type Vec3 = number[]
 export type Quat = [x: number, y: number, z: number, w: number]
@@ -134,7 +170,7 @@ export type Sheet = {
   propSpeed: number // m/s above which a propeller's thrust falls as propSpeed / speed; 0 for a jet
   engineTorque: number // N·m the engine puts back on the airframe at full throttle
   engineInertia: number; engineSpin: number // kg·m² of turning engine, rad/s at full throttle (+ clockwise from the cockpit)
-  pendulum?: number // m the weight hangs below where the wing pulls (a parachute's person under its canopy): banked, the weight rolls it back level by weight·pendulum·sin(bank); 0 or left out, none
+  pendulum?: number // m the weight hangs below where the wing pulls (a wingsuit's person): banked, the weight rolls it back level by weight·pendulum·sin(bank); 0 or left out, none
 }
 /** A sheet priced: the two numbers the integrator reads, both derived. */
 /** `running`, the share of the engines still running (1 with none lost); `arm`, m: the sum over the lost engines of
@@ -147,35 +183,47 @@ export type Airframe = Sheet & { mass: number; structureDragArea: number; roll: 
 export type Part = { times: Partial<Record<keyof Sheet, number>>; roll: number; yaw: number }
 export type Materials = { engineDensity: number; wingDensity: number; structureDrag: number; powerDensity?: number; bladeDensity?: number }
 export type Air = { density: number; scaleHeight: number; calm: number }
-export type Wheel = {
-  at: Vec3 // the axle, body frame
-  radius: number; spring: number; damper: number // m, N/m, N·s/m
-  roll: number; grip: number // friction coefficients along and across the tyre
-  brake: boolean; steer: number // braked; radians it turns at full yaw
-}
-export type Gear = { wheels: Wheel[]; brakeGrip: number; sink: number; touch: Vec3[]; retract: number; drag: number }
+/** `retract`, the seconds the gear takes to go up or down; `stand`, m, the plane's middle over the ground on its wheels,
+ *  and `sit`, rad, how far nose up it sits parked, both left out for a plane that crashes on any touch of the ground. */
+export type Gear = { retract: number; stand?: number; sit?: number }
+/** The scene's landing numbers (`flight3d.landing.ts`): `hard`, m/s, the fastest a plane may come into the ground and
+ *  land; `brake`, m/s², how hard the throttle held down brakes it there; `settle`, rad/s, how fast it comes level there. */
+export type Landing = { hard: number; brake: number; settle: number }
 /** How the browser half draws a plane: its loader model, its propeller's rad/s at full throttle on the
  *  page's clock (+ clockwise from the cockpit), and the radians its airbrake nodes turn at full brake. */
 export type Look = { model: string; spin: number; airbrake: number; gear: number }
 /** One of a plane's engines, as its `<plane>.things.json` names it (flight's bake writes them): its name, which a
- *  row's `broken` loses it by, and `side`, m right of the plane's middle (− left). */
-export type Engine = { name: string; side: number }
+ *  row's `broken` loses it by, `side`, m right of the plane's middle (− left), and `rear`, each point its exhaust
+ *  leaves it by, m, in the body frame. One on a nacelle that tilts has a `hinge`, the point it tilts about, across the plane,
+ *  and its `rear` is where that is with the engine straight up, its `angle` 90. */
+export type Engine = { name: string; side: number; rear: Vec3[]; hinge?: Vec3 }
 /** One plane of the catalogue. */
 /** How a plane's lever shapes its airframe (`world.flight3d.planes.<p>.shape`): `spread` and `tucked`, each a factor
  *  on each of the airframe's numbers it names (a number it does not name keeps 1), laid on at throttle 0 and 1, and
  *  the straight line between them at any throttle between. */
 export type Shape = { spread: Partial<Record<keyof Airframe, number>>; tucked: Partial<Record<keyof Airframe, number>> }
-export type Model = { airframe: Sheet; gear: Gear; look: Look; engines: Engine[]; shape?: Shape }
+export type Model = { airframe: Sheet; gear: Gear; look: Look; engines: Engine[]; tips: Vec3[]; shape?: Shape; hover?: Hover; autopilot?: Envelope; vtol?: true; pivot?: number }
 export type Flight = {
   gravity: number
   air: Air
   materials: Materials
   planes: Record<string, Model>
   helicopters?: Record<string, Helicopter>
+  rockets?: Record<string, Rocket>
+  weapons?: Weapons
+  radars?: Record<string, Radar> // the radars of its scene, by name (`flight3d.radar.ts`)
+  receivers?: Record<string, Receiver> // and what hears them, by name (the same file)
+  seekers?: Record<string, Seeker> // its heat seekers, by name (the same file)
+  jammers?: Record<string, Jammer> // and its jammers, by name (the same file)
   overspeed: number
   sweep: number
+  landing?: Landing
+  vtol?: Vtol // its VTOL planes' numbers (`flight3d.vtol.ts`)
   mods?: Record<string, string>
   kinds?: string[]
+  sources?: string[]
+  navball?: boolean
+  damage?: boolean // the damage panel (`flight3d.damage.ts`)
   parts: Record<string, Part>
 }
 /** The stick as the integrator takes it. */
@@ -186,13 +234,23 @@ export type Plane = {
   pos: Vec3; rot: Quat; vel: Vec3; spin: Vec3
   aileron: number; elevator: number; rudder: number
   pitch: number; roll: number; yaw: number
-  throttle: number; throttling: number; airbrake: number; brake: number
+  throttle: number; throttling: number; airbrake: number
   gear: number; gearDown: boolean
-  press: number[]
   crashed: boolean
   broken: string[] // the names of the parts of `parts` it has lost
+  hovering?: boolean; hover?: number; heading?: number // a plane with a `hover`'s own (`flight3d.hover.ts`)
+  autopilot?: Goals // what the autopilot flies it to (`flight3d.autopilot.ts`)
+  angle?: number; angling?: number // a VTOL plane's own (`flight3d.vtol.ts`)
+  ignited?: boolean // a rocket's own (`flight3d.rocket.ts`)
 }
 export type Ground = (w: W, x: number, z: number) => number
+export type Updrafts = (w: W, at: Vec3) => number
+/** What the mod `craft` hands the instruments of an aircraft flight3d does not fly: `lines`, the set of `readouts.lines`
+ *  it shows; the force on it (N, its weight in it) and its weight, for its G; and its own readings and warnings, by name,
+ *  laid over those every aircraft has. */
+export type Craft = { lines: string; force: Vec3; weight: number; readings: Record<string, string | undefined>; warnings: Record<string, boolean> }
+/** A target the mod `cues` hands the instruments: a world point and the words by it, `key` its own among them all. */
+export type Cue = { key: string; at: Vec3; label: string }
 
 const clamp = (x: number, lo: number, hi: number) => (x < lo ? lo : x > hi ? hi : x)
 const toward = (now: number, want: number, step: number) =>
@@ -258,11 +316,13 @@ export const stallSpeed = (t: Airframe, gravity: number, rho: number) =>
   Math.sqrt((2 * t.mass * gravity) / (rho * t.wingArea * t.clAlpha * t.alphaStall))
 /** The air's density at height y. */
 export const densityAt = (air: Air, y: number) => air.density * math.exp(-y / air.scaleHeight)
-/** Plane `type` of this world's catalogue, refused naming the planes there are. */
+/** Plane `type` of this world's catalogue, refused naming the planes there are. A parachute's has its numbers of
+ *  `flight3d.parachutes.json` laid on. */
 export function modelOf(f: Flight, type: string): Model {
   const m = f.planes[type]
   if (!m) throw new Error(`world.flight3d.planes has no ${type}: its planes are ${Object.keys(f.planes).join(', ')}`)
-  return m
+  const chute = (parachutes as Record<string, { pivot: number; airframe: Partial<Sheet> }>)[m.look.model]
+  return chute ? { ...m, pivot: chute.pivot, airframe: { ...m.airframe, ...chute.airframe } } : m
 }
 /** Plane `type`'s airframe, priced. */
 export const airframeOf = (f: Flight, type: string) => price(modelOf(f, type).airframe, f.materials)
@@ -337,10 +397,13 @@ export function aero(p: Plane, stick: Stick, f: Flight, t: Airframe, dt: number)
   // of wing; and a propeller's with speed.
   const thr = clamp(p.throttle, 0, 1)
   // Each engine lost takes its share; the ones left, off the middle, yaw the plane toward the lost side.
-  const full = thrustOf(t, thr, rho, f.air.density, speed)
+  // Turned down, a VTOL plane's engine pushes its share of `lift` times the weight at the least (`flight3d.vtol.ts`).
+  const way = pushWay(p), down = way[1]
+  const more = down > 0 ? down * Math.max(0, f.vtol!.lift * weight - t.maxThrust) * thr * (rho / f.air.density) : 0
+  const full = thrustOf(t, thr, rho, f.air.density, speed) + more
   const thrust = full * t.running
-  const fwd = rotate(q, [0, 0, -1]), up = rotate(q, [0, 1, 0]), right = rotate(q, [1, 0, 0])
-  const force = [thrust * fwd[0], thrust * fwd[1] - weight, thrust * fwd[2]]
+  const push = rotate(q, way), up = rotate(q, [0, 1, 0]), right = rotate(q, [1, 0, 0])
+  const force = [thrust * push[0], thrust * push[1] - weight, thrust * push[2]]
   // The engine's moment on the airframe: its torque against its turn, and its spinning mass's H × ω.
   const h = t.engineInertia * t.engineSpin * thr * t.running
   // A weight hung below the wing rolls it back level: right wing down (right's y below 0) rolls it left.
@@ -392,67 +455,8 @@ export function impact(ground: (x: number, z: number) => number, a: Vec3, b: Vec
   return undefined
 }
 
-const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
-const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
-const scale = (a: Vec3, k: number): Vec3 => [a[0] * k, a[1] * k, a[2] * k]
-const unit = (a: Vec3): Vec3 => scale(a, 1 / (math.hypot(a[0], a[1], a[2]) || 1))
-// How much friction a slip buys: all of it past 0.5 m/s, a share of it below, so a wheel at rest is still.
-const slipped = (v: number) => clamp(v / 0.5, -1, 1)
-
-/** The ground's normal under x, z: its slope read off `ground` itself, 0.5 m either side. */
-export function normalOf(ground: (x: number, z: number) => number, x: number, z: number): Vec3 {
-  const e = 0.5
-  return unit([-(ground(x + e, z) - ground(x - e, z)) / (2 * e), 1, -(ground(x, z + e) - ground(x, z - e)) / (2 * e)])
-}
-
-export type Contact = { force: Vec3; torque: Vec3; press: number[]; crash: boolean; normal: number }
-
-/** What the ground does to a plane on its gear this step: the force (world) and moment (body) of every
- *  wheel pressed into it, how far each is pressed, and whether it has crashed — a wheel met faster than
- *  `sink`, a wheel pressed past its radius, or a `touch` point under the ground; and the sum of the wheels' pushes
- *  along the ground's normals (`normal`, N). Pure. */
-export function contact(p: Plane, gear: Gear, ground: (x: number, z: number) => number): Contact {
-  let force: Vec3 = [0, 0, 0], torque: Vec3 = [0, 0, 0]
-  let crash = false, normal = 0
-  const omega = rotate(p.rot, p.spin)
-  const press = gear.wheels.map(w => {
-    // Gear not locked down has no wheels under it: the plane meets the ground on its `touch` points.
-    if (p.gear < 1) return 0
-    const r = rotate(p.rot, w.at)
-    const axle = add(p.pos, r)
-    const n = normalOf(ground, axle[0], axle[2])
-    const height = (axle[1] - ground(axle[0], axle[2])) * n[1] // the axle's distance from the ground along its normal
-    const c = w.radius - height
-    if (c <= 0) return 0
-    if (c > w.radius) crash = true
-    const at = sub(axle, scale(n, height)) // where the tyre meets the ground
-    const arm = sub(at, p.pos)
-    const v = add(p.vel, cross(omega, arm))
-    const vn = dot(v, n)
-    if (vn < -gear.sink) crash = true
-    const N = Math.max(0, w.spring * c - w.damper * vn)
-    normal += N
-    // The tyre's rolling direction, turned by its steering, laid in the ground's plane.
-    const d = w.steer * clamp(p.yaw, -1, 1)
-    const nose = rotate(p.rot, [math.sin(d), 0, -math.cos(d)])
-    const along = unit(sub(nose, scale(n, dot(nose, n))))
-    const across = cross(along, n)
-    const mu = w.roll + (w.brake ? gear.brakeGrip * clamp(p.brake, 0, 1) : 0)
-    const F = add(scale(n, N), add(scale(along, -mu * N * slipped(dot(v, along))), scale(across, -w.grip * N * slipped(dot(v, across)))))
-    force = add(force, F)
-    torque = add(torque, unrotate(p.rot, cross(arm, F)))
-    return c
-  })
-  for (const t of gear.touch) {
-    const at = add(p.pos, rotate(p.rot, t))
-    if (at[1] < ground(at[0], at[2])) crash = true
-  }
-  return { force, torque, press, crash, normal }
-}
-
-function crashed(p: Plane) {
+/** `p` crashed where it is. */
+export function crashed(p: Plane) {
   p.vel = [0, 0, 0]
   p.spin = [0, 0, 0]
   p.throttle = 0
@@ -461,37 +465,50 @@ function crashed(p: Plane) {
   p.crashed = true
 }
 
-/** One step of a plane or a helicopter (`flight3d.heli.ts`), by its `type`, in place, over `ground` (undefined:
- *  nothing to touch or hit). */
-export function step(p: Plane, f: Flight, dt: number, ground?: (x: number, z: number) => number): Aero | Rotors {
-  if (isHelicopter(f, p.type)) return stepHeli(p as Heli, f, dt, ground)
-  return stepPlane(p, f, dt, ground)
+/** An aircraft as it moves through air rising at `rise` m/s: its velocity less the air's. */
+export const through = <P extends Plane>(p: P, rise: number): P => ({ ...p, vel: [p.vel[0], p.vel[1] - rise, p.vel[2]] })
+
+/** One step of a plane, a helicopter (`flight3d.heli.ts`) or a rocket (`flight3d.rocket.ts`), by its `type`, in place, over `ground` (undefined:
+ *  nothing to touch or hit), in air rising at `rise` m/s (`riseAt`). */
+export function step(p: Plane, f: Flight, dt: number, ground?: (x: number, z: number) => number, rise = 0): Aero | Rotors | Burn {
+  if (isHelicopter(f, p.type)) return stepHeli(p as Heli, f, dt, ground, rise)
+  if (isRocket(f, p.type)) return stepRocket(p, f, dt, ground, rise)
+  return stepPlane(p, f, dt, ground, rise)
 }
 
-/** One step of a plane, in place, over `ground` (undefined: nothing to touch or hit). */
-export function stepPlane(p: Plane, f: Flight, dt: number, ground?: (x: number, z: number) => number): Aero {
+/** One step of a plane, in place, over `ground` (undefined: nothing to touch or hit), in air rising at `rise` m/s. */
+export function stepPlane(p: Plane, f: Flight, dt: number, ground?: (x: number, z: number) => number, rise = 0): Aero {
   const plane = modelOf(f, p.type)
   const t = shaped(damaged(price(plane.airframe, f.materials), f, p.broken, plane.engines), plane, p.throttle)
-  const a = aero(p, p, f, t, dt)
+  const flown = through(p, rise)
+  // The stick and lever it flies on: the pilot's, but for what the autopilot works.
+  if (p.autopilot?.route) p.autopilot = routed(p, p.autopilot, plane.autopilot!)
+  const hands = p.autopilot ? autopilot(p, p.autopilot, plane.autopilot!, aero(flown, p, f, t, 0), f, t, dt) : p
+  const a = aero(flown, hands, f, t, dt)
   if (p.crashed) return a
-  const g = ground && contact(p, plane.gear, ground)
-  if (g?.crash) {
-    crashed(p)
-    return a
-  }
-  p.press = g ? g.press : plane.gear.wheels.map(() => 0)
-  // The gear's own drag, straight back, as far as it is down.
-  const gearDrag = a.qd * plane.gear.drag * p.gear
-  const along = a.speed > 0 ? scale(p.vel, -gearDrag / a.speed) : [0, 0, 0]
-  const force = add(g ? add(a.force, g.force) : a.force, along)
-  const torque = g ? add(a.torque, g.torque) : a.torque
+  const { force, torque } = a
   const m = t.mass
   const Ixx = m * t.rGyrPitch * t.rGyrPitch // body X is the pitch axis
   const Iyy = m * t.rGyrYaw * t.rGyrYaw // body Y is the yaw axis
   const Izz = m * t.rGyrRoll * t.rGyrRoll // body Z is the roll axis
-  p.spin = [p.spin[0] + (torque[0] / Ixx) * dt, p.spin[1] + (torque[1] / Iyy) * dt, p.spin[2] + (torque[2] / Izz) * dt]
+  let push = [force[0] / m, force[1] / m, force[2] / m], twist = [torque[0] / Ixx, torque[1] / Iyy, torque[2] / Izz]
+  // With its engine turned down the flight computer turns it, by the share of the push that is up.
+  const down = pushWay(p)[1]
+  if (down > 0) {
+    const turns = computer(p, hands, f.vtol!)
+    twist = twist.map((v, i) => v + (turns[i] - v) * down)
+  }
+  // A plane with a hover flies the two mixed, by how far into it it is; at none, its own alone.
+  const hover = plane.hover, share = hover ? hoverShare(p) : 0
+  if (hover && share > 0) {
+    const h = hoverPush(flown, hover, ground)
+    push = push.map((v, i) => v + (h.push[i] - v) * share)
+    twist = twist.map((v, i) => v + (h.twist[i] - v) * share)
+  }
+  p.spin = [p.spin[0] + twist[0] * dt, p.spin[1] + twist[1] * dt, p.spin[2] + twist[2] * dt]
+  const turned = p.rot
   p.rot = spinBy(p.rot, p.spin, dt)
-  const vel = [p.vel[0] + (force[0] / m) * dt, p.vel[1] + (force[1] / m) * dt, p.vel[2] + (force[2] / m) * dt]
+  const vel = [p.vel[0] + push[0] * dt, p.vel[1] + push[1] * dt, p.vel[2] + push[2] * dt]
   // A plane dies to the ground, never to the integrator: speed is capped a little over the sheet's
   // own top speed, the direction untouched, so a dive rides the cap instead of chattering on it.
   const cap = f.overspeed * topSpeed(t, f.air.density), size = math.hypot(vel[0], vel[1], vel[2])
@@ -500,15 +517,30 @@ export function stepPlane(p: Plane, f: Flight, dt: number, ground?: (x: number, 
   p.aileron = a.surfaces.aileron
   p.elevator = a.surfaces.elevator
   p.rudder = a.surfaces.rudder
-  p.throttle = clamp(p.throttle + clamp(p.throttling, -1, 1) * t.throttleRate * dt, 0, 1)
-  // Retractable gear travels toward the lever, held down while any wheel bears weight.
-  if (plane.gear.retract > 0) p.gear = toward(p.gear, p.gearDown || p.press.some(c => c > 0) ? 1 : 0, dt / plane.gear.retract)
-  const was = p.pos, now = [was[0] + vel[0] * dt, was[1] + vel[1] * dt, was[2] + vel[2] * dt]
-  const hit = ground && impact(ground, was, now, f.sweep)
+  if (!p.hovering) p.throttle = clamp(p.throttle + clamp(hands.throttling, -1, 1) * t.throttleRate * dt, 0, 1)
+  if (plane.vtol) p.angle = clamp((p.angle ?? 0) + clamp(p.angling ?? 0, -1, 1) * f.vtol!.turn * dt, 0, 90)
+  if (hover) moveHover(p, hover, t.throttleRate, dt)
+  // The gear, only drawn, travels toward the button.
+  if (plane.gear.retract > 0) p.gear = toward(p.gear, p.gearDown ? 1 : 0, dt / plane.gear.retract)
+  const was = p.pos
+  let now = [was[0] + vel[0] * dt, was[1] + vel[1] * dt, was[2] + vel[2] * dt]
+  // A parachute turns about its canopy: the person swings round it.
+  if (plane.pivot) {
+    const old = rotate(turned, [0, plane.pivot, 0]), arm = rotate(p.rot, [0, plane.pivot, 0])
+    now = now.map((v, i) => v + old[i] - arm[i])
+  }
+  if (hover && p.hovering && ground) now = onFeet(p, hover, now, dt, ground)
+  p.pos = now
+  // Parked, a plane that sits on its tail comes level as its engine turns down, so it goes straight up.
+  const gear = { ...plane.gear, sit: plane.gear.sit! * (1 - down) } as Required<Gear>
+  const lands = f.landing && plane.gear.stand !== undefined
+  const hit = ground && (lands
+    ? touch(p, was, f.landing!, gear, ground, f.sweep, stallSpeed(t, f.gravity, densityAt(f.air, now[1])), clamp(hands.throttling, -1, 1), dt)
+    : impact(ground, was, now, f.sweep))
   if (hit) {
     p.pos = hit
     crashed(p)
-  } else p.pos = now
+  }
   return a
 }
 
@@ -518,8 +550,11 @@ export function groundOf(w: W): ((x: number, z: number) => number) | undefined {
   return g && ((x, z) => g(w, x, z))
 }
 
+/** How fast this scene's air rises at `at`, m/s, off its `updrafts` mod; 0 when it names none. */
+export const riseAt = (w: W, at: Vec3) => mod<Updrafts>(w.world, 'flight3d', 'updrafts')?.(w, at) ?? 0
+
 export const flight3d: Kind = {
   tick(me: Row, dt, w) {
-    step(me.data as Plane, w.world.flight3d as Flight, dt, groundOf(w))
+    step(me.data as Plane, w.world.flight3d as Flight, dt, groundOf(w), riseAt(w, me.data.pos))
   },
 }

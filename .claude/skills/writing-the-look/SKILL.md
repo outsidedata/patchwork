@@ -1,6 +1,6 @@
 ---
 name: writing-the-look
-description: Use in core, or any clone of it, when working on how a game looks. That covers choosing render2d or render3d, switching a scene to 3D, drawing a kind in its `<kind>.client.ts` (a mesh, a box, a PIXI graphic), turning, spinning or rotating a mesh, and the sky, sun, lights, shadows, fog, weather and rain (`skydome3d`, `environment3d`). It covers the ground's colours and detail (`terrain3d`'s field), the sea (`ocean3d`), grass on the land (`grass3d`), hair and fur on a body (`hair3d`), cloth (`fabric3d`), what the GPU's particles, cloth, hair and grass meet (`gpgpu3d`), trees and rocks on the land (`lod3d`, drawn by `instances3d`), particles (`particle3d`, `particle2d`), and darkness and torches in 2D (`light2d`). It covers the camera, background, shadows, bloom, AO, exposure, screen-space reflections and mirrors that render3d takes from the scene, and a look setting only the page keeps, such as brightness (the store). Also use it when one look plugin needs another's knowledge (the sky's light on the sea, the land under the rain or under the trees) through `world.<p>.mods`. And use it when a thing judders, flips or spins the long way, the sky draws black, nothing draws, a thing casts no shadow or stays dry in the rain, or a plugin throws that it is listed in the wrong order.
+description: Use in core, or any clone of it, when working on how a game looks. That covers choosing render2d or render3d, switching a scene to 3D, drawing a kind in its `<kind>.client.ts` (a mesh, a box, a PIXI graphic), turning, spinning or rotating a mesh, and the sky, sun, lights, shadows, fog, clouds, weather and rain (`skydome3d`, `clouds3d`, `weather3d`, `environment3d`). It covers the ground's colours and detail (`terrain3d`'s field), the sea (`ocean3d`), grass on the land (`grass3d`), hair and fur on a body (`hair3d`), cloth (`fabric3d`), what the GPU's particles, cloth, hair and grass meet (`gpgpu3d`), trees and rocks on the land (`lod3d`, drawn by `instances3d`), particles (`particle3d`, `particle2d`), and darkness and torches in 2D (`light2d`). It covers the camera, background, shadows, bloom, AO, exposure, screen-space reflections and mirrors that render3d takes from the scene, and a look setting only the page keeps, such as brightness (the store). Also use it when one look plugin needs another's knowledge (the sky's light on the sea, the land under the rain or under the trees) through `world.<p>.mods`. And use it when a thing judders, flips or spins the long way, the sky draws black, nothing draws, a thing casts no shadow or stays dry in the rain, or a plugin throws that it is listed in the wrong order.
 ---
 
 # Writing the look
@@ -32,7 +32,7 @@ Something else applies instead to:
 ## Where the look's numbers go
 
 - A plugin's fixed numbers belong in `world.<plugin>`, and a plugin with no row has no prefab (the
-  prime directive). render2d, light2d, skydome3d, terrain3d, ocean3d, grass3d, hair3d, fabric3d,
+  prime directive). render2d, light2d, skydome3d, weather3d, clouds3d, terrain3d, ocean3d, grass3d, hair3d, fabric3d,
   gpgpu3d, lod3d, instances3d, sprite2d, sprite3d, particle3d and particle2d read `world.<p>`.
   render3d reads its numbers off `prefabs.render3d`, environment3d off `prefabs.environment3d`, and
   skydome3d reads `prefabs.render3d` for render3d's tone and AO; the store reads its keys' starting
@@ -42,7 +42,7 @@ Something else applies instead to:
   So a sky or a render3d table every scene of the game shares is written once, in
   `<game>.scene.json`.
 - Anything big: a data file in `assets/`, an entry of `world.loader.assets` of type `json` with
-  `preload`, named by the plugin's table. Examples are skydome3d's weathers, terrain3d's field and
+  `preload`, named by the plugin's table. Examples are weather3d's weathers, terrain3d's field and
   particle3d's effects.
 - How a kind looks: its definition in `assets/<game>.json`, read by its look with
   `def(plugins.wire, row.kind)` (`plugins/loader/loader.sim.ts`). What changes while the game runs
@@ -79,8 +79,8 @@ every game. Which renderer a scene names decides:
 
 Switching a scene of the generated game to 3D, in order:
 
-1. `<scene>.scene.json`: `render3d` in place of `render2d` in `plugins`, and `world.render3d`, its
-   numbers moved there first (above), with `camera { fov, near, far, at, look }`, `shadows`,
+1. `<scene>.scene.json`: `render3d` in place of `render2d` in `plugins`, and a `render3d` prefab
+   (above), with `camera { fov, near, far, at, look }`, `shadows`,
    `pixelRatio`, and `tone` and `exposure` as the look wants them. Under skydome3d render3d's
    `exposure` is written over every frame, by `look.exposure·(1 + nightOpen·night)`, so the sky's
    `look.exposure` is the exposure there.
@@ -93,8 +93,7 @@ Switching a scene of the generated game to 3D, in order:
    is never the model. The `body` is folded into the `player`
    row first, its fields onto the `player` prefab, its rule into `player.sim.ts`, its look into
    `player.client.ts`, and `body` taken out of the sim, the scene and the test
-   (`designing-a-seat`), since a page running the scene ahead draws only the seat's own `player` row
-   on the frame after the key. Then the `player` row's `tick`, which moves `pos[0]` and `pos[1]` and
+   (`designing-a-seat`). Then the `player` row's `tick`, which moves `pos[0]` and `pos[1]` and
    writes a pos of two numbers, is rewritten to `[pos[0] + x·step, pos[1], pos[2] + y·step]`, so the
    stick's y runs along z and the up arrow walks away from a camera looking down −z. A thing that
    stands on the land has its rule set `pos[1]` with `heightAt(w, x, z)` from
@@ -108,8 +107,9 @@ Switching a scene of the generated game to 3D, in order:
 ## A kind's look
 
 `games/<game>/<kind>.client.ts` exports `setup(row, plugins)`, `tick(row, plugins)` and
-`remove(plugins)`. The page imports it once per row of each client, as
-`<kind>.client.ts?row=<id>&client=<c>` (`engine/browser.ts`), so a variable at the top of the file
+`remove(plugins)`. The page imports it once per kind, as
+`<kind>.client.ts?instance`, and sets each row up on a fresh copy of the file, `instance()`
+(`engine/browser.ts`), so a variable at the top of the file
 holds that row's drawing alone, never another seat's in the same tab. It is
 set in `setup`. A kind with no `.client.ts` is not drawn by itself.
 
@@ -157,8 +157,8 @@ export function remove(plugins: Plugins) {
 - THREE is render3d's (`plugins.render3d.THREE`), as the generated 2D look takes PIXI from
   `plugins.render2d.PIXI`.
 - Every material goes through `render3d.dress`. A look plugin reaches a material through a splice
-  only when the material is dressed. skydome3d's splice darkens wet surfaces, lays snow on up
-  faces and casts the clouds' shadow, so an undressed thing stays dry and sunlit in a storm.
+  only when the material is dressed. weather3d's splice darkens wet surfaces and lays snow on up
+  faces, and clouds3d's casts the clouds' shadow, so an undressed thing stays dry and sunlit in a storm.
   anim dresses every material of a model the same way (`plugins/anim/anim.plugin.ts`).
 - Shadows take three things: render3d's `shadows` on, a light that casts (skydome3d's key light,
   environment3d's `sun.shadow`), and `castShadow` and `receiveShadow` on each mesh.
@@ -181,40 +181,48 @@ export function remove(plugins: Plugins) {
 
 ## The scene's light, sky, ground and the rest
 
-Each plugin's header is the whole of it. A look plugin with a row (skydome3d, ocean3d, particle3d,
+Each plugin's header is the whole of it. A look plugin with a row (skydome3d, weather3d, ocean3d, particle3d,
 particle2d) has its kind in the scene's sim, imported from its `.sim.ts`, a prefab, and one
 `actors` entry. An actor whose kind the sim leaves out throws `no code for kind <kind>` at boot,
 and one with no prefab throws `no prefab for <kind>` (`engine/engine.ts`). What a scene sets for
 each:
 
-- `environment3d` (`plugins/environment3d/environment3d.plugin.ts`): `world.environment3d`, its
-  numbers moved there first (Where the look's numbers go), with `sun { at, color, power, shadow? }`, `sky { color, ground, power }` (a hemisphere light, not a
+- `environment3d` (`plugins/environment3d/environment3d.plugin.ts`): its prefab,
+  `prefabs.environment3d` (Where the look's numbers go), with `sun { at, color, power, shadow? }`, `sky { color, ground, power }` (a hemisphere light, not a
   drawn sky), `ambient`, `lights` and `floor { size, color }`. It has fixed lights and a flat floor,
   read once. Its floor is a `MeshLambertMaterial` that is not dressed and does not take shadows, so
   nothing casts a shadow on it, and under skydome3d it stays dry in the rain. A floor that needs
   either is terrain3d, or a change to environment3d made in its home (`building-a-plugin`).
 - `skydome3d` (`plugins/skydome3d/skydome3d.plugin.ts`, `skydome3d.sim.ts`): "the one sky". It
-  draws the dome, the sun and moon, clouds, stars, a key light with its shadow box, a hemisphere
-  light, the fog, the scene's environment map, the weather on dressed surfaces, rain, snow, dust
-  and lightning. It brings its own lights, so a scene with it needs no environment3d for light. It
+  draws the dome, the sun and moon, the stars, a key light with its shadow box, a hemisphere
+  light, the fog and the scene's environment map. It brings its own lights, so a scene with it needs no environment3d for light. It
   is a row: the scene's sim lists `skydome3d` from `#plugins/skydome3d/skydome3d.sim.ts`, the scene
   has one `{ "is": "skydome3d" }` actor, and the prefab holds every field of the row, `t`, `rate`,
-  `doy`, `lat`, `phase`, `to`, `from` and `mix` (each a whole Weather), `blend`, `fade`, `wet`,
-  `pack`, `windDeg`, `flash`, `strike` and `drift`. `world.skydome3d` holds `day`, `weathers` (a
-  catalogue `json` entry with `preload`, a table of Weathers by name), `soak`, `dry`, `lay`, `melt`,
-  `gusts` and `bolt`, and the browser's `look`, `precip` and `shadow`. It writes render3d's exposure
-  every frame, `look.exposure·(1 + nightOpen·night)`. A game changes the weather or the hour
-  through its closed acts (`weather`, `time`, `rate`, `moon`, `place`), which a rule forwards with
-  `w.call`. A weather that thunders rolls the die, so its scene has a `world.seed`.
+  `doy`, `lat` and `phase`. `world.skydome3d` holds `day`, and the browser's `look` and `shadow`. It
+  writes render3d's exposure every frame, `look.exposure·(1 + nightOpen·night)`. A game changes the
+  hour through its closed acts (`time`, `rate`, `moon`, `place`), which a rule forwards with `w.call`.
+- `weather3d` (`plugins/weather3d/weather3d.plugin.ts`, `weather3d.sim.ts`): the rain, snow, dust and
+  splashes, the wet and the snow on dressed surfaces, the wind and the lightning, listed after
+  skydome3d. It is a row: the sim lists `weather3d` from `#plugins/weather3d/weather3d.sim.ts`, one
+  `{ "is": "weather3d" }` actor, and the prefab holds every field of the row, `to` (a weather's name),
+  `from` and `mix` (each a whole Weather), `blend`, `fade`, `wet`, `pack`, `windDeg`, `flash`, `strike`
+  and `drift`. `world.weather3d` holds `weathers` (a catalogue `json` entry with `preload`, a table of
+  Weathers by name), `soak`, `dry`, `lay`, `melt`, `gusts` and `bolt`, and the browser's `look` and
+  `precip`. A game changes the weather through its closed act `weather`. A weather that thunders rolls
+  the die, so its scene has a `world.seed`.
+- `clouds3d` (`plugins/clouds3d/clouds3d.plugin.ts`): the cloud deck, the cirrus and the god rays drawn
+  into skydome3d's dome, and the deck's shadow on dressed surfaces, listed after skydome3d. No row; its
+  numbers are `world.clouds3d.look`.
 - `terrain3d` (`plugins/terrain3d/terrain3d.plugin.ts`, `terrain3d.sim.ts`): the ground, as rings
   that follow the camera. It has no row. `world.terrain3d` holds `field` (a catalogue `json` entry
   with `preload`), `rings`, `shadowReach`, `budget`, `seabed` and `static`. The field file's
-  `program` and `layers` are the land's shape (`building-a-level`). Its look is `bands` (colours,
-  each mixed in by rules over the land record's keys, `relief`, `slope`, `aspect` and the rest),
-  `grain`, `detail` layers (`tint`, `patch`, `bump`, `rough`, and `texture` over the catalogue's
-  `texture` entries), and the colours of the `surfaces` the brush paints. A change to the bands'
-  colours, amounts and edges, the surfaces' colours, covers and edges, or the detail but for its
-  record rules, rebuilds the material and no ring. Every ring takes shadows, and a ring within `shadowReach`
+  `program` and `layers` are the land's shape (`building-a-level`). Its look is `ground`: its
+  `layers`, each a `map` over one of the catalogue's `texture` entries, laid `where` its rules over the
+  land record's keys (`relief`, `slope`, `aspect` and the rest) say, with its `noise`, `edge` and
+  `warp`; how they are put together, `compose` and `heightBlend`; `far` and `roughness`; and the
+  colours of the `surfaces` the brush paints. A change to the ground layers but for their rules on more
+  than height and slope, or to the surfaces' colours, covers and edges, rebuilds the material and no
+  ring. Every ring takes shadows, and a ring within `shadowReach`
   casts them. The whole of it is `using-terrain3d`.
 - `ocean3d` (`plugins/ocean3d/ocean3d.plugin.ts`, `ocean3d.sim.ts`): the sea. It is a row whose
   prefab is `t` and nothing else, `{ "t": 0 }`, the sim lists `ocean3d` from
@@ -222,7 +230,7 @@ each:
   else by the fixed `world.ocean3d.light`, and throws with neither. Its waves cast a shadow, so a
   crest shades a hull.
 - `grass3d` (`plugins/grass3d/grass3d.plugin.ts`): ground cover, a meadow of grass made blade by blade
-  on the GPU each frame round the camera, standing on terrain3d's land where its grasses' rules and the
+  on the GPU round the camera, what a blade is worked out once and what moves it each frame, standing on terrain3d's land where its grasses' rules and the
   paint's `cover` let it grow, thinning out blade by blade past each grass's `full` metres to its `reach`,
   swaying in the wind (weather3d's, or its own `wind`), bending away from cars and bodies and lying down
   where they pass. No row. Its numbers are a grasses file, a `json` entry of the catalogue that
@@ -231,7 +239,8 @@ each:
   bones pose, each lock simulated on the GPU so it hangs, swings and blows, drawn strand by strand. No
   row. Its numbers are a hairs file, a `json` entry of the catalogue that `world.hair3d.hairs` names;
   `world.hair3d.mods` names who hands it bodies (`skins`: anim, motion3d, puppet3d, crowd3d) and whose
-  word each skin is (`behaviors`: render3d's `skinned`, crowd3d's `posed`), and `solids: 'gpgpu3d'` keeps
+  word each skin is (`behaviors`: render3d's `skinned`, crowd3d's `posed`), `keeper: 'gpgpu3d'` keeps
+  what each lock is, and `solids: 'gpgpu3d'` keeps
   every lock out of what gpgpu3d holds, the wearer's own head and neck among it: the capsules and balls
   of its kind (`world.anim.kinds.<kind>.capsules`, `world.puppet3d.capsules.<kind>`). Its README holds
   every number. The whole of it is `using-hair3d`.
@@ -278,10 +287,12 @@ each:
   on the light before the tone mapping, `finish` for a pass on the screen's colours after it,
   `ratio` to draw at another resolution live, shown as hard blocks or smoothed, and `overlay` for a
   cockpit or a held tool (its header).
-- `dither3d` (`plugins/dither3d/dither3d.plugin.ts`): the PlayStation's look, a 4×4 ordered dither
-  over colour cut to `bits` a channel, drawn at `ratio` as hard blocks. `world.dither3d` is
-  `{ on, bits, matrix, ratio }`; it hands render3d nothing until it is first on, and `on`, `bits`
-  and `ratio` are set live on `plugins.dither3d`.
+- `postprocess3d` (`plugins/postprocess3d/postprocess3d.plugin.ts`): full-screen effects over the frame,
+  drawn in the order `world.postprocess3d.effects` lists them, each `{ on, <word>: { … } }`: `dof` (depth of
+  field), `aberration`, `vignette`, and `dither`, the PlayStation's 4×4 ordered dither over colour cut to
+  `bits` a channel, drawn at `ratio` as hard blocks. The scene names `postprocess3d` in
+  `world.postprocess3d.mods.behaviors` for those four, and a plugin that brings another beside it.
+  `plugins.postprocess3d.effect(word)` has each one's `on` and numbers, live.
 - `cull3d` (`plugins/cull3d/cull3d.plugin.ts`): what render3d's scene holds many copies of, drawn
   only where the camera sees it. Three culls an InstancedMesh whole, so a city's lots or a forest's
   trees standing all round the camera are drawn whole, behind it too, and far ones shaded under near
@@ -311,19 +322,19 @@ reads another's work of the same frame is listed after that one.
 - These throw when listed after their renderer: particle3d, sprite3d and anim after render3d;
   particle2d and light2d after render2d. lod3d throws when listed before a plugin its `seen` mods
   name (terrain3d), whose surfaces it reads that frame. grass3d throws when listed before the plugin
-  its `land`, `wind` or `pressed` mod names (terrain3d, weather3d, gpgpu3d), or after render3d.
+  its `land`, `keeper`, `wind` or `pressed` mod names (terrain3d, weather3d, gpgpu3d), or after render3d.
   fabric3d and hair3d throw when listed after render3d, and gpuparticle3d when listed after render3d or
   before the plugin its `solids` mod names (gpgpu3d). A camera plugin throws when listed before its renderer
-  (chasecamera3d, cutscene, pancamera).
+  (chasecamera3d, cutscene, pancamera). weather3d and clouds3d throw when listed before skydome3d.
 - These say in their headers that they come before their renderer and do not check it. Before
-  render3d: skydome3d, terrain3d, ocean3d, instances3d, lod3d, environment3d, solids, flight3d and
+  render3d: skydome3d, weather3d, clouds3d, terrain3d, ocean3d, instances3d, lod3d, environment3d, solids, flight3d and
   box3dvehicle. Before render2d: sprite2d, tilemap, vision and volley2d. Listed after, each draws a
   frame behind, and nothing says so. skydome3d, terrain3d, ocean3d and lod3d draw round last
   frame's camera. environment3d lags only with `sun.shadow`, whose box it centres on the camera.
   sprite2d, solids, flight3d, box3dvehicle and volley2d draw last frame's rows. The scene's test checks
   their order (How it is proven).
 - A plugin that asks a mod `ahead` throws unless the provider is listed before it, as skydome3d
-  does for terrain3d's land.
+  and weather3d do for terrain3d's land.
 - cull3d is listed before whatever hands it a crowd or a split in its `tick` (`shipped`, for a
   game's own plugin), which throws `cull3d has not ticked yet` otherwise. An actor's look uses it
   from its `tick`, never its `setup`, which runs before any plugin has ticked.
@@ -339,11 +350,17 @@ several plugins (`addons/scenemanager`'s Mods header). The file is `plugins/<a>/
 step, on the server and on the page alike, the scenemanager imports every mod a scene names, and
 it throws when the file does not export the function. The mods of the look:
 
-- `world.skydome3d.mods.land: 'terrain3d'` (`plugins/terrain3d/terrain3d.skydome3d.ts`): the rain's
-  splashes stand on the land. With none named, no splash is drawn.
-- `world.ocean3d.mods`: `light: 'skydome3d'` and `wind: 'skydome3d'`
-  (`plugins/skydome3d/skydome3d.ocean3d.ts`) light the sea with the sky and raise it with the sky's
-  wind. `land: 'terrain3d'` (`plugins/terrain3d/terrain3d.ocean3d.ts`) gives the sea its seabed;
+- `world.weather3d.mods`: `sky: 'skydome3d'` (`plugins/skydome3d/skydome3d.weather3d.ts`), the sky's
+  clock and sun, which it throws without; `land: 'terrain3d'`
+  (`plugins/terrain3d/terrain3d.weather3d.ts`): the rain's splashes stand on the land. With none named,
+  no splash is drawn.
+- `world.skydome3d.mods.weather: 'weather3d'` (`plugins/weather3d/weather3d.skydome3d.ts`) and
+  `world.clouds3d.mods.weather: 'weather3d'` (`plugins/weather3d/weather3d.clouds3d.ts`): the weather the
+  sky stands in and the clouds are drawn from. With none named, the sky stands in no weather and no
+  cloud is drawn.
+- `world.ocean3d.mods`: `light: 'skydome3d'` (`plugins/skydome3d/skydome3d.ocean3d.ts`) lights the sea
+  with the sky, and `wind: 'weather3d'` (`plugins/weather3d/weather3d.ocean3d.ts`) raises it with the
+  weather's wind. `land: 'terrain3d'` (`plugins/terrain3d/terrain3d.ocean3d.ts`) gives the sea its seabed;
   with none, the sea is open ocean.
 - `world.lod3d.mods`: `surfaces: ['terrain3d']` for the server half, `seen: ['terrain3d']` for the
   browser half and `behaviors: ['terrain3d', 'instances3d']` for both
@@ -353,7 +370,8 @@ it throws when the file does not export the function. The mods of the look:
   `hollows: ['box3dvehicle']`, with `world.lod3d.hollows`, keeps what lod3d places from standing
   inside a car (`'world3d'`: inside a building).
 - `world.grass3d.mods`: `land: 'terrain3d'` (`plugins/terrain3d/terrain3d.grass3d.ts`), the ground the
-  grass stands on, which it throws without; `wind: 'weather3d'` (`plugins/weather3d/weather3d.grass3d.ts`),
+  grass stands on, and `keeper: 'gpgpu3d'` (`plugins/gpgpu3d/gpgpu3d.grass3d.ts`), what keeps each blade
+  once it is worked out, both of which it throws without; `wind: 'weather3d'` (`plugins/weather3d/weather3d.grass3d.ts`),
   the wind and gusts it sways in; `pressed: 'gpgpu3d'` and `behaviors: ['box3dvehicle', 'walker']`, the
   cars and bodies gpgpu3d holds, which it bends away from and is trampled under, each as its word says
   (`world.gpgpu3d.mods: { things: ['box3dvehicle', 'walker'], behaviors: ['box3dvehicle', 'shapes3d'] }`,
@@ -361,7 +379,8 @@ it throws when the file does not export the function. The mods of the look:
   for the grass there.
 - `world.hair3d.mods`: `skins`, a list of who draws the bodies (`plugins/anim/anim.hair3d.ts`,
   `plugins/motion3d/motion3d.hair3d.ts`, `plugins/puppet3d/puppet3d.hair3d.ts`,
-  `plugins/crowd3d/crowd3d.hair3d.ts`), which it throws without; `behaviors`, who delivers each skin's
+  `plugins/crowd3d/crowd3d.hair3d.ts`), and `keeper: 'gpgpu3d'` (`plugins/gpgpu3d/gpgpu3d.hair3d.ts`),
+  what keeps each lock, both of which it throws without; `behaviors`, who delivers each skin's
   word (`plugins/render3d/render3d.hair3d.ts`'s `skinned` for anim's, motion3d's and puppet3d's bodies,
   `crowd3d.hair3d.ts`'s `posed` for crowd3d's); `wind: 'weather3d'`
   (`plugins/weather3d/weather3d.hair3d.ts`); `solids: 'gpgpu3d'`, what every lock is kept out of.
@@ -374,7 +393,7 @@ it throws when the file does not export the function. The mods of the look:
   moved there. `mods.things` names who hands them (shapes3d, terrain3d, anim, motion3d, puppet3d,
   box3dvehicle, walker), `mods.behaviors` who delivers their words, and `meets` which of them each reader meets. The
   readers name it: `world.gpuparticle3d.mods.solids`, `world.fabric3d.mods.solids`,
-  `world.hair3d.mods.solids` and `world.grass3d.mods.pressed`, each `'gpgpu3d'`.
+  `world.hair3d.mods.solids` and `keeper`, and `world.grass3d.mods.pressed` and `keeper`, each `'gpgpu3d'`.
 
 The scene's side is all of it. Name each mod in `world.<p>.mods`, list the plugin it names, and
 list that plugin before `p` where `p`'s header says it reads the mod in the same phase. Swapping one
@@ -395,17 +414,16 @@ render3d holds its scene and renderer and skydome3d its dome. A value at the top
 once and read by every scene after. A look plugin takes the renderer out of `plugins` and never
 imports it: the scene it builds on is the one of the client it is ticking for
 (`plugins/environment3d/environment3d.plugin.ts`). Its `close` takes off and disposes what it built.
-An actor's file is the other way round: it is imported once per row, so its top-level variables are
-that row's.
+An actor's file is the other way round: each row is set up on a fresh copy of it, so its top-level
+variables are that row's.
 
 ## A look setting the page keeps: the store
 
 A value only the page uses and the server never reads (brightness, a palette, weather drawn or
 not) is a key of the store (`plugins/store/store.plugin.ts`). The scene lists `store` before
 `player` (a seat bound with `control` throws `store is listed after player` otherwise,
-`plugins/player/player.plugin.ts`), and `world.store` gives each key's starting value: the store
-reads them off a `store` prefab today, and the job that uses the store moves them to `world.store`
-first (`building-the-hud`, step 9). The game's settings actor writes the key with
+`plugins/player/player.plugin.ts`), and the `store` prefab gives each key's starting value
+(`building-the-hud`, step 9): with none, the store throws. The game's settings actor writes the key with
 `plugins.store.set`. Whatever draws reads it with `plugins.store.get` in its `tick`, not in a first
 `setup`, which runs before the store's tick has filled it. The table is the page's link's, so every
 scene of the page reads one table and no server is sent it. It is never a row, and never `world`.
@@ -413,7 +431,7 @@ scene of the page reads one table and no server is sent it. It is never a row, a
 No look plugin in core reads a store key today. A plugin that honours one names the key in its own
 table, as `world.audio.volume` names the store keys audio's volume is read from
 (`plugins/audio/audio.plugin.ts`). So a brightness is a change to the renderer in its home
-(`building-a-plugin`), with the key named in `world.render2d`, or in render3d's table. In 2D,
+(`building-a-plugin`), with the key named in `world.render2d`, or in render3d's prefab. In 2D,
 `light2d.ambient` is not a brightness: it sets only the darkness between the lights, lights still
 bring the world up to as drawn, a level over 1 overflows the colour's channels into one another, and
 without light2d it does nothing. In 3D, skydome3d writes render3d's exposure every frame, so an actor
@@ -432,18 +450,19 @@ that owns the exposure.
 - A plugin from the order list above listed after its renderer. Nothing throws and every frame lags
   by one. The scene's order is checked by its test.
 - environment3d's floor used as the ground under a sky or a shadow. It takes neither (above).
-- A kind's material not passed through `render3d.dress`: the sky's wet, snow and cloud shadow skip
+- A kind's material not passed through `render3d.dress`: weather3d's wet and snow and clouds3d's cloud shadow skip
   it. A mesh without `castShadow` and `receiveShadow`, or a render3d with no `shadows`: no shadow.
 - `skydome3d` left out of the scene's sim, which throws when the scene boots. A weather in the
-  weathers file missing one of its 13 numbers, which throws where it is read; the prefab's `from`
-  and `mix` are each a whole Weather of the same 13 (`skydome3d.sim.ts`). A weathers or field file
+  weathers file missing one of its 13 numbers, which throws where it is read; the weather3d
+  prefab's `from` and `mix` are each a whole Weather of the same 13 (`weather3d.sim.ts`). A weathers or field file
   not in the catalogue with `preload`.
 - A thing that judders, flips or turns the long way. The cause is the new look's own code until a
   measurement says otherwise: render3d's blending draws every moving thing in every game, and it
   draws them smoothly. Before reading render3d or the engine, and before changing how the thing is
   driven (page clock, row, shader), open the page and record what is drawn for that thing every
-  frame with `render3d.drew(f)`, with `wire.n` beside it: its position and quaternion, and the row's
-  value it came from. The frame where the drawn value leaves the row's is the bug. A single Euler
+  frame with `render3d.drew(f)`, with `wire.n` beside it: its position, and the row's
+  value it came from. `drew` hands over world positions only; a turn is read off the object itself inside
+  `f`, where it stands as it is drawn. The frame where the drawn value leaves the row's is the bug. A single Euler
   angle set alone (A kind's look) is the first thing to look for.
 - A camera or a mesh seen sliding across the level for a frame when it is put somewhere new (a
   teleport, a respawn, a door to elsewhere): its `userData.teleport` was not raised on the frame it was
@@ -480,9 +499,8 @@ player plugin listens on the page and node has none. Two more things hold in nod
   (`plugins/loader/loader.plugin.ts`). For render2d it goes through `PIXI.Assets.load`, which a 2D
   test that draws a sheet, an image or a tileset replaces, as with
   `vi.spyOn(PIXI.Assets, 'load').mockImplementation(async () => PIXI.Texture.WHITE)`.
-- Two pages on one manager in one node process share each row's `.client.ts` module, because the
-  row's id, and so the url it is imported at, is the same on both. The second page's `setup` writes
-  over the first's top-level variables. A test reads a drawing off one page.
+- Two pages on one manager in one node process never share a drawing: each sets a row up on a copy of
+  its `.client.ts` of its own.
 
 - `games/<game>/<kind>.client.test.ts`, beside each drawn kind's look. It checks what the look
   built from the row and the definition: one drawing per row on `render3d.scene` (or render2d's
@@ -498,11 +516,11 @@ player plugin listens on the page and node has none. Two more things hold in nod
 - `games/<game>/<scene>.sim.test.ts`, beside `<scene>.sim.ts`, for the scene's look. It checks that
   each look plugin built what the scene says: skydome3d's `sky()` probe (the dome of `look.radius`,
   the key light casting, the hemisphere light, `scene.fog`), terrain3d's `rings` on the scene and its
-  `ground.height` equal to `landOf(field).height`, and the camera at `world.render3d.camera.at`,
+  `ground.height` equal to `landOf(field).height`, and the camera at `prefabs.render3d.camera.at`,
   looking at its `look`. It checks that the camera's `far` is past the dome's radius, and that the plugins that do
   not check their own order are listed as they must be. Each mod the scene names is checked to be the
   provider's thing, `mod(world, p, name)(plugins)`, and its effect is checked where it lands. Put the
-  sky in rain by writing its row's `to`, `from`, `blend` and `fade` as the `weather` act does, and
+  scene in rain by writing the weather3d row's `to`, `from`, `blend` and `fade` as the `weather` act does, and
   every splash stands at the ground's height plus `precip.lift`.
 - The game's `<game>.sim.test.ts` and each kind's `<kind>.sim.test.ts`, changed when a switch to 3D
   changed what `pos` means, such as the `player` row's height read against

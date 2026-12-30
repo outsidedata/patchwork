@@ -115,7 +115,7 @@
 // it was apart.
 import { boot, type Msg, type Packet, type Row, type Scene, type Sim, type Snapshot, type Truth } from '#engine/engine.ts'
 import type { Client } from '#engine/browser.ts'
-import { child, door, prepare, seat, view, type Down, type Entry, type Link, type SeatOp, type Up } from '#addons/scenemanager/scenemanager.addon.ts'
+import { child, door, prepare, seat, told, view, type Down, type Entry, type Link, type SeatOp, type Up } from '#addons/scenemanager/scenemanager.addon.ts'
 import { mirror } from '#addons/player/player.addon.ts'
 import { onRewind, predicts, restore, rewind, type Rewind, type Written } from '#addons/rewind/rewind.addon.ts'
 
@@ -572,7 +572,7 @@ export function predict(wire: Link, file: Scene, base: string, mount: Parameters
     get name() { return page.name },
     get stats(): Stats { return visit?.stats ?? nothing() },
     input() { page.input() },
-    async frame(now: number) {
+    frame: (now: number) => told(async () => {
       if (failed) throw failed
       const v = visit
       if (!v || v.passing || !v.ready) return page.frame()
@@ -625,7 +625,7 @@ export function predict(wire: Link, file: Scene, base: string, mount: Parameters
       v.stats.back = v.rewind!.back
       v.stats.missed = v.rewind!.missed
       await page.frame(v.owed / wall)
-    },
+    }),
     close() { page.close() },
   }
 }

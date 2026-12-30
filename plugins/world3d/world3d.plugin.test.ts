@@ -61,7 +61,7 @@ async function page({ glb = glbOf(place()), clips, spawns }: { glb?: Uint8Array;
     loader: { load: async (name: string) => { asked.push(name); return { bytes: glb } } },
     supershader3d: { looks: () => looks, material: (call: string) => materials[call] },
     // each emitted effect handed back as particle3d hands it, its point and way written as world3d moves it
-    particle3d: { has: (e: string) => burning.has(e), emit: (...a: unknown[]) => { emitted.push(a); const s = a[2] as { dir?: number[] }; return { name: a[0], at: [...(a[1] as number[])], dir: s.dir && [...s.dir] } } },
+    particle3d: { has: (e: string) => burning.has(e), lamps: () => [], emit: (...a: unknown[]) => { emitted.push(a); const s = a[2] as { dir?: number[] }; return { name: a[0], at: [...(a[1] as number[])], dir: s.dir && [...s.dir] } } },
     // supershader3d's looks file lands
     land: () => { looks = LOOKS },
   } as unknown as Plugins
@@ -337,4 +337,61 @@ test('the lamps are culled by their own hops and distance, apart from the rooms\
   expect(lit(0, { ...world, rooms: { distance: 100, hops: 0 }, lamps: { distance: 100, hops: 1, casters: 0 } })).toEqual([true, true])
   // a room whose box stands past the lamps' distance shines not, however few steps (the parlour's is 3 m off)
   expect(lit(0, { ...world, lamps: { distance: 2, hops: 1, casters: 0 } })).toEqual([true, false])
+})
+
+test('lamps() is each spawn whose effect has a lamp, by its index, with its live effect', async () => {
+  const spawns = [{ effect: 'lamp', at: [0, 2, 0] }, { effect: 'smoke', at: [1, 2, 0] }, { effect: 'lamp', at: [6, 2, 0] }]
+  const wired = await sceneOf(CLIPS, spawns, {})
+  const emitted: object[] = []
+  const plugins = {
+    wire: { scene: wired, rows: [] },
+    render3d: { THREE, scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), pass: () => {}, splice: () => {} },
+    skydome3d: { light: () => undefined, key: () => undefined },
+    loader: { load: async () => ({ bytes: glbOf(place()) }) },
+    supershader3d: { looks: () => undefined, material: () => undefined },
+    particle3d: { has: () => true, lamps: (e: string) => (e === 'lamp' ? [{}] : []), emit: () => { const fx = { lit: true, cast: true, lightmap: -1, drivers: {} }; emitted.push(fx); return fx } },
+  } as unknown as Plugins
+  const me = world3d()
+  expect(me.lamps()).toEqual([])
+  me.tick(plugins)
+  expect(me.lamps().map(l => [l.effect, l.spawn])).toEqual([['lamp', 0], ['lamp', 2]])
+  expect(me.lamps().map(l => l.fx)).toEqual([emitted[0], emitted[2]])
+})
+
+test('stirred is where what stands still has changed this frame: everywhere the frame the place is built, round a door\'s moving part where it was and is while it is on its way, nowhere else; and still goes up as it comes to rest', async () => {
+  const fan = { kind: 'fan', interaction: 'door', at: [2, 1, 0], reach: 1, start: 'on', states: { on: { clip: 'spin', word: 'Stop' } }, next: { on: 'on' }, clips: { spin: { seconds: 1 / 3 } }, bones: {} }
+  const wired = await sceneOf(CLIPS, [], { interactions: { things: { fan } } })
+  const held = { state: 'on', t: 0 }
+  const scene = new THREE.Scene()
+  const plugins = {
+    wire: { scene: wired, rows: [{ kind: 'world3d', data: { things: { fan: held } } }] },
+    render3d: { THREE, scene, camera: new THREE.PerspectiveCamera(), pass: () => {}, splice: () => {} },
+    skydome3d: { light: () => undefined, key: () => undefined },
+    loader: { load: async () => ({ bytes: glbOf(place()) }) },
+    supershader3d: { looks: () => LOOKS, material: () => new THREE.MeshBasicMaterial() },
+    particle3d: { has: () => false, emit: () => ({}) },
+  } as unknown as Plugins
+  const me = world3d()
+  const spheres = () => me.stirred().map((s: THREE.Sphere) => [...s.center.toArray(), s.radius].map(x => +x.toFixed(2)))
+  // the glb asked for, then landed and built
+  await tick(me, plugins)
+  await tick(me, plugins)
+  expect(placeOf(scene)).toBeDefined()
+  expect(me.stirred().some((s: THREE.Sphere) => s.radius === Infinity)).toBe(true)
+  me.tick(plugins)
+  expect(me.stirred()).toEqual([])
+  const rested = me.still()
+  held.t = 0.1
+  me.tick(plugins)
+  // the rotor turns where it stands, so where it was is where it is
+  const [was, is, ...more] = spheres()
+  expect([was.slice(0, 3), is, more]).toEqual([ROTOR, was, []])
+  expect(was[3]).toBeGreaterThan(0)
+  expect(me.still()).toBe(rested)
+  me.tick(plugins)
+  expect(me.stirred()).toEqual([])
+  held.t = 1 / 3
+  me.tick(plugins)
+  expect(spheres()).toHaveLength(2)
+  expect(me.still()).toBe(rested + 1)
 })

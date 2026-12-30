@@ -62,9 +62,8 @@ const RIG: Rig = {
   clips: { cut: { markers: { hit: 0.5 } }, idle: { loop: true } },
   roles: { still: 'idle' },
   table: { cut: still(1), idle: still(1 / 30) },
-  blades: ['sword'],
-  // The sword from 10 cm to 1 m ahead of the hand.
-  grips: { model: { sword: { bone: 'Hand', guard: [0, 0, 0.1], tip: [0, 0, 1] } } },
+  // The sword held straight ahead of the hand.
+  holds: { sword: { bone: 'Hand', way: [0, 0, 1] } },
 }
 const READS = { pos: 'pos', yaw: 'yaw', vel: 'vel', grounded: 'grounded', limp: 'limp' }
 const ANIM: Numbers = {
@@ -73,24 +72,35 @@ const ANIM: Numbers = {
 }
 const MELEE = {
   kinds: { swinger: { anim: {} }, body: { anim: {} } }, limbs: { torso: { from: 'Hips', to: 'Head', radius: 0.15 } }, spacing: 0.04, edge: 2.5, clash: 0.04,
-  mods: { behaviors: ['anim'] },
+  sheet: 'weapons', mods: { behaviors: ['anim'] },
 }
 const DT = 1 / 60
+
+// A sword a metre long, one twice that, one that is arcade, and those that are wrong.
+const arcade = { reach: { cut: 2.5, '*': 1 }, part: 'torso', up: 1.2 }
+written('test/melee3d/weapons.json', JSON.stringify({ weapons: { sword: { length: 1 }, long: { length: 2 }, arcade: { length: 1, arcade } } }))
+written('test/melee3d/wrong.json', JSON.stringify({ weapons: { club: { arcade: { reach: {}, part: 'torso', up: 1.2 } } } }))
+written('test/melee3d/short.json', JSON.stringify({ weapons: { stick: {} } }))
+const WEAPONS = {
+  world: { hitscan3d: { kinds: { body: { off: 'dead' } }, rewind: 0, mods: { bodies: 'walker' } }, walker: { kinds: { body: { radius: 0.3, height: 1.8 } } } },
+  melee: { mods: { behaviors: ['anim'], bodies: 'hitscan3d' } },
+}
+const fights = (name: string) => ({ ...WEAPONS, row: { melee: { name } } })
 
 let files = 0
 // The swinger at the origin facing +z, playing its cut as an act (or standing in its gears when it is
 // not `acting`), its clip's playhead moved on a step at a time; the body `ahead` metres along +z, facing
 // `facing`. The scene's mods are loaded as a manager loads them before the first step.
-async function scene(ahead: number, facing: number) {
+async function scene(ahead: number, facing: number, more: { world?: object; melee?: object; row?: object; body?: object } = {}) {
   const url = `test/melee3d/${++files}.json`
   written(url, JSON.stringify(RIG))
   written(`test/melee3d/${files}.glb`, GLB)
   const s: Scene = {
-    world: { anim: structuredClone(ANIM), melee3d: MELEE, loader: { assets: { rig: { type: 'json', url, preload: true }, glb: { type: 'binary', url: `test/melee3d/${files}.glb`, preload: true } } } },
+    world: { ...more.world, anim: structuredClone(ANIM), melee3d: { ...MELEE, ...more.melee }, loader: { assets: { weapons: { type: 'json', url: 'test/melee3d/weapons.json', preload: true }, wrong: { type: 'json', url: 'test/melee3d/wrong.json', preload: true }, short: { type: 'json', url: 'test/melee3d/short.json', preload: true }, rig: { type: 'json', url, preload: true }, glb: { type: 'binary', url: `test/melee3d/${files}.glb`, preload: true } } } },
     prefabs: {
       loader: {},
-      swinger: { pos: [0, 0, 0], yaw: 0, limp: false, state: 'act', clip: 'cut', clipT: 0, edges: {}, swing: null, struck: [] },
-      body: { pos: [0, 0, ahead], yaw: facing, limp: false, clip: 'idle', clipT: 0 },
+      swinger: { pos: [0, 0, 0], yaw: 0, limp: false, state: 'act', clip: 'cut', clipT: 0, melee: { name: 'sword' }, edges: {}, swing: null, struck: [], ...more.row },
+      body: { pos: [0, 0, ahead], yaw: facing, limp: false, clip: 'idle', clipT: 0, ...more.body },
       probe: {},
     },
     actors: [{ is: 'loader' }, { is: 'swinger' }, { is: 'body' }, { is: 'probe' }],
@@ -140,7 +150,7 @@ test('a body out of the blade\'s reach is not met, nor one in reach while the sw
 test('a body out of reach holding its blade into the arc is met at its blade', async () => {
   // Turned to face the swinger 1.6 m off, its torso past the swinger's tip, its sword points back
   // along −z from 1.3 m to 0.4 m, into the swinger's arc.
-  const { body, cut } = await scene(1.6, Math.PI)
+  const { body, cut } = await scene(1.6, Math.PI, { body: { melee: { name: 'sword' } } })
   expect(cut().map(([, c]) => [c.what, c.id, c.part])).toEqual([['blade', body.id, 'sword']])
 })
 
@@ -163,10 +173,57 @@ test('a kind that names a word no plugin delivers throws, naming the kind, the w
   }
 })
 
-test('a body\'s blade stands on its posed bone, guard to tip, turned by its yaw and moved to its feet', async () => {
-  const { w, body } = await scene(1, Math.PI)
+test('a body\'s blade runs from its posed hand, as long as it is, turned by its yaw and moved to its feet', async () => {
+  const { w, body } = await scene(1, Math.PI, { body: { melee: { name: 'sword' } } })
   const [b] = blades(w, body)
-  // Facing −z, the hand 0.2 m ahead of the hips is at z 0.8, and the blade runs on toward the origin.
-  expect(b.guard.map(v => +v.toFixed(9))).toEqual([0, 1.3, 0.7])
+  // Facing −z, the hand 0.2 m ahead of the hips is at z 0.8, and the sword runs a metre on from it, past the origin.
+  expect(b.guard.map(v => +v.toFixed(9))).toEqual([0, 1.3, 0.8])
   expect(b.tip.map(v => +v.toFixed(9))).toEqual([0, 1.3, -0.2])
+})
+
+test('an arcade swing meets whoever is in front and in reach, once, as it strikes, wherever the blade is', async () => {
+  // Out of the blade's own reach, and in the swing's.
+  const { body, cut } = await scene(2.2, 0, fights('arcade'))
+  const met = cut()
+  expect(met.map(([k, c]) => [k, c.id, c.part])).toEqual([[30, body.id, 'torso']])
+  expect(met[0][1]).toMatchObject({ what: 'limb', point: [0, 1.2, 2.2], dir: [0, 0, 1] })
+  // Off to the side is still in front; the swing before is over once the swinger stands.
+  body.data.pos = [2, 0, 0.3]
+  cut(false)
+  expect(cut()).toHaveLength(1)
+})
+
+test('an arcade swing meets no one out of reach, behind, or dead', async () => {
+  const { body, cut } = await scene(2.6, 0, fights('arcade'))
+  expect(cut()).toEqual([])
+  body.data.pos = [0, 0, -1]
+  expect(cut()).toEqual([])
+  Object.assign(body.data, { pos: [0, 0, 1], dead: true })
+  expect(cut()).toEqual([])
+})
+
+test('the same sword with no arcade is followed: it misses who its blade does not touch, and meets who it does', async () => {
+  expect((await scene(2.2, 0, fights('sword'))).cut()).toEqual([])
+  expect((await scene(1, 0, fights('sword'))).cut()).toHaveLength(1)
+})
+
+test('a weapon the file has not, or an arcade that is wrong, throws, naming it', async () => {
+  const lost = await scene(1, 0, fights('halberd'))
+  expect(() => lost.cut()).toThrow(/halberd.*sword, long, arcade/)
+  const s = await scene(1, 0, { ...fights('club'), melee: { ...WEAPONS.melee, sheet: 'wrong' }, world: WEAPONS.world })
+  expect(() => s.cut()).toThrow(/the weapon club's arcade/)
+})
+
+test('how far a sword reaches is how long it is', async () => {
+  // Past a metre from the hand, and within two.
+  expect((await scene(1.7, 0)).cut()).toEqual([])
+  const { body, swinger, w, cut } = await scene(1.7, 0, { row: { melee: { name: 'long' } } })
+  expect(cut().map(([, c]) => [c.id, c.blade])).toContainEqual([body.id, 'long'])
+  const [{ guard, tip }] = blades(w, swinger)
+  expect(Math.hypot(...tip.map((v, i) => v - guard[i]))).toBeCloseTo(2)
+})
+
+test('a sword with no length throws, naming it', async () => {
+  const s = await scene(1, 0, { melee: { sheet: 'short' }, row: { melee: { name: 'stick' } } })
+  expect(() => s.cut()).toThrow(/the weapon stick's length/)
 })

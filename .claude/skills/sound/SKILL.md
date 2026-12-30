@@ -41,7 +41,7 @@ it ships. So every gain a plugin plays a sound at is a key of the store, never a
   every frame for a held one, so a change is heard on the next sound and the next frame, with
   nothing rebuilt and nothing reloaded. A scene that draws the thing lists `store` before the plugin
   that reads it, and the plugin throws, naming the kind, where the scene lists none.
-- A tuning page (`tune.html`, `dev.html`) and a settings screen set the key with
+- A tuning page (`dev.html`) and a settings screen set the key with
   `plugins.store.set(key, value)` on the page's client, and nothing else. A slider bound to a number
   in a definition is not how a loudness is changed.
 
@@ -106,20 +106,18 @@ apply instead in these cases:
   `assets/<game>.json`, as a `sounds` table of event to cue: `"player": { ..., "sounds": { "bump":
   "knock" } }`. The rule reads `def(w, me.kind).sounds.bump`.
 - The volume and the mute are keys of the store. `world.audio.volume: { "level": "volume", "muted":
-  "muted" }` names the keys. The scene lists `store` in its `plugins`, and `world.store` gives the
-  keys their first values, `"store": { "volume": 0.8, "muted": false }`. The store has no row, and a
-  plugin with no row has no prefab; `plugins/store/store.plugin.ts` reads those values off a `store`
-  prefab today, and throws `scene lists store but has no store prefab` without one. So the job that
-  uses the store moves them to `world.store` first, in one change, as `building-the-hud` (step 9)
-  lists it, and then writes `world.store`. It is never copied as a pattern for another plugin. These
-  are the store's rules, from `plugins/store/store.plugin.ts`:
+  "muted" }` names the keys. The scene lists `store` in its `plugins`, and its `store` prefab gives
+  the keys their first values, `"store": { "volume": 0.8, "muted": false }`. The store has no row, and
+  still reads those values off its prefab; it throws `scene lists store but has no store prefab`
+  without one. It is never copied as a pattern for another plugin. These are the store's rules, from
+  `plugins/store/store.plugin.ts`:
   - The starting values hold every key the volume names, because `store.get` throws `store has no
     <key>` otherwise.
   - The table lives on the link the page mounted, not on a client, so it outlives every scene. A
     starting value is given to a key only while the page's table has no such key. A later scene
     never resets a volume the player changed.
-  - A child scene's `world` is the manager's with its own over it, key by key, so a `world.store`
-    every scene uses is written once, in the manager's `<game>.scene.json`.
+  - A child scene's prefabs are the manager's with its own over them, name by name, so a `store`
+    prefab every scene uses is written once, in the manager's `<game>.scene.json`.
   - A table with no `volume`, or a scene with no store, plays at a volume of 1.
   - `synthaudio` has a volume gain of its own. For one mute and one volume to govern both,
     `world.synthaudio.volume` names the same store keys as `world.audio.volume`.
@@ -169,13 +167,12 @@ makes Space hop the seat's `player` row and knock.
      `mix.choke` names are faded out by the next round from the same row, so a burst's echo is heard
      once (the header of `audio.plugin.ts`).
 3. Put `store` and `audio` in the scene's `plugins` (here `["loader", "scenemanager", "store",
-   "player", "render2d", "stats", "audio"]`). Add the `audio` prefab, and `world.store` with the volume's
-   keys, the store's starting values moved there first (Where each piece goes). Put
-   `{ "is": "audio" }` in `actors` ahead of every actor that raises a sound in its own `before`.
+   "player", "render2d", "stats", "audio"]`). Add the `audio` prefab, and the `store` prefab with the
+   volume's keys (Where each piece goes). Put `{ "is": "audio" }` in `actors` ahead of every actor that raises a sound in its own `before`.
    Add the kind to the scene's sim in `main.sim.ts`: `import { audio } from
    '#plugins/audio/audio.sim.ts'` and `sim = { scenemanager, loader, audio, player, start }`.
-   Name no file in the game folder after the plugin. The page loads `<kind>.client.ts` for every
-   row, so a `games/<game>/audio.client.ts` would become the ledger row's actor.
+   Name no file in the game folder after the plugin. The page draws each row with its
+   `<kind>.client.ts`, so a `games/<game>/audio.client.ts` would become the ledger row's actor.
 4. Put the cue in the kind's definition, `"sounds": { "bump": "knock" }`, beside the kind's other
    fixed numbers (here `"hop": 24`, in the `player` definition).
 5. Write the rule. The act in `player.sim.ts` changes the row and raises the cue from it, so the
@@ -209,8 +206,9 @@ makes Space hop the seat's `player` row and knock.
    missing point or row, and no seat may send it.
 6. Make the press reach the act. In `player.client.ts`, the `bind` its `setup` makes for the row that
    is `mine` gets `press: { ' ': ['bump'] }`; the act is the `player` row's own, so the press names it
-   straight. On `index.html` the press lands on the next step in the same tab. On `client.html`,
-   which runs ahead every scene that gives `world.predict`, the copy answers the press on its next step, and the hop and the knock
+   straight. On `index.html` the press lands on the next step in the same tab. On a `client.html` that
+   wraps its link in `predict` (the one `yarn new-game` writes uses `view`), every scene that gives
+   `world.predict` is run ahead: the copy answers the press on its next step, and the hop and the knock
    both come on the frame after the key; the other seat's page hears it when the packet with this
    seat's `player` row arrives. The knock plays once on each page: each entry plays exactly once
    (`audio.plugin.ts`).
@@ -223,8 +221,8 @@ What a page does with the ledger and each `player` row's `voiced` list is in the
 
 - Each entry plays once. The entries already on a list when a page first sees it never play, so a
   seat that arrives late hears nothing raised before it came.
-- The seat's own `player` row is drawn from the copy that runs ahead, so its `voiced` entries play
-  the frame after the key; another seat's come with its row in the packets; the ledger's come with
+- On a page that runs ahead the seat's own `player` row is drawn from the copy, so its `voiced`
+  entries play the frame after the key; another seat's come with its row in the packets; the ledger's come with
   the packets.
 - An entry is let go without playing if the page sees it while the AudioContext is still locked,
   or before its sound has landed.
@@ -236,8 +234,7 @@ What a page does with the ledger and each `player` row's `voiced` list is in the
 - A sound raised in an act is carried on one packet fewer than `hold`'s steps. This comes from the
   order of a step's passes: a seat's message is answered before every `before`, and the ledger
   counts its step in its own `before`, so the entry is stamped with the step before. A sound raised
-  in the `before` of a row listed ahead of the ledger is stamped the same way. The scratch game this
-  skill was written from counted it so.
+  in the `before` of a row listed ahead of the ledger is stamped the same way.
 
 Where a placed sound is heard depends on which renderer the scene has:
 
@@ -279,9 +276,10 @@ boolean read as 1 or 0; its gain is the field through `over` to `gain`, its play
 `over` to `rate`. It starts the first frame the row's gain is over 0 and fades out the frame it is 0
 again or the row is gone.
 
-A cue's, a field loop's or a held loop's sound is asked for on the first frame. A named loop's sound is asked for
-only when the field first names it, so give each song's catalogue entry `"preload": true`. That
-way a song starts when it is named, not one fetch later.
+A cue's, a field loop's or a held loop's sound is asked for on the first frame. A named loop's sound is
+asked for only when the field first names it, but the loader starts every catalogue entry on its first
+tick unless the entry says `"preload": false`. So a song's entry leaves `preload` out, and the song
+starts when it is named, not one fetch later.
 
 `synthaudio` plays music as notes instead of files. A song is a project: one file, a loader
 `json` entry, holding its tempo, its length, its master and its tracks, each track one instrument
@@ -383,7 +381,7 @@ headers of `plugins/cutscene/cutscene.sim.ts` and `plugins/audio/audio.cutscene.
   `world` table, and a tuning slider bound to it. How loud a sound is, is the store's: the definition
   names a key, the `store` prefab starts it, the plugin reads it each time it plays, and the slider
   sets it (The rule: how loud a sound is, is the store's).
-- A key that `world.audio.volume` names with no starting value in `world.store`. Audio throws
+- A key that `world.audio.volume` names with no starting value in the `store` prefab. Audio throws
   `store has no <key>` on its first frame.
 - A cue a kind's definition names that `world.audio.cues` lacks. The server raises it without a
   word. The page throws `audio has no cue <name>` on the frame its entry arrives. Audio does
@@ -415,8 +413,8 @@ The tests sit beside the files they test and run with `yarn vitest run <file>`.
   - `AudioContext`, as a stand-in that starts `running`, records each source started and the
     gains it goes out through, and has a `decodeAudioData` that hands back a buffer. Audio lets go
     of an entry while its context is not `running`. `plugins/audio/audio.plugin.test.ts` is the
-    model for the graph, but its stand-in has no `decodeAudioData`, because that test stands in
-    the loader too. With the real loader, a stand-in without one fails the sound, and
+    model for the graph; its `decodeAudioData` takes a file's bytes to be its name, because that test
+    stands in the loader too. With the real loader, a stand-in without one fails the sound, and
     `plugins.loader.load` rejects. The model for the decoding is the test "a sound is decoded
     through audio's context and is its AudioBuffer" in `plugins/loader/loader.plugin.test.ts`.
 
@@ -436,8 +434,7 @@ The tests sit beside the files they test and run with `yarn vitest run <file>`.
   So a sound raised from a button gets the same server test, the entry counted on `hold`'s packets
   less one, and the same page test, the button tapped with `emit('pointertap', ...)` in place of the
   key: one source started, once.
-- A sound of the seat's thing is checked on a page that runs the scene ahead, as `client.html` runs
-  it, in the game's `<game>.predict.test.ts` (`designing-a-seat`, The proof): two pages made with
+- A sound of the seat's thing is checked on a page that runs the scene ahead with `predict`, in the game's `<game>.predict.test.ts` (`designing-a-seat`, The proof): two pages made with
   `predict(link(loopback(accept(manager(truth)), time, net)), file, base, mount)` on a clock the test
   moves, with the `AudioContext` stand-in above, one on a clean wire and one on each of the network
   panel's bad ones. On the frame after the frame the press was sent on, the pressing page has started
@@ -451,7 +448,7 @@ The tests sit beside the files they test and run with `yarn vitest run <file>`.
   unlock the context as a person's would. A `resume()` called from a script before any input
   leaves it `suspended`. That is the browser's autoplay rule, not core's, and it stops holding
   once the page has had a person's gesture. Then `<game>.server.ts` on node and
-  `client.html` in two tabs: the seat's own jump is heard on the key, and the other tab hears it after.
+  `client.html`, its link wrapped in `predict`, in two tabs: the seat's own jump is heard on the key, and the other tab hears it after.
 
 ## Questions never asked
 

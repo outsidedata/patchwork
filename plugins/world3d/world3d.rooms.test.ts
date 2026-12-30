@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { casting, roomAt, rooms, within, type Look, type Room } from './world3d.rooms.ts'
+import { casting, nearest, roomAt, rooms, within, type Look, type Room } from './world3d.rooms.ts'
 
 const LOOK: Look = { exposure: 1, ambient: { color: '#ffffff', intensity: 0 }, sky: 1, fog: { color: '#ffffff', density: 0 }, grade: { tint: '#ffffff', saturation: 1, contrast: 1 } }
 
@@ -67,4 +67,9 @@ test('within is the rooms hops steps out over connected, each once, and the outd
   expect(within(loop, 'p', 1).rooms).toEqual(['p', 'q', 's'])
   expect(within(loop, 'p', 2).rooms).toEqual(['p', 'q', 's', 'r'])
   expect(within(loop, 'p', 3).rooms).toEqual(['p', 'q', 's', 'r'])
+})
+
+test('the rooms from a point are the nearest first, whatever order the file has them in', () => {
+  const at = (name: string, x: number): Room => ({ name, shape: 'box', centre: [x, 1, 0], size: [2, 2, 2], turn: 0, parent: null, depth: 0, outside: false, connected: [], windows: [] })
+  expect(nearest([at('far', 20), at('near', 3), at('middle', 9)], [0, 1, 0]).map(r => r.name)).toEqual(['near', 'middle', 'far'])
 })

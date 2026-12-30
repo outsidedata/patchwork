@@ -38,11 +38,10 @@ const page = async () => {
   const me = particle3d()
   return { plugins, me, frame: () => me.afterTick(plugins) }
 }
-// The one particle's place, read back out of its quad: the middle of its four corners.
+// The one particle's place, read back out of its record: the middle of its four corners.
 const at = (plugins: any) => {
-  const mesh = plugins.render3d.scene.children.find((o: any) => o.isMesh)
-  const p = mesh.geometry.attributes.position.array
-  return [0, 1, 2].map(k => (p[k] + p[3 + k] + p[6 + k] + p[9 + k]) / 4)
+  const { c0, c1, c2, c3 } = plugins.render3d.scene.children.find((o: any) => o.isMesh).geometry.attributes
+  return [0, 1, 2].map(k => (c0.array[k] + c1.array[k] + c2.array[k] + c3.array[k]) / 4)
 }
 
 test('a line meets the crate\'s top and the post\'s side where they stand, the normal facing out; one that misses meets nothing', async () => {

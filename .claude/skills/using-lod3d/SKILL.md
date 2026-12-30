@@ -14,7 +14,10 @@ the surfaces and the drawers each come from a mod. The facts are `plugins/lod3d/
 the tests beside it; `plugins/item3d/README.md` says every item3d number. Where this file disagrees with
 them, they are right and this file is fixed.
 
-It has no row and no prefab. A scene uses it by listing `lod3d` in `plugins` and giving `world.lod3d`.
+It has no row and no prefab. A scene uses it by listing `lod3d` in `plugins` and giving `world.lod3d`. A scene of a
+world3d place need give neither: the place's solver may hold the settings and the items they draw in
+`<solver>.lod3d.json`, which the bake copies and world3d lays under the scene, the scene's own values standing
+(`plugins/world3d/README.md`, Trees, rocks and shrubs; the light lab, in demo_world3d).
 
 ## The words, in one place
 
@@ -169,8 +172,9 @@ Each is a mod the scene names; nothing is on until it is.
 | limp bodies lie on them | `world.ragdoll3d.mods.solids: ["lod3d"]` | |
 
 A solid instance is of a row that gives **`solid`** (and `tall` for box3d). A scene that names lod3d in those
-mods while no row gives `solid` has bodies, shots and cars pass through every trunk, and nothing says so. No game
-in `games/` names lod3d in these mods yet; the wiring is proven in `walker.sim.test.ts`, `hitscan3d.sim.test.ts`,
+mods while no row gives `solid` has bodies, shots and cars pass through every trunk, and nothing says so.
+`games/demo_rpg3d/gym.scene.json` names lod3d in walker's `solids` and hitscan3d's, with `widest` and `remember`
+and no layers; the wiring is proven in `walker.sim.test.ts`, `hitscan3d.sim.test.ts`,
 `cover3d.sim.test.ts` and `lod3d.sim.test.ts`. The server's (walker, hitscan3d, box3d, cover3d) also need
 `world.lod3d.widest` (the widest `solid`·size circle of any instance, metres, at least 0) and
 `remember` (how many tiles the server keeps, a whole number above 0); either missing or wrong throws, naming it.

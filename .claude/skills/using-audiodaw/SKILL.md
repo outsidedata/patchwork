@@ -84,15 +84,16 @@ back to its own value (the song's, else Tone's default). Two notes on one knob a
   ranges)` a function giving each knob's `Range` (`min`, `max`, `curve: 'log'`, `step`); `level`
   turns a value into the knob's units. A knob with no range is not automated. A studio takes them
   from the definition its faceplates are drawn with.
-- **Glide or step.** Of the 255 knobs the studio shows, 119 are a Tone Param or Signal (volumes,
+- **Glide or step.** Of the 255 knobs demo_audiodaw's census counts (`experiments/automation/census.ts`), 119 are a Tone Param or Signal (volumes,
   pans, sends, detune, a Filter's cutoff and Q, every LFO rate and depth, wet, delay times,
   compressor and EQ settings) and glide on the audio clock, each point reached by its shape. A line
   is even along the knob's travel: on a log knob, and on a decibel knob (Tone keeps a gain behind
   it), it is a ramp of the same ratio each second; a straight ramp of a decibel Param would be
-  straight in gain and jump up at its start. The other 132 are plain properties
+  straight in gain and jump up at its start. Another 132 are plain properties
   (envelope times, a filter envelope's base frequency, which is a synth's CUTOFF, a Phaser's or
   AutoFilter's base frequency, distortion, reverb decay) and are set on every 16th note the
-  automation note covers, nothing between.
+  automation note covers, nothing between. The last 4 (a Phaser's `stages`, the `maxDelay` of a Vibrato
+  and of the two feedback delays) Tone takes only when it makes the effect.
 - **When a set lands.** Tone writes a setter's Param at its own `now()`, the context's time plus the
   look-ahead, so a set sent at its tick is heard a whole look-ahead late. Each step is sent the
   look-ahead before its tick.
@@ -124,11 +125,11 @@ Both are the scene's `world.audiodaw`, required by any scene that lists `audioda
   plays a note wants them small, at the cost of a busy page stuttering.
 
 A `dev.html` can set both live with lil-gui: `Tone.getContext().lookAhead = v` takes effect at
-once. A buffer is fixed when a context is made, so a new one is `Tone.getTransport().stop()`,
-`Tone.setContext(new Tone.Context({ context: new AudioContext({ latencyHint }), lookAhead }))`, then
-`plugins.audiodaw.load(project)` again. Tone's own `latencyHint` option takes only the names
-("interactive", "balanced", "playback"); the browser's `AudioContext` takes seconds, so the context
-is made with it and handed to Tone, as the plugin does. `rawContext.baseLatency + rawContext.outputLatency` is the buffer the browser actually gave.
+once. A buffer is fixed when a context is made, so `plugins.audiodaw.retime({ lookAhead, latencyHint })`
+stops the transport, makes a new context on both numbers, makes the song last loaded again on it and
+closes the old one; the next `play` is heard through it. `plugins.audiodaw.timing` is what the context
+holds: `lookAhead`, `latencyHint`, and `buffer`, the seconds the browser actually gave. Read it there:
+the context the plugin hands Tone is standardized-audio-context's, which has no `outputLatency`.
 
 ## The calls
 
@@ -170,23 +171,23 @@ ends with `process.exit(0)` once the file is written. It runs with
 
 ## Playing a song in a game
 
-This is the work as done to play a song behind the races of one course of a game:
+To play a song behind the play of one scene of a game:
 
 1. **The song as a file.** Its project written to `games/<game>/assets/music/<song>.json` by its
    script beside it, and a `json` entry for it in the manager scene's catalogue, `"preload": true`,
-   so it has landed before the course draws.
+   so it has landed before the scene draws.
 2. **A kind whose job it is.** `music.sim.ts` with no rule (`export const music: Kind = {}`), listed
-   in the course's sim; its definition in the game's data file names the song, `"music": { "song":
-   "<song>" }`; the course scene gets a `music` prefab (`{}`) and one `{ "is": "music" }` actor. A
-   course with no such actor plays no song, so one course can have music and the rest none.
+   in the scene's sim; its definition in the game's data file names the song, `"music": { "song":
+   "<song>" }`; the scene gets a `music` prefab (`{}`) and one `{ "is": "music" }` actor. A
+   scene with no such actor plays no song, so one scene can have music and the rest none.
 3. **Its look plays it.** `music.client.ts`, on its first frame: `plugins.audiodaw.load(json(wire,
    def(wire, 'music').song))` and `cycle(true)`. Then, on the first frame where
    `navigator.userActivation.hasBeenActive` (the page has had a key or a click), `start()` and then
-   `play(0)`. Its `remove` calls `stop()` and `dispose()`, so leaving the course silences it.
+   `play(0)`. Its `remove` calls `stop()` and `dispose()`, so leaving the scene silences it.
    Waiting on the browser's own activation flag needs no listener of the page's.
 4. **The scene lists `audiodaw`** in its `plugins` and gives `world.audiodaw` with a large buffer,
-   since nothing in a race plays a note live.
-5. **Checked in Chrome**: the course entered with a real Enter key (a scripted `resume()` never
+   since nothing in it plays a note live.
+5. **Checked in Chrome**: the scene entered with a real Enter key (a scripted `resume()` never
    unlocks audio), `AudioScheduledSourceNode.prototype.start` wrapped by a readout to count the
    sources started, and the count read twice, seconds apart. It climbs while the song plays; Tone's
    always-on nodes start once when the song loads, so one count alone proves nothing.

@@ -3,7 +3,7 @@
 // are run when the file is read. How its flipbooks draw is seen on the GPU with `yarn particle-views`
 // (a view's `drawer`).
 import { afterAll, expect, test } from 'vitest'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -48,7 +48,7 @@ const attached = async (attach: unknown, sources: string[] | undefined = ['beaco
     },
   }
   const me = gpuparticle3d()
-  return { me, frame: () => me.afterTick(plugins) }
+  return { me, plugins, frame: () => me.afterTick(plugins) }
 }
 const running = (p: { me: ReturnType<typeof gpuparticle3d> }, name: string) => p.me.effects.filter(fx => fx.name === name && fx.life === Infinity)
 
@@ -158,6 +158,37 @@ test('a flipbook\'s start, blend and channels need a sheet, blend is not played 
   expect(() => check({ cap: 8, flipbooks: [], effects: {} }, {})).not.toThrow()
 })
 
+test('flight3d\'s effects file, ribbons and bands in it, is accepted; a ribbon with a beam, a stretch, a face or a word throws, and so does one a driver drives', () => {
+  const flight = JSON.parse(readFileSync(new URL('../flight3d/flight3d.effects.json', import.meta.url), 'utf8'))
+  expect(() => check(flight, {})).not.toThrow()
+  const mesh = { check: () => {}, draw: () => undefined }
+  const one = (layer: Record<string, unknown>) => () => check({ cap: 8, effects: { e: [{ life: [1, 1], ribbon: true, ...layer }] } } as Effects, {}, { mesh })
+  for (const o of ['beam', 'stretch', 'face']) expect(one({ [o]: true })).toThrow(`gpuparticle3d effect e layer 0 has ribbon and ${o}, and a ribbon is drawn as one strip through its particles`)
+  expect(one({ mesh: 'box' })).toThrow('gpuparticle3d effect e layer 0 has ribbon and mesh, a word, and a ribbon is drawn by gpuparticle3d as one strip through its particles')
+  expect(one({ ribbon: 'wet' })).toThrow('gpuparticle3d effect e layer 0 has a ribbon of "wet", and ribbon is on or off, which no driver drives')
+  expect(one({ ribbon: false, stretch: true })).not.toThrow()
+})
+
+test('a source that hands its effect as layers has it kept running with nothing of it in the file, a mark laid each `apart` metres it goes and none while it stands', async () => {
+  const p = await attached(undefined)
+  p.plugins.render3d.renderer = { autoClear: true, xr: { enabled: false }, shadowMap: { autoUpdate: true }, getRenderTarget: () => null, setRenderTarget: () => {}, render: () => {} }
+  const tyre = (x: number, a: number): Source[] => [{ key: 'a', on: 'track', at: [x, 0, 0], dir: [0, 1, 0], drivers: {}, effect: [{ mark: true, apart: 0.5, life: [0.5, 0.5], a0: a, a1: 0 }] }]
+  beacons(tyre(0, 0.2))
+  for (let f = 0; f < 5; f++) p.frame()
+  expect(p.me.count).toBe(0)
+  beacons(tyre(1.2, 0.2))
+  p.frame()
+  beacons(tyre(2.2, 0.7))
+  p.frame()
+  expect(running(p, 'track')).toHaveLength(1)
+  expect(p.me.count).toBe(4)
+  beacons([])
+  p.frame()
+  expect(p.me.count).toBe(4)
+  for (let f = 0; f < 30; f++) p.frame()
+  expect(p.me.count).toBe(0)
+})
+
 // A page whose scene names the `light` mod, `glow` listed ahead of gpuparticle3d or after it.
 const glowing = async (order: string[]) => {
   const world: Record<string, any> = { gpuparticle3d: { effects: 'effects', mods: { light: 'glow' } }, shipped: { plugins: ['glow'] }, scenemanager: { home: pathToFileURL(home + '/').href } }
@@ -179,4 +210,22 @@ test('the `light` mod is asked once a frame, after the plugin it names has drawn
   expect((globalThis as any).asked).toBe(3)
   const late = await glowing(['loader', 'gpuparticle3d', 'shipped', 'render3d'])
   expect(() => late()).toThrow('gpuparticle3d is listed before glow, whose light it reads that frame')
+})
+
+test('a frame leaves the renderer on the target it found, the first frame (when the state targets are made and cleared) too, so the page\'s own draw never goes into the five-output state target', async () => {
+  const p = await attached([{ on: 'wheel', effect: 'dust' }])
+  let bound: unknown = null
+  const renderer = {
+    autoClear: true, xr: { enabled: false }, shadowMap: { autoUpdate: true },
+    getRenderTarget: () => bound,
+    setRenderTarget: (t: unknown) => { bound = t },
+    render: () => {},
+  }
+  beacons([{ key: 'a', on: 'wheel', at: [0, 0, 0], drivers: {} }])
+  const plugins: any = p.plugins
+  plugins.render3d.renderer = renderer
+  p.frame()
+  expect(bound).toBe(null)
+  p.frame()
+  expect(bound).toBe(null)
 })

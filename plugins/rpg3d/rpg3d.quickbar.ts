@@ -4,7 +4,8 @@
 // each an inventory instance's id (`rpg3d.inventory.ts`) or null; `active`, the slot in the hands, or -1.
 // The slot made active has its item's `equippable` fragment's equipment equipped (`rpg3d.equipment.ts`'s `equip`),
 // and the one it was taken off.
-//   addToSlot(w, row, slot, instance)   the instance put in the slot, when that slot is empty (`AddItemToSlot`).
+//   addToSlot(w, row, slot, instance)   the instance put in the slot, when that slot is empty (`AddItemToSlot`), and
+//                                       equipped when it is the active one.
 //   removeFromSlot(w, row, slot)        the slot emptied, its item unequipped first while it is the active one; the
 //                                       instance that was in it (`RemoveItemFromSlot`).
 //   setActive(w, row, slot)             the slot made active, the item in the active slot unequipped and the new
@@ -43,10 +44,11 @@ function dropActive(w: W, row: Row) {
   if (i && fragment(w, i.definition, 'equippable')) unequip(w, row, id)
 }
 
-export function addToSlot(_w: W, row: Row, slot: number, instance: number) {
+export function addToSlot(w: W, row: Row, slot: number, instance: number) {
   const q = barOf(row)
   if (q.slots[slot] !== null) return
   row.data.quickbar = { ...q, slots: q.slots.map((s, i) => (i === slot ? instance : s)) }
+  if (q.active === slot) holdActive(w, row)
 }
 
 export function removeFromSlot(w: W, row: Row, slot: number): number | null {

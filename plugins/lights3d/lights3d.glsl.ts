@@ -11,8 +11,9 @@ export const ROW = 1024
 // cone's direction and outer cosine; its penumbra's cosine, first tile, tiles and shadow's far; its
 // shadow's near, bias and normal bias, and its kind (0 a lamp, 1 a rectangle); and a sixth, a rectangle's half
 // height and, for every light, 1 where it drew a moving tile this frame (`moved`), else 0. A rectangle's second texel is its light and its picture's first layer, its third its half width
-// (`lights3d.lights.ts`, `writeLights`).
-export const TEXELS = 6
+// (`lights3d.lights.ts`, `writeLights`). A seventh is where its still tiles were drawn from, in view space: a light that
+// has moved since is shadowed by them from there.
+export const TEXELS = 7
 // The texels a tile's matrix takes, one above the other, a column each.
 export const MATRIX = 4
 
@@ -166,8 +167,10 @@ export const GLSL = {
     // the atlas, the still tiles in layer 0 and the moving in layer 1
     uniform highp sampler2DArray uLights3dAtlas; uniform float uLights3dAcross; uniform mat3 uLights3dWorld;
     // the light map this fragment is drawn by, -1 none: a splice before the lights (world3d's light map) sets it, and a
-    // lamp baked into it (its record's sixth texel's x) is passed over
+    // lamp baked into it (its record's sixth texel's x) is passed over; what the moving things stop of such a lamp's
+    // light, lights3dStopped, is what a splice after the lights takes off the map's
     float lights3dLightmap = -1.0;
+    vec3 lights3dStopped = vec3( 0.0 );
     #define LIGHTS3D_LIGHTMAP
     #define LIGHTS3D_ROW ${ROW}
     #define LIGHTS3D_TEXELS ${TEXELS}
@@ -209,15 +212,21 @@ export const GLSL = {
     }
     // The light that reaches p past both: what never moves, drawn once into the still atlas, and what
     // moves, drawn each frame into the moving one, read only where the light drew a moving tile this frame
-    // (moved, its sixth texel's w).
-    float lights3dShadowOf( vec3 p, vec3 lamp, float d, vec4 l3D, vec4 l3E, float moved, int r ) {
-      int t = int( l3D.y ) + lights3dFace( p, lamp, int( l3D.z ) );
-      float lit = lights3dShadowIn( 0, p, d, t, l3D, l3E, r );
-      if ( moved > 0.5 ) lit *= lights3dShadowIn( 1, p, d, t, l3D, l3E, r );
+    // (moved, its sixth texel's w). The still is looked up from where the light stood when it was drawn (stood, its
+    // seventh texel), the moving from where it is.
+    float lights3dStillOf( vec3 p, vec3 stood, vec4 l3D, vec4 l3E, int r ) {
+      return lights3dShadowIn( 0, p, length( stood - p ), int( l3D.y ) + lights3dFace( p, stood, int( l3D.z ) ), l3D, l3E, r );
+    }
+    float lights3dMovingOf( vec3 p, vec3 lamp, float d, vec4 l3D, vec4 l3E, int r ) {
+      return lights3dShadowIn( 1, p, d, int( l3D.y ) + lights3dFace( p, lamp, int( l3D.z ) ), l3D, l3E, r );
+    }
+    float lights3dShadowOf( vec3 p, vec3 lamp, vec3 stood, float d, vec4 l3D, vec4 l3E, float moved, int r ) {
+      float lit = lights3dStillOf( p, stood, l3D, l3E, r );
+      if ( moved > 0.5 ) lit *= lights3dMovingOf( p, lamp, d, l3D, l3E, r );
       return lit;
     }
     // a surface's shadow, from nine texels, so its edge is soft
-    float lights3dShadow( vec3 p, vec3 lamp, float d, vec4 l3D, vec4 l3E, float moved ) { return lights3dShadowOf( p, lamp, d, l3D, l3E, moved, 1 ); }`,
+    float lights3dShadow( vec3 p, vec3 lamp, vec3 stood, float d, vec4 l3D, vec4 l3E, float moved ) { return lights3dShadowOf( p, lamp, stood, d, l3D, l3E, moved, 1 ); }`,
   '?lights_fragment_begin': `
     if ( uLights3dOn > 0.5 ) {
       #if defined( STANDARD ) && !( NUM_SUN_LIGHTS > 0 || NUM_DIR_LIGHTS > 0 || NUM_POINT_LIGHTS > 0 || NUM_SPOT_LIGHTS > 0 )
@@ -237,18 +246,26 @@ export const GLSL = {
         vec4 l3S = texelFetch( uLights3dTables, l3T + ivec3( 0, 2, 0 ), 0 );
         vec4 l3P = texelFetch( uLights3dTables, l3T + ivec3( 0, 3, 0 ), 0 );
         vec4 l3Q = texelFetch( uLights3dTables, l3T + ivec3( 0, 4, 0 ), 0 );
-        if ( l3Q.w < 0.5 && !( lights3dLightmap >= 0.0 && texelFetch( uLights3dTables, l3T + ivec3( 0, 5, 0 ), 0 ).x == lights3dLightmap ) ) {
+        vec4 l3F = texelFetch( uLights3dTables, l3T + ivec3( 0, 5, 0 ), 0 );
+        bool l3Baked = lights3dLightmap >= 0.0 && l3F.x == lights3dLightmap;
+        if ( l3Q.w < 0.5 && ( ! l3Baked || ( l3P.z > 0.0 && l3F.w > 0.5 ) ) ) {
           vec3 l3V = l3A.xyz - geometryPosition;
           directLight.direction = normalize( l3V );
           float l3Cone = getSpotAttenuation( l3S.w, l3P.x, dot( directLight.direction, l3S.xyz ) );
           directLight.color = l3B.rgb * l3Cone * getDistanceAttenuation( length( l3V ), l3A.w, l3B.w );
           if ( l3P.z > 0.0 && l3Cone > 0.0 ) {
             vec3 l3Moved = geometryPosition + geometryNormal * l3Q.z;
-            float l3Now = texelFetch( uLights3dTables, l3T + ivec3( 0, 5, 0 ), 0 ).w;
-            directLight.color *= lights3dShadow( l3Moved, l3A.xyz, length( l3A.xyz - l3Moved ), l3P, l3Q, l3Now );
+            vec3 l3Stood = texelFetch( uLights3dTables, l3T + ivec3( 0, 6, 0 ), 0 ).xyz;
+            float l3D = length( l3A.xyz - l3Moved );
+            if ( l3Baked ) {
+              float l3Stop = 1.0 - lights3dMovingOf( l3Moved, l3A.xyz, l3D, l3P, l3Q, 1 );
+              if ( l3Stop > 0.0 ) lights3dStopped += directLight.color * saturate( dot( geometryNormal, directLight.direction ) ) * l3Stop * lights3dStillOf( l3Moved, l3Stood, l3P, l3Q, 1 );
+            } else directLight.color *= lights3dShadow( l3Moved, l3A.xyz, l3Stood, l3D, l3P, l3Q, l3F.w );
           }
-          directLight.visible = true;
-          RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+          if ( ! l3Baked ) {
+            directLight.visible = true;
+            RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+          }
         }
         // the area lights, where the scene has them
       }

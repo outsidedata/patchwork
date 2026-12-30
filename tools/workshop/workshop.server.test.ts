@@ -725,6 +725,12 @@ test('the UI\'s edits written in place into the ui file and the definitions, the
   expect((await post('/api/ui/arcade', { edits: [] })).status).toBe(400)
 })
 
+test('a scene listing a plugin that states UI it draws itself is sent with that plugin\'s file, though it has no ui', async () => {
+  write('plugins/box3dvehicle/box3dvehicle.workshop.ts', 'export const components = []\n')
+  const { scenes } = (await json('/api/ui/motor')).body
+  expect(scenes.find((s: any) => s.name === 'lot')).toMatchObject({ ui: null, workshop: { box3dvehicle: '/plugins/box3dvehicle/box3dvehicle.workshop.ts' } })
+})
+
 test('the UI workshop\'s page is served', async () => {
   write('tools/workshop/ui.html', '<!doctype html><title>UI workshop</title>')
   expect((await get('/ui')).body).toContain('UI workshop')

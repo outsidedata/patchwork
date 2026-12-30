@@ -17,12 +17,13 @@ const FACTS = '/tanks3d-test/m1a2.facts.json'
 written(FACTS, readFileSync(new URL('./tanks3d.test.facts.json', import.meta.url), 'utf8'))
 
 export const TANKS = {
-  kinds: ['tank'], gravity: 9.81, climb: 1, grip: 0.6,
+  kinds: ['tank'], gravity: 9.81, climb: 1, grip: 0.6, steps: 4,
   vehicles: {
     m1a2: {
       facts: 'facts',
-      engine: { forward: 18.6, reverse: 11, pivot: 2.5, turn: 0.3, accel: 1.4, brake: 4 },
+      engine: { forward: 18.6, reverse: 11, pivot: 2.5, turn: 0.3, accel: 1.4, brake: 4, spin: 50 },
       suspension: { frequency: 1.2, damping: 0.35, stop: 10 },
+      hull: { frequency: 3, damping: 0.5, scrape: 0.6 },
       slew: { turret: 40, gun: 25 },
     },
   },

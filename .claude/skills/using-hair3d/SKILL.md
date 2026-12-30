@@ -66,7 +66,7 @@ group a hair grows on is one pass and one draw for all of them.
 
 A wearer of a kind `kinds` does not list wears none. A kind wears as many hairs as it lists, and the
 same hair goes on every body of the kind. `kinds` holds at least one kind, each listing at least one
-hair of `hairs`. Every field of a hair is required.
+hair of `hairs`. Every field of a hair is required but `program`, `ties` and `look` (below).
 
 ## Where a hair grows: `on`
 
@@ -122,8 +122,8 @@ The strands are a dressed standard material, so the sky's fog, lights3d's lights
 them. Their mesh is marked `userData.moving`, so lights3d draws its shadow every frame
 (`using-lights3d`).
 
-A change to `on`, `density`, `strands`, `length`, `links`, `segments`, `shadow`, `program` or a tie's `bone`,
-`at`, `reach` or `share` roots and builds the hair again. Every other number is read as it draws.
+A change to `on`, `density`, `strands`, `length`, `links`, `segments`, `shadow`, `program`, `look` or a tie's
+`bone`, `at`, `reach` or `share` roots and builds the hair again. Every other number is read as it draws.
 
 ## A program: a pattern over the skin
 
@@ -242,8 +242,9 @@ each hair and of the wind.
 `plugins.hair3d` hands out `bodies()` (`[{ id, kind, patches: [{ hair, skin, locks, strands, copies,
 room, wide, high }] }]`), `roots(id, hair)` (where that wearer's locks are rooted) and `state(id, hair)`
 (the target its locks stand in now, read with the renderer's `readRenderTargetPixels`), for a readout
-and a test. A wearer's `id` is `anim <row id>`, `motion3d <row id>`, `puppet3d <row id>` or
-`crowd3d <body>`.
+and a test. A wearer's `id` is `anim <row id>`, `motion3d <row id>`, `puppet3d <row id>`,
+`crowd3d <body>`, or item3d's `item3d <item>` for every stiff copy of an item together and
+`item3d <item> <object id>` for a copy with bones of its own.
 
 ## A game's own bodies
 

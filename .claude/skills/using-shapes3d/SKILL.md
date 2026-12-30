@@ -1,6 +1,6 @@
 ---
 name: using-shapes3d
-description: Use in core, or any clone of it, whenever shapes3d comes up - `world.shapes3d` (`kinds`, `shapes`, `mods`), a wall, crate, post, floor, deck, stair, ramp, lift, moving platform or blockout placed as a `box`, `cylinder`, `plane` or `hyperplane`, a shapes file, `move`, `was`, `shapes`, `near`, `along`, `land`, `ground`, `footing`, a kind with `activities`, `points` (`point`, `line`, `spline`, `plane`) or `data` (a space, a ledge, a seat, a crowd path), and any `shapes3d.<p>.ts` mod (walker, kinematics3d, motion3d, hitscan3d, cover3d, nav3d, box3d, solids, instances3d, particle3d, gpgpu3d, fabric3d, crowd3d, lod3d, ocean3d) or a scene's `mods` naming `shapes3d`. Also when a body walks through a box or a zone, cannot climb onto a box, falls through a deck, is not carried by a platform, a shot or particle passes through a shape, a shape is not drawn, or something throws `shapes3d kind ...`, `has no behavior for a solid of the word box`, or `gives no look with sides`.
+description: Use in core, or any clone of it, whenever shapes3d comes up - `world.shapes3d` (`kinds`, `shapes`, `mods`), a wall, crate, post, floor, deck, stair, ramp, lift, moving platform or blockout placed as a `box`, `cylinder`, `plane` or `hyperplane`, a shapes file, `move`, `was`, `shapes`, `near`, `along`, `land`, `ground`, `footing`, a kind with `activities`, `points` (`point`, `line`, `spline`, `plane`) or `data` (a space, a ledge, a seat, a crowd path), and any `shapes3d.<p>.ts` mod (walker, kinematics3d, motion3d, hitscan3d, cover3d, nav3d, box3d, solids, instances3d, chasecamera3d, particle3d, gpgpu3d, fabric3d, crowd3d, lod3d, ocean3d, plants3d, bugs3d, tanks3d, flight3d) or a scene's `mods` naming `shapes3d`. Also when a body walks through a box or a zone, cannot climb onto a box, falls through a deck, is not carried by a platform, a shot or particle passes through a shape, a shape is not drawn, or something throws `shapes3d kind ...`, `has no behavior for a solid of the word box`, or `gives no look with sides`.
 ---
 
 # Using shapes3d
@@ -8,14 +8,14 @@ description: Use in core, or any clone of it, whenever shapes3d comes up - `worl
 shapes3d (`plugins/shapes3d/`) is the one place a game says what stands in a 3D world. It holds
 shapes and answers nothing itself: each plugin that needs to know what is there is handed the same
 shapes through a mod, so one entry is a wall to a body, a shot, a car, a particle, a fabric and the
-nav bake alike, and the third-person camera's eye is kept out of it. Sixteen plugins take from it. The facts are `shapes3d.sim.ts`' header, each
+nav bake alike, and the third-person camera's eye is kept out of it. Twenty-one plugins take from it. The facts are `shapes3d.sim.ts`' header, each
 `shapes3d.<p>.ts`' header and the tests beside them; where this file disagrees with them, they are
 right and this file is fixed.
 
 It has a server half only. It has no row, no prefab and no browser half, and it is **not listed in
 a scene's `plugins`**: a scene uses it by giving `world.shapes3d` and naming `shapes3d` in the mods
-of the plugins that ask. The mods that run on the page (solids', instances3d's, particle3d's,
-gpgpu3d's, fabric3d's, lod3d's `seen`, ocean3d's) read the shapes off the rows the page was sent.
+of the plugins that ask. The mods that run on the page (solids', instances3d's, chasecamera3d's,
+particle3d's, gpgpu3d's, fabric3d's, ocean3d's, and lod3d's and plants3d's `seen`) read the shapes off the rows the page was sent.
 
 ## A kind
 
@@ -38,7 +38,7 @@ one placed, and an entry in the scene's `sim`, `{}` when it has no rule (`wall: 
 | Field | What it is |
 |---|---|
 | `shape` | `{ <word>: { … } }`, one word. A word that is none of shapes3d's throws `shapes3d kind <kind> is a <word>, which is none of its words: …` |
-| `look` | `{ colour, roughness?, sides?, thick?, map?, scale? }`, how solids draws it; or `{ look: '<name>', sides?, thick? }`, a material of supershader3d's. A kind with no `look` is not drawn. `sides` (a cylinder) and `thick` (a plane, a hyperplane) are also what box3d stands it as |
+| `look` | `{ colour, roughness?, opacity?, sides?, thick?, map?, scale? }`, how solids draws it, see-through with `opacity` below 1; or `{ look: '<name>', sides?, thick? }`, a material of supershader3d's. A kind with no `look` is not drawn. `sides` (a cylinder) and `thick` (a plane, a hyperplane) are also what box3d stands it as |
 | `surface` | Box3D's surface fields (`friction`, `restitution`, `rollingResistance`, …), what box3d's bodies meet on it |
 | `activities` | the kind is a space, not a thing in the way (Spaces, below) |
 | `priority`, `points`, `data` | a space's, and a path's (Spaces, below) |
@@ -62,7 +62,8 @@ has a top and a footprint in `shapes3d.sim.ts`, no mod delivers a behavior for i
 
 ## A shape that moves
 
-A shape stands where it was put until a rule moves it, and only `move` moves it:
+A row's shape stands where it was put until a rule moves it, and only `move` moves it (a file's shape
+moves by the `carry` mod, Shapes from a file):
 
 ```ts
 import { move } from '#plugins/shapes3d/shapes3d.sim.ts'
@@ -72,7 +73,8 @@ move(w, me, [x, next, z], d.rot)     // a hyperplane: its new rot; any other wor
 - The kind's prefab gives `was: null`. `move` writes where the shape stood on `was`, and a row that
   carries `was` is how walker's and kinematics3d's grounds know which shapes may move.
 - `move` counts the truth's moves (`moves(w)`), which is what makes walker's ground, kinematics3d's
-  solids and lod3d's surfaces read the shapes again. A rule that writes `pos` itself moves the row
+  solids and the server's surfaces of lod3d read the shapes again. The page's `seen` of lod3d reads the
+  shapes once and never again, so a layer drawn on a shape stays where the shape first stood. A rule that writes `pos` itself moves the row
   and nothing else: bodies go on standing on the shape where it was.
 - Call it every step the shape travels, and while it waits too, with the place it stands at
   (`games/demo_walker/lift.sim.ts` does both).
@@ -86,7 +88,7 @@ move(w, me, [x, next, z], d.rot)     // a hyperplane: its new rot; any other wor
 
 ## Shapes from a file
 
-Shapes that never move need no rows. A file `{ kinds, shapes }`, `kinds` as above and `shapes`
+Shapes no rule moves need no rows. A file `{ kinds, shapes }`, `kinds` as above and `shapes`
 `[{ kind, pos, yaw }]`, is a `json` entry of the loader's catalogue with `preload`, named in
 `world.shapes3d.shapes`:
 
@@ -96,9 +98,11 @@ Shapes that never move need no rows. A file `{ kinds, shapes }`, `kinds` as abov
 ```
 
 A place world3d draws hands its file through the `shapes` mod, `"shapes3d": { "mods": { "shapes":
-["world3d"] } }`, read after the listed files (every scene of `games/demo_world3d`). The file is read
+["world3d"] } }`, read after the listed files (`games/demo_world3d`'s main scene). The file is read
 once per truth; its shapes come after the rows' in `shapes(w)` and their ids count down from −1, so
-none is taken for a row. They have no `points`, no `was` and are in nothing that reads rows: `faces`,
+none is taken for a row. A file's
+shape whose entry names a `bone` stands where the `carry` mod puts that bone now, a door's leaf on its
+hinge (`"carry": ["world3d"]`, the same scene); with no `carry` it stands as filed. The files' shapes have no `points`, no `was` and are in nothing that reads rows: `faces`,
 `spaces`, `paths` and lod3d's points.
 
 ## What a rule can ask
@@ -122,8 +126,8 @@ All from `#plugins/shapes3d/shapes3d.sim.ts`:
 ## The mods
 
 Each line is one file beside shapes3d, named after the plugin that asks. The scene switches it on in
-that plugin's `mods`; nothing is on until it is named. The last column is the scene in `games/` that
-uses it, the place to read a working one.
+that plugin's `mods`; nothing is on until it is named. The last column is where in `games/` it
+is used, the place to read a working one.
 
 | Asks | Scene line | File | Hands over | Used in |
 |---|---|---|---|---|
@@ -134,9 +138,11 @@ uses it, the place to read a working one.
 | cover3d | `"cover3d": { "mods": { "solids": ["shapes3d"], "behaviors": "shapes3d" } }` | `shapes3d.cover3d.ts` | `solids`: `near`; `behaviors`: `box`, the spot behind it | no game; `shapes3d.cover3d.test.ts` |
 | nav3d | `"nav3d": { "mods": { "solids": ["shapes3d"] } }` | `shapes3d.nav3d.ts` | each box and cylinder in the bake's area as its footprint, however tall | `demo_npc3d` (`town`, `wall`) |
 | box3d | `"box3d": { "mods": { "fixed": ["shapes3d"] } }` | `shapes3d.box3d.ts` | every shape as a Static named by its row's id, the solid solids draws of it, with its `surface` | `demo_ragdoll3d` (`blast`), `demo_audio` (`lot`) |
+| flight3d | `"flight3d": { "mods": { "updrafts": "shapes3d" } }`, and `data: { flight3d: { rise } }` on the kind | `shapes3d.flight3d.ts` | `updrafts`: how fast the air rises at a point, the `rise` (m/s) of the shapes holding it | `flight` (`updrafts`) |
 | solids | `"solids": { "mods": { "models": "shapes3d" } }`, `solids` listed before `render3d` | `shapes3d.solids.ts` | a model of each kind with a `look`: a box a loft, a cylinder a prism of `sides`, a plane and a hyperplane a slab `thick` deep under the surface | every demo above |
 | instances3d | `"instances3d": { "mods": { "instances": ["shapes3d"], "behaviors": ["shapes3d"] }, "kinds": { "wall": { "form": {}, … } } }` | `shapes3d.instances3d.ts` | `instances`: every row; `behaviors`: `form`, the same geometry solids draws, `form.sides` and `form.thick` in place of the look's. In place of solids for a kind, never both | no game; `shapes3d.instances3d.test.ts` |
-| chasecamera3d | `"chasecamera3d": { "radius": 0.3, "step": 1, "mods": { "reach": ["shapes3d"] } }` | `shapes3d.chasecamera3d.ts` | `reach` (page): how far along a line a ball of `radius` goes before it touches a box, cylinder, plane or hyperplane, the line met by the shape taken `radius` wider; the ground is terrain3d's own `reach`, named beside it. `triangles` throw | no game; `shapes3d.chasecamera3d.test.ts` and the walled scene of `plugins/chasecamera3d/chasecamera3d.plugin.test.ts` |
+| chasecamera3d | `"chasecamera3d": { "radius": 0.3, "step": 1, "mods": { "reach": ["shapes3d"] } }` | `shapes3d.chasecamera3d.ts` | `reach` (page): how far along a line a ball of `radius` goes before it touches a box, cylinder, plane or hyperplane, the line met by the shape taken `radius` wider; the ground is terrain3d's own `reach`, named beside it. `triangles` throw | `demo_world3d`, `demo_lighting` (`lightlab`), `demo_plants3d` (`shop`, `conservatory`); `shapes3d.chasecamera3d.test.ts` and the walled scene of `plugins/chasecamera3d/chasecamera3d.plugin.test.ts` |
+| drone3d | `"drone3d": { "mods": { "meets": ["shapes3d"] } }` | `shapes3d.drone3d.ts` | `meets`: where a drone, a ball, first touches a box, cylinder, plane or hyperplane on its way, and the side it touched | `demo_drone3d` |
 | particle3d | `"particle3d": { "mods": { "solids": ["shapes3d"] } }` | `shapes3d.particle3d.ts` | where a line first meets a box, plane, hyperplane or cylinder, for a layer with a `bounce` | `demo_particle3d` |
 | gpgpu3d | `"gpgpu3d": { "mods": { "things": ["shapes3d"], "behaviors": ["shapes3d"] } }` | `shapes3d.gpgpu3d.ts` | `things`: the shapes within `reach`, where the frame draws them; `behaviors`: `box`, `plane`, `hyperplane`, `cylinder`, each a line met and a point pushed clear in GLSL. What gpuparticle3d, fabric3d, grass3d and hair3d meet | `demo_gpuparticle3d` (`bounce`), `demo_fabric3d` |
 | fabric3d | `"fabric3d": { "mods": { "sources": ["shapes3d"], "behaviors": ["shapes3d"] } }` | `shapes3d.fabric3d.ts` | `sources`: each shape a thing a fabric is pinned to, its `key` the id, its `of` the kind, its point `pos`; `behaviors`: the cut `plane` `{ size }` | `demo_fabric3d` |
@@ -144,18 +150,21 @@ uses it, the place to read a working one.
 | crowd3d | `"crowd3d": { "mods": { "paths": "shapes3d" } }` | `shapes3d.crowd3d.ts` | every `line` and `spline` point of a kind whose `data.crowd3d` is `{ clip, speed }` | `demo_pose` |
 | lod3d | `"lod3d": { "mods": { "surfaces": ["shapes3d"], "seen": ["shapes3d"], "behaviors": ["shapes3d"] } }` | `shapes3d.lod3d.ts` | each shape's parts as surfaces a layer stands on, named by its kind (a box `top`, `bottom`, `+x`, `-x`, `+z`, `-z`; a cylinder `wall`, `top`, `bottom`; a plane and a hyperplane `face`), and each point as `<kind>.<point>` | `demo_lod3d` |
 | plants3d | `"plants3d": { "mods": { "solids": ["shapes3d"], "seen": ["shapes3d"], "behaviors": ["shapes3d"] } }` | `shapes3d.plants3d.ts` | `solids` (server) and `seen` (page, with the module plants3d's workers load): every shape, a plane's and a hyperplane's with its look's `thick`; `behaviors`: `box`, `cylinder`, `plane`, `hyperplane`, each `near`, the nearest point of its surface. No plant goes into a shape; a sheet's `cling`, `seek` and `sense` grow a plant on them | `demo_plants3d` |
+| bugs3d | `"bugs3d": { "mods": { "perches": ["shapes3d"], "behaviors": ["shapes3d"], "guides": ["shapes3d"], "paths": ["shapes3d"] } }` | `shapes3d.bugs3d.ts` | `perches`: every shape, for a bug to land on; `behaviors`: `box`, `cylinder`, `plane`, `hyperplane`, each a spot on its face and where a web's thread meets it; `guides`: every `point`, and `paths`: every `line` and `spline`, of a kind whose `data` gives a `bugs3d` block | `demo_bugs3d` (`guides` in `bees`, `paths` in `ants`) |
+| tanks3d | `"tanks3d": { "mods": { "ground": "shapes3d", "behaviors": "shapes3d" } }` | `shapes3d.tanks3d.ts` | `ground`: walker's `ground` of `shapes3d.walker.ts`; `behaviors`: `box`, its four corners, and `cylinder`, its middle and `radius` | no game; `plugins/tanks3d/tanks3d.sim.test.ts` |
 
-And the two shapes3d itself asks, in `world.shapes3d.mods`:
+And the three shapes3d itself asks, in `world.shapes3d.mods`:
 
 | Key | From | Gives |
 |---|---|---|
-| `height`, one | `plugins/terrain3d/terrain3d.shapes3d.ts` | the land under the shapes, `rawAt`. With none, flat at 0 |
+| `height`, one | `plugins/terrain3d/terrain3d.shapes3d.ts` | the land under the shapes, `firmAt`: the ground itself, under any soft ground. With none, flat at 0 |
 | `shapes`, many | `plugins/world3d/world3d.shapes3d.ts` | more shapes files by their catalogue names |
+| `carry`, many | `plugins/world3d/world3d.shapes3d.ts` | where each bone a file's shape names stands now, and a count that goes up as one moves |
 
 Things to know when naming them:
 
 - **A word needs its behavior named too.** hitscan3d, walker and cover3d have `cylinder` of their
-  own and nothing else. Naming shapes3d under `solids` or `fixed` and not under `behaviors` throws
+  own, hitscan3d `capsule` too, and nothing else. Naming shapes3d under `solids` or `fixed` and not under `behaviors` throws
   `walker has no behavior for a solid of the word box: no plugin world.walker.mods.behaviors names
   delivers it` (cover3d's the same; hitscan3d's says `a shape of the word`; gpgpu3d's `has no
   behavior for thing <n>, of the word box`).
@@ -201,7 +210,7 @@ So boxes no more than a `step` apart are stairs, a tilted plane is a ramp, a box
 walked under and stood on once climbed, and a hyperplane a rule moves is a lift. Build the ground
 each step from the body's own feet: it is the feet's height that decides what is floor and what is
 wall. `games/demo_walker`'s `shapes` scene is all of it (`shapes.scene.json`, `player.sim.ts`'s
-`walking`, `plugins/gait/gait.sim.ts`' `underfoot`, `lift.sim.ts`); `games/demo_world3d/player.sim.ts`
+`walking`, `underfoot` in the demo's own `games/demo_walker/plugins/gait/gait.sim.ts`, `lift.sim.ts`); `games/demo_world3d/player.sim.ts`
 walks a baked place the same way.
 
 The mod reads a truth's shapes once and keeps them by 2 m squares of the ground, so a body on a
@@ -215,7 +224,7 @@ tops and walk it round what is in the way (through terrain3d's `triangles`), and
 
 A kind that lists `activities` is a space. It offers those activities to a motion3d body its shape
 holds, and **stands in nothing's way**: `shapes(w)` leaves it out, so only motion3d's `spaces`,
-crowd3d's `paths` and lod3d's points see it. Solids and instances3d draw what `shapes(w)` hands
+crowd3d's `paths`, lod3d's points and bugs3d's `guides` and `paths` see it. Solids and instances3d draw what `shapes(w)` hands
 out, so a space is not drawn either, whatever `look` it gives. A thing in the way, or a thing to
 see, at the same place is a second kind with no `activities` (`games/demo_motion3d`: the `wall`
 at `[0, 0, 10.6]` and its `ledgezone` at `[0, -0.5, 9.4]`, the `chair` and its `chairzone`).
@@ -232,7 +241,7 @@ at `[0, 0, 10.6]` and its `ledgezone` at `[0, -0.5, 9.4]`, the `chair` and its `
   underside to its top. A `plane` has no inside and throws `shapes3d kind <kind> offers activities,
   and a plane has no inside to hold a body`.
 - `priority` is its activities' priority, 1 when not given. `data` is `{ <plugin>: { … } }`, passed
-  on untouched: `data.motion3d.autoChange`, `data.crowd3d`.
+  on untouched: `data.motion3d.autoChange`, `data.crowd3d`, `data.bugs3d`.
 - `points` are in the shape's own frame, metres, `x` across, `y` up from its foot, `z` along its
   length, so they move and turn with the row:
 
@@ -294,7 +303,7 @@ Beside each mod, run one at a time with `yarn vitest run <file>`: `shapes3d.walk
 `shapes3d.kinematics3d.test.ts`, `shapes3d.motion3d.test.ts`, `shapes3d.hitscan3d.test.ts`,
 `shapes3d.cover3d.test.ts`, `shapes3d.nav3d.test.ts`, `shapes3d.plants3d.test.ts`, `shapes3d.box3d.test.ts`,
 `shapes3d.solids.test.ts`, `shapes3d.instances3d.test.ts`, `shapes3d.particle3d.test.ts`,
-`shapes3d.fabric3d.test.ts`, `shapes3d.chasecamera3d.test.ts` (the camera's whole booted page is
+`shapes3d.fabric3d.test.ts`, `shapes3d.ocean3d.test.ts`, `shapes3d.chasecamera3d.test.ts` (the camera's whole booted page is
 `plugins/chasecamera3d/chasecamera3d.plugin.test.ts`), and `plugins/world3d/world3d.shapes3d.test.ts` for shapes from a file.
 crowd3d's paths, lod3d's surfaces and gpgpu3d's things are proven in those plugins' own tests
 (`crowd3d.sim.test.ts`, `lod3d.sim.test.ts`, `gpgpu3d.plugin.test.ts`).

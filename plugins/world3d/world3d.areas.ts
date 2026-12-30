@@ -2,10 +2,13 @@
 // a solver's branch of the place (a pro-ng `group`, as stronghold's compiler writes each one), or the place's top, area
 // 0, and they are a tree, as the run's solvers were. pro-ng's cut writes them, `<place>.areas.json` (the catalogue entry
 // `<place>.areas`):
-//   { areas: [{ name, parent, children, last, min?, max? }] }
+//   { areas: [{ name, parent, children, last, min?, max?, piece? }] }
 // numbered depth first, an area before what it holds, so an area and every area under it are the numbers
 // [its own, `last`]; `min` and `max` its box in three's axes round everything in it and under it, none when it holds
-// nothing. Every vertex of the place carries the number of the area its thing stands in (its `area`, pro-ng's `_AREA`).
+// nothing. In a place baked in pieces (the root solver's `w3d_pieces`) `piece` is true on each area that is a glb of its
+// own, `<place>.<its number>.glb`, the catalogue's `<place>.glb.<its number>`: area 0 for what the root placed itself, and
+// an area right under it for a solver the root placed, with every area under that. `pieces(file)` is their numbers, none in
+// a place of one glb, `<place>.glb`. Every vertex of the place carries the number of the area its thing stands in (its `area`, pro-ng's `_AREA`).
 //
 // `areas(file)` is every area of the file. `reached(areas, p, reach)` searches the tree from area 0: an area whose box
 // stands further than `reach` metres from p (0 inside it) is dropped, and every area under it with it, none of them
@@ -13,8 +16,11 @@
 // draw, and is passed through to its children. It hands back each area kept, by its number, and each dropped, with
 // how many were looked at.
 import { warn } from '#addons/warnings/warnings.addon.ts'
-export type Area = { name: string; parent: number; children: number[]; last: number; min?: number[]; max?: number[] }
+export type Area = { name: string; parent: number; children: number[]; last: number; min?: number[]; max?: number[]; piece?: boolean }
 export type Reached = { kept: Uint8Array; dropped: number[]; tested: number }
+
+// the areas that are each a glb of the place, by their numbers; none in a place of one glb
+export const pieces = (file: { areas: Area[] }): number[] => file.areas.flatMap((a, n) => (a.piece ? [n] : []))
 
 // An areas file whose tree does not hold together (a child that does not say it sits in its area, an area running
 // past the file) is a warning (`addons/warnings`), and the place is drawn whole, with no areas.

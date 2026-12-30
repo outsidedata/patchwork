@@ -1,5 +1,42 @@
 # Changelog
 
+## 2026-12-30-7c732d7
+
+- drone3d — a new plugin: FPV drones and planes flown from their own camera by a radio's two sticks, with an on-screen display, a bad video signal and an autopilot that races a course of gates.
+- rocket3d — a new plugin: rockets built from parts, which fly by what they are made of and burn fuel.
+- postprocess3d — a new plugin: full-screen effects over a 3D scene, each switched on and tuned while the game runs, in place of dither3d.
+- archer3d — a new plugin: a body draws a bow and shoots arrows.
+- spell3d — a new plugin: a body casts spells, each written beat by beat with its own effects.
+- flight3d — planes land, take off, hover, fly as VTOLs and rockets, follow an autopilot along a route, and fight with radar, missiles, bombs, flares and jammers, with a nav ball and engine effects built in.
+- tanks3d — a tank that tumbles comes to rest on its belly, side or roof, and a turn ends when the steering is let go.
+- terrain3d — ground can be soft, and a picture painted over a heightmap says which surface goes where.
+- imprint3d — everything that touches soft ground leaves a print of its own shape.
+- particle3d — particles can join into ribbons, and can be marks that stay on the surface they land on.
+- gpuparticle3d — draws ribbons and marks as particle3d does.
+- box3dvehicle — a tachometer and speedometer come from one line in a scene, and cars lay tyre tracks with nothing written for them.
+- world3d — a place can have physics, distant scenery and hung pictures, be baked in several pieces, and take the sky's colour for its fog.
+- npc3d — NPCs open the doors on their route.
+- rpg3d — a class can carry a gun, cast spells, shoot a bow and strike by touch, and a game chooses whose heads show names.
+- melee3d — a sword's reach is a length written in one weapons file, with no markers in its model.
+- guns3d — an rpg3d class, or a body motion3d draws, can hold a gun.
+- motion3d — a body starts a move the moment it arrives in a space marked for it.
+- closeup3d — two players can use the same thing at once, and a use ends when the player goes out of reach.
+- chasecamera3d — the thing the camera follows can set its field of view and roll.
+- decal3d — draws the pictures that kit items and places hang, each from the game's own file.
+- item3d — an item's effects move with the bone that carries them.
+- loader — a scene names a rig file once and gets every body in it.
+- lights3d — shadows follow doors and moving lamps, and moving things cast shadows on baked walls.
+- grass3d — draws only the blades that can be seen, and tries each blade against only the things near it.
+- shapes3d — a shape's look can be see-through.
+- render3d — its dev panel has a tone mapping choice.
+- yarn bake — run alone, it asks for the game, the scene and what to skip.
+- dvr — films a list of shots from a file, played by the game's playtester.
+- workshop — a new crowd page shows who a place's people are and plays their clips, and the UI page shows the gauges plugins draw themselves.
+- starting-a-game skill — shows every file of a small working 3D game to copy.
+- building-the-hud skill — says how a menu should look and points at finished designs to start from.
+- speckit skills — a separate agent checks every step against the user's own words, and specify asks its questions first.
+- good-webviews skill — opens a game's dev page and waits until the page says it has loaded or failed.
+
 ## 2026-12-15-adda995
 
 - animal3d — a new plugin: animals that walk, run and fly at the pace of their own animations.

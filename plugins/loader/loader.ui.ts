@@ -144,6 +144,7 @@ export const behaviors = (): Behaviors => {
       const alpha = s.over === undefined ? 1 : look.fade > 0 ? 1 - (now - s.over) / look.fade : 0
       if (alpha <= 0) {
         s.gone = true
+        loader.screenGone()
         uncover()
         return
       }

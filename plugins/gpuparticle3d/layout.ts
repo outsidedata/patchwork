@@ -52,8 +52,9 @@ export const LAYER = [
   ['tint', 3], ['hasTint', 1], ['tint1', 3], ['hasTint1', 1], ['tints', 1], ['tintsN', 1], ['gain', 1],
   ['a0', 1], ['a1', 1], ['fade', 1], ['alphas', 1], ['alphasN', 1],
   ['spin', 1], ['origin', 2], ['hasOrigin', 1],
-  ['add', 1], ['stretch', 1], ['face', 1], ['beam', 1], ['inherit', 1],
+  ['add', 1], ['stretch', 1], ['face', 1], ['beam', 1], ['ribbon', 1], ['mark', 1], ['inherit', 1],
   ['entries', 1], ['entriesN', 1],
+  ['row', 1], // a mark thrown by distance, laid between four corners
   // how it is drawn: by a word (1, not as a quad), as frames of a clip (its frames' offset and count, played
   // over its life or at the clip's own times with `play`), or as one frame (a shape, or a flat square)
   ['word', 1], ['frames', 1], ['framesN', 1], ['play', 1], ['loop', 1], ['timed', 1], ['durations', 1], ['ppm', 1],

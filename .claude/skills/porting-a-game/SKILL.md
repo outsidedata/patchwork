@@ -76,8 +76,7 @@ a faster display. A port's step is fixed: every rate in a definition is per seco
 multiplies it by the `dt` its hook is handed, the manager's `scenemanager.dt`. A speed of 4 pixels a
 frame, from a game tuned at 60 frames a second, is 240 pixels a second; with the step at 1/60, as
 `yarn new-game` writes it, each step then moves the same 4 pixels the old frame did. Measure the
-frame rate the old game was played at before converting (the old Breakout this skill was written
-from drew 60 frames a second in Chrome). An old update that already used the time since the last frame has per-second numbers, which
+frame rate the old game was played at before converting. An old update that already used the time since the last frame has per-second numbers, which
 carry over as they are. The step rate itself is `tuning-feel`'s: three `dt`s change together.
 
 ### The update function
@@ -100,12 +99,11 @@ old `ui` or `grid` object is ported under another.
 Keep the old order. A step runs every row's `before`, then every `tick`, then every `after`
 (`engine/engine.ts`), each pass over the rows in the order they stand: the scene's `actors`, then its
 `actorsFile`'s, then the rows spawned, oldest first. The seat's own thing is its `player` row, spawned
-when the seat joins, so it stands after every row the scene placed. The old Breakout moved the paddle
+when the seat joins, so it stands after every row the scene placed. Say the old game moved the paddle
 and then moved the ball against where the paddle now was. Ported with the paddle (the `player` row)
 in `tick` and the ball also in
-`tick`, the ball met the paddle where the last step had left it: the old game and the port ran the
-same for 306 frames, and at frame 307 the ball left the paddle at another angle. With the ball in
-`after` they ran the same through every life, a game over, a play again and a second game. What the
+`tick`, the ball meets the paddle where the last step left it: sooner or later it leaves the paddle at
+another angle than the old game's, and the two run apart. With the ball in `after` they run the same. What the
 old update did later in a frame, against what it had already moved, goes in a later pass.
 
 A collision the old code tested in one place stays in the rule of the one kind that held it, the ball
@@ -171,8 +169,8 @@ Each old constant goes in one place, by the prime directive's first question:
   whose fixed numbers differ from another's is another kind, two kinds with one rule handed out from
   a game's own plugin (`designing-a-kind`). Then every rule that named the one kind names each of
   them, through a list of the kinds on a definition and never in code: the kinds the ball breaks,
-  the kinds a win counts down, the kinds that start over. The old Breakout's bricks are
-  one colour and one worth, so its port has one `brick` kind, named as it is below.
+  the kinds a win counts down, the kinds that start over. Where every brick is
+  one colour and one worth, as in the example below, there is one `brick` kind.
 
 Convert the anchor as each number moves. A canvas rectangle is drawn from its top-left corner; a
 row's `pos` in the game `yarn new-game` writes is the thing's middle, as its look draws it. The old
@@ -198,8 +196,8 @@ seat's `player` row as any call of a name the player plugin has no function of i
 
 The old draw function cleared the canvas and drew everything every frame. A kind's look,
 `<kind>.client.ts`, makes its drawing once in `setup`, holds it in a variable at the top of its file
-(the page imports the file once per row of each client, `<kind>.client.ts?row=<id>&client=<c>`,
-`engine/browser.ts`), moves it
+(the page imports the file once for its kind and sets each row up on a fresh copy of it, so what is at
+the top is that row's alone, `engine/browser.ts`), moves it
 in `tick` from the row, and takes it off in `remove`. Its sizes and colours are its definition's;
 `fillRect(x, y, w, h)` with a colour constant becomes a `Graphics` rect of the definition's `size`
 and `colour` centred on `pos`. Which renderer, and anything about light, sky or background, is
@@ -260,13 +258,13 @@ it on its start again.
 
 ### Randomness
 
-Every `Math.random()` in the rules becomes `w.die()`, and the scene's `world` gets a `seed`; a scene
-with no seed rolls from seed 0. Keep the formula: one roll
+Every `Math.random()` in the rules becomes `w.die()`, and the scene's `world` gets a `seed`; in a scene
+with no seed `w.die()` throws `scene has no seed`. Keep the formula: one roll
 per old call, `(w.die() * 2 - 1) * spread` for `(Math.random() * 2 - 1) * SERVE_SPREAD`. Then the old
 game, with `Math.random` stood in by `seeded(world.seed)` from `engine/engine.ts`, rolls the same
 numbers in the same order, which is what lets the two be run side by side (How it is proven). A
-`Math.random` left in a rule rolls numbers no replay gets back: the recorder rebuilt the port's first
-step with another serve the moment one was planted. One roll per thing per step that must not move the
+`Math.random` left in a rule rolls numbers no replay gets back: the recorder rebuilds the step with
+another serve. One roll per thing per step that must not move the
 scene's die is `seeded` over the row's id and a step counter on the row (`designing-a-kind`).
 
 Every `Math.sin`, `cos`, `atan2`, `hypot`, `exp`, `pow`, `**` and the rest of `Math`'s functions that
@@ -274,9 +272,9 @@ engines round differently becomes the same call on `plugins/math`, `math.sin(a)`
 in the rules; three's vectors, quaternions and matrices may stay, and nothing else of three's
 (`designing-a-kind`, Maths in a rule). The looks keep `Math`.
 
-A seed is fixed in the scene file, so every run deals the same rolls: the port served the same
+A seed is fixed in the scene file, so every run deals the same rolls: the port serves the same
 angles on every load, in `index.html` and against its server alike, where the old game served
-another each time. Tell the person.
+others each time. Tell the person.
 
 ### Timers, saves and libraries
 
@@ -290,8 +288,7 @@ another each time. Tell the person.
 
 ### From another engine, or from paper
 
-The same map holds. This part is reasoning from the homes above, not a port that was done: the
-Breakout was the one game ported for this skill. An engine's object, node or sprite class is a kind
+The same map holds. This part is reasoning from the homes above, not a port that was done. An engine's object, node or sprite class is a kind
 and each instance a row. Its per-frame update is `tick`, a late update that runs after every update is
 `after`, a fixed-step update is the step. Its prefab is split: the fields that change are core's
 prefab, the fields that never change are the kind's definition. A scene is a scene. A singleton
@@ -313,7 +310,7 @@ and anything it leaves unsaid is asked of the person.
 
 ## The work in order
 
-The example is the old Breakout this skill was written from: a single-file canvas game, paddle on the
+The example is a brick-breaking game: a single-file canvas game, paddle on the
 arrows, a ball served at a random angle, 21 bricks, score, three lives, game over and win, Enter to
 play again.
 
@@ -338,8 +335,9 @@ play again.
 4. The numbers. Every definition in `assets/<name>.json`, per-frame rates turned per second; the
    prefabs; `world.seed`; the level's entries in `assets/main.actors.json`, named by the scene's
    top-level `"actorsFile"`; the global kinds' entries (`{ "is": "ball" }`, `{ "is": "ending" }`) in
-   the scene's `actors`; `world.predict`, so `client.html` runs the scene ahead (`going-multiplayer`,
-   A scene run ahead).
+   the scene's `actors`; `world.predict`, and in `client.html` `predict(link(wire), …)` in place of the
+   `view(link(wire), …)` that `yarn new-game` wrote, its loop calling `page.input()` and then
+   `page.frame(now)`, so the page runs the scene ahead (`going-multiplayer`, A scene run ahead).
 5. The rules, kind by kind, from the old update in its order across the passes: `player.sim.ts`
    (`tick`, held inside its `bounds`; `score(worth)` and `lose()`, which do nothing when a seat sent
    them, `lose` ending the game lost on the last life), `ball.sim.ts` (`after`: serve, walls, the
@@ -359,7 +357,7 @@ play again.
    shown first and so focused, pressed by Enter, `again` spawning the cast again and the `player` row
    standing again on its start (above).
 9. Files and sounds into the catalogue, a sound of the paddle raised `from` its `player` row and every
-   other on the ledger (the old Breakout had neither).
+   other on the ledger (the example has neither).
 10. Anything the old game does that no plugin does: built in its home first, general, set from the
     scene file, tested and used by every game it belongs in, never worked around in the port
     (`building-a-plugin`).
@@ -370,8 +368,8 @@ play again.
 
 ## What goes wrong
 
-- A kind's rule in the wrong pass: the ball in `tick` met the paddle as the last step left it, and
-  the port drifted from the old game at frame 307. The old update's order is kept across the passes.
+- A kind's rule in the wrong pass: the ball in `tick` meets the paddle as the last step left it, and
+  the port drifts from the old game. The old update's order is kept across the passes.
 - A per-frame number left per frame: a speed of 4 is 4 pixels a second under `dt`.
 - A top-left corner taken for the middle: everything stands half a size off and the collisions with
   it.
@@ -417,7 +415,7 @@ paddle being the `player` row:
   the `player` row's `score`, the game ended won on the last brick with every brick's worth.
   `ending.sim.test.ts`: `again` ignored while playing and, once over, every brick's row the data of its
   entry with no `is`, the screen its prefab and the ball served with the next roll; a seat refused the
-  screen's acts. It failed with the whole entry handed to `w.spawn`.
+  screen's acts.
 - `<name>.predict.test.ts` (`designing-a-seat`, The proof): two pages run ahead on the game's server
   over loopbacks, one on a clean wire and one on each of the network panel's bad ones; an arrow sent
   every frame, and on every frame the page's own `player` row
@@ -430,8 +428,7 @@ paddle being the `player` row:
 - `<name>.sim.test.ts`, the generated one, changed from the `body` to the `player` row.
 - `main.sim.test.ts` beside `main.sim.ts`: the game under the recorder
   (`addons/recorder/recorder.addon.ts`), a page on its seat playing a thousand steps through the
-  player plugin, then steps rebuilt with `seek`, each holding the rows it held when played. It failed
-  at step 1 with a `Math.random` planted in the serve.
+  player plugin, then steps rebuilt with `seek`, each holding the rows it held when played.
 - `player.client.test.ts` for the paddle on every seat's page and the HUD on its own seat's alone,
   `<kind>.client.test.ts` for each other look and `ending.client.test.ts` for the game-over screen,
   on a page made as `index.html` makes it,
@@ -444,7 +441,7 @@ paddle being the `player` row:
   when the game is over, the arrows taken from the game, and Enter starting the game over on the
   server.
 
-What those tests met:
+What those tests meet:
 
 - A paddle collision is checked against the paddle where this step's `tick` left it, read after the
   step, since that is where the ball met it.
@@ -454,9 +451,9 @@ What those tests met:
   once the modal is gone, as the old game's held arrow kept its paddle moving: with no modal up the UI
   takes no key (`pressKey` in `plugins/ui/ui.plugin.ts`), and the player plugin holds a key on every
   keydown, a repeat too (`onDown` in `plugins/player/player.plugin.ts`). `ending.client.test.ts`
-  hands it a repeat and reads `move` -1 on the server. The comment in the Gamepads part of
-  `player.plugin.ts`'s tick that says a key held through a modal is held "only on a new press" is
-  true of a pad, which has no repeat, and not of a keyboard: a doc to fix when met.
+  hands it a repeat and reads `move` -1 on the server. The comment in `gather` of
+  `player.plugin.ts` that says a key is held "only on a new press" once a modal has let it go is
+  true of a pad, which has no repeat, and not of a keyboard.
 
 Side by side, headless. While the old game is in hand, it is run frame for frame beside the port, in
 a script outside the game folder: the old game is no file of the port, and every test beside the port
@@ -472,9 +469,8 @@ the loop to be called once a frame; and `Math` is `Math` with `random` stood in 
 pilot each frame: key events to the old listeners, `move` to the port's seat. The port's first step
 stands the `player` row on its start and serves, which the old game did before its first frame, so the port's step k + 1
 is the old frame k. Every frame it compares the paddle's middle, the ball, the score, the lives, the
-state and the bricks left, and prints the first frame they differ. The Breakout ran 4640 frames
-through two wins, and 1372 through game over, play again and a second game over, every position
-within 1e-13; the ball moved into `tick` showed at frame 307.
+state and the bricks left, and prints the first frame they differ. Run it through a win, and
+through a game over, a play again and a second game over.
 
 Played. `yarn dev`, or `yarn dev --port <n>` when another holds 5173, serves
 `localhost:<port>/games/<name>/index.html`; the old game opens beside it from its file. Both are
@@ -484,7 +480,7 @@ readout of the rows, and add a key of its own that turns on a pilot dispatching 
 their `code` on `window`, which the player plugin and the UI hear as a person's keys; nothing else
 reads it. good-webviews' `eval` does not wait on a promise: start a measurement in one call and read
 it in the next, as the old game's frame rate was counted. Then `<name>.server.ts` on node and a tab of
-`client.html`, which wraps its link in `predict` (the prime directive's The pages) and plays the same
+`client.html`, which wraps its link in `predict` (step 4) and plays the same
 game against the server: the paddle moves on the frame after the arrow. Stop every server you started.
 
 ## Questions never asked
@@ -497,7 +493,7 @@ game against the server: the paddle moves on the frame after the arrow. Stop eve
 - Can the old game's `player` object, the paddle or the hero, be a kind of its own the `player` row
   spawns? No: it is the `player` row, with its score and lives on it.
 - Can the score and lives go on a `round` row so the `player` row stays small? No: the seat's own
-  state is its `player` row's, which is the one row drawn on the frame after the key.
+  state is its `player` row's.
 - Can the ball read the paddle's size off the paddle's definition? No: the touch test is a game's own
   plugin, handed both rows.
 - Can `Math.random` stay because the old game used it? No: `w.die()` and a `world.seed`.

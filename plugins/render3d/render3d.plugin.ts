@@ -168,7 +168,13 @@
 // it, sets it as ever. One whose programs are compiled already is drawn that frame. `compiling()` is how
 // many are waiting or compiling, what a loading screen waits on (`render3d.loader.ts`). Objects added
 // inside one already in the scene are compiled when first drawn, as is everything where the GPU has no
-// `KHR_parallel_shader_compile`.
+// `KHR_parallel_shader_compile`. A draw of the scene made inside the scene's own `onBeforeRender` (lights3d's shadow
+// tiles, a glowmap) neither compiles nor leaves out anything: the frame's own draw, after it, does.
+//
+// A drawing kept past its frame. A thing new this step is left out of the frame until the next one, and one still
+// compiling until it has compiled, so a shadow drawn once in such a frame and kept would never have it. `whole(f)` runs
+// `f` with everything this frame leaves out that stands still (no `userData.moving` on it or in it) put back in, and
+// left out again after: what lights3d draws its still tiles in, and shadow3d its far part.
 //
 // The slots. A fragment shader has only so many texture slots (16 on most cards), and every sampler a splice or a
 // surface declares, and three's own, takes one in every dressed program that reads it. `slots()` is the count as the
@@ -595,6 +601,8 @@ export function render3d() {
   const write = (o: THREE.Object3D, p: number[]) => { o.position.fromArray(p, 0); o.quaternion.fromArray(p, 3); o.scale.fromArray(p, 7) }
   // Each object last seen with `userData.teleport` up, and the step it was seen on (Between steps).
   const teleported = new Map<THREE.Object3D, number>()
+  // what is new this step, left out of this frame's draws (`steps`), which `whole` puts back
+  const waits = new Set<THREE.Object3D>()
   const between = steps<THREE.Object3D>(
     read,
     write,
@@ -603,7 +611,10 @@ export function render3d() {
       THREE.Quaternion.slerpFlat(out, 3, a, 3, b, 3, f)
       return out
     },
-    (o, on) => { if (on !== undefined) o.visible = on; return o.visible },
+    (o, on) => {
+      if (on !== undefined) { o.visible = on; if (on) waits.delete(o); else waits.add(o) }
+      return o.visible
+    },
   )
 
   // The prefab's AO while it is on, undefined while it is off or left out.
@@ -877,10 +888,25 @@ export function render3d() {
       if (!s) throw new Error('render3d prepares only what is in its scene or its overlay')
       fresh.set(o, s)
     },
+    // `f` run with everything this frame leaves out that stands still put back in (the header, A drawing kept past its
+    // frame); what `f` hands back.
+    whole<R>(f: () => R): R {
+      const back = [...waits, ...unready].filter(o => {
+        let moves = o.visible
+        o.traverse(c => { if (c.userData.moving === true) moves = true })
+        return !moves
+      })
+      for (const o of back) o.visible = true
+      try { return f() } finally { for (const o of back) o.visible = false }
+    },
     // How many objects are waiting to compile or compiling: what a loading screen waits on. None where
     // nothing is compiled ahead, with no renderer or no `KHR_parallel_shader_compile`.
     compiling(): number {
       return renderer && renderer.extensions.get('KHR_parallel_shader_compile') !== null ? fresh.size + compiling.size : 0
+    },
+    loading(): string | undefined {
+      const n = me.compiling()
+      return n ? `${n} compiling` : undefined
     },
     project(p: number[]): { x: number; y: number; behind: boolean } {
       const camera = me.camera
@@ -1043,8 +1069,12 @@ export function render3d() {
           for (const s of [scene, overlay.scene]) {
             const was = s.onBeforeRender
             hooked.push([s, was])
+            let inside = false
             s.onBeforeRender = function (r, s3, cam, target, material, group) {
-              was.call(this, r, s3, cam, target, material, group)
+              // a draw of the scene inside its own hook: what is new is compiled and left out by the frame's own
+              if (inside) return was.call(this, r, s3, cam, target, material, group)
+              inside = true
+              try { was.call(this, r, s3, cam, target, material, group) } finally { inside = false }
               s.onBeforeRender = was
               warm(r, s, cam)
             }

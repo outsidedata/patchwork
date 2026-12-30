@@ -52,6 +52,12 @@
 //     gas3d puts that ability's effects on it, and while its health is over 0 it plays its definition's `hit.clip`
 //     once through from `hit.from` seconds in, past the clip's still start; only rules strike, so a seat's `hit`
 //     changes nothing;
+//   - its `hit` handed a melee3d `Blow` (what a `touch` ability of the striker's hit) puts on it the effects that ability
+//     gives for the clip that struck; and in a scene whose `world.rpg3d.mods` names fight3d's `wound`, it is that too, its
+//     damage the health they took: the mob is frozen, shoved, bleeds and is bent, and a blow big
+//     enough lays it down, its definition's `floored` key started (`rpg3d.npc3d.ts`) until it is up again. Each step it
+//     runs at fight3d's `freeze` share of the time, then is carried by its shove and its springs are stepped. Killed
+//     lying, or by the blow that lays it down, it starts its definition's `diesDown` key in place of `dies`;
 //   - it keeps who struck it last, `struckBy` `{ id, kind }`, or null;
 //   - the step its health reaches 0, by a strike or by an effect on it (a burn), it is `dead`, the kill is written to
 //     the facts of the row that struck it last and the place's (`rpg3d.facts.ts`'s `kill`: `killed.<kind>` up by
@@ -66,8 +72,9 @@ import type { Kind, Row, W } from '#engine/engine.ts'
 import type { Wire } from '#engine/browser.ts'
 import type { Struck } from '#plugins/hitscan3d/hitscan3d.sim.ts'
 import { def, json } from '#plugins/loader/loader.sim.ts'
-import { take } from './rpg3d.mods.ts'
-import { receive, start, step, value } from './rpg3d.gas3d.ts'
+import type { Blow } from '#plugins/melee3d/melee3d.sim.ts'
+import { brawls, take } from './rpg3d.mods.ts'
+import { receive, start, step, touched, value } from './rpg3d.gas3d.ts'
 import { holds, kill, set, world, write } from './rpg3d.facts.ts'
 import * as math from '#plugins/math/math.sim.ts'
 import { roll } from './rpg3d.loot.ts'
@@ -183,7 +190,36 @@ function dies(me: Row, w: W) {
     if (drop.gold > 0) addDefinition(w, killer, 'gold', drop.gold)
     for (const i of drop.items) addDefinition(w, killer, i.item, i.count)
   }
-  w.call(me, 'force', -1, k.dies)
+  // Killed on the ground, or by the blow that throws it there, it stays as it lies.
+  const lying = brawls(w.world) && d.down > 0
+  if (brawls(w.world)) {
+    d.down = 0
+    d.fell = ''
+  }
+  w.call(me, 'force', -1, lying ? k.diesDown : k.dies)
+}
+
+// Struck by a melee3d blow (the header): the effects the striker's ability gives for the clip that hit it, then, in a
+// scene with fight3d, its `wound` by the health they took.
+function wounded(me: Row, w: W, blow: Blow) {
+  const d = me.data
+  const by = w.get(blow.by)
+  if (by.data.casting === null) return
+  d.struckBy = { id: by.id, kind: by.kind }
+  const was = value(w, me, 'health')
+  touched(w, me, by.data.casting, by.data.swing, by.id)
+  if (brawls(w.world)) take(w.world, 'wound')(w, me, { ...blow, damage: was - value(w, me, 'health') })
+  if (value(w, me, 'health') <= 0) return dies(me, w)
+  if (brawls(w.world) && d.down > 0) return w.call(me, 'force', -1, def(w, me.kind).floored)
+  flinches(me, w)
+}
+
+// Its definition's `hit` clip played, but by a body on the ground or getting up.
+function flinches(me: Row, w: W) {
+  if (brawls(w.world) && me.data.fell !== '') return
+  const k = def(w, me.kind)
+  take(w.world, 'play')(me, k.hit.clip)
+  me.data.clipT = k.hit.from
 }
 
 export const mob = (npc: Kind): Kind => ({
@@ -192,20 +228,25 @@ export const mob = (npc: Kind): Kind => ({
     if (!d.gas) start(w, me, def(w, me.kind).attributes)
     step(w, me, dt)
     dies(me, w)
-    npc.tick!(me, dt, w)
+    if (!brawls(w.world)) return npc.tick!(me, dt, w)
+    // Frozen by a blow, everything it does runs at the freeze's pace; then its shove and its springs.
+    const played = dt * take(w.world, 'freeze')(w, me, dt)
+    npc.tick!(me, played, w)
+    take(w.world, 'shoved')(w, me, played)
+    take(w.world, 'settle')(w, me, played)
   },
   acts: {
     ...npc.acts,
     hit(me, w, seat, struck: unknown) {
       const d = me.data
+      if (seat >= 0 || d.dead || !d.gas) return
+      if ((struck as Blow).what === 'blade') return wounded(me, w, struck as Blow)
       const s = struck as Struck
-      if (seat >= 0 || d.dead || !d.gas || typeof s.ability !== 'string') return
+      if (typeof s.ability !== 'string') return
       d.struckBy = { id: s.by, kind: w.get(s.by).kind }
       receive(w, me, s.ability, s.by)
       if (value(w, me, 'health') <= 0) return dies(me, w)
-      const k = def(w, me.kind)
-      take(w.world, 'play')(me, k.hit.clip)
-      d.clipT = k.hit.from
+      flinches(me, w)
     },
   },
 })

@@ -52,7 +52,7 @@ In its `tick` it asks every NPC that is due to `think` (Choosing, below).
 
 | field  | what it is |
 | ------ | ---------- |
-| `mods` | `{ sight, shot, route, behaviors, bodies }`, each naming the plugin that hands npc3d that knowledge (Plugins it works with, below). Leave out any it does not need. |
+| `mods` | `{ sight, shot, route, door, behaviors, bodies }`, each naming the plugin that hands npc3d that knowledge (Plugins it works with, below). Leave out any it does not need. |
 
 ## Bodies
 
@@ -184,7 +184,7 @@ Every NPC row carries these as well as its body's fields:
 | `wake` | When something it sensed has it think again, or 0 for none. |
 | `arrived` | True from the step a walker gets where it walked until the NPC next thinks. |
 | `told` | [x, y, z], the place it was told (`order`, `chase`), or null. |
-| `route` | `{ points, leg, speed, clip }`, or null (Routes). |
+| `route` | `{ points, leg, speed, clip, held? }`, or null (Routes). `held` is true while it waits at a door. |
 
 The behaviours read and write more fields of their own: `target`, `next` and `shot` for `attack`; and
 `hp`, `dead` and `hurt` for an NPC that can be killed.
@@ -332,6 +332,7 @@ senses. The definition:
 
 | field | what it is |
 | ----- | ---------- |
+| `wait` | The clip it stands on while it waits at a door (Routes, Doors). Needed where the scene names a `door` mod. |
 | `think` | Seconds between its thinks. Each NPC's start is offset by its id, so a crowd's thinks spread over the steps. |
 | `stay` | Score added to the key it is doing while that is not over, so it is not dropped for one that scores a hair higher. |
 | `whim` | The most score added to each key at each think, rolled, so two NPCs alike in every way choose differently. |
@@ -419,6 +420,14 @@ walker held up on the way to a place before the last asks for a new route to the
 stands. Held up on the way to the last, its walk ends there. A walk that ends, a new key and a walk
 sent somewhere else all put `route` back to null.
 
+**Doors.** A leg may name a door, `door` (a place's `{ at, door }`, or `door` beside a leg's `normal` or `spline`).
+A leg onto a place of a door from a place of the same door is the way through it. Before it is walked, npc3d asks
+the scene's `door` mod (`world.npc3d.mods.door`, one plugin; world3d's) `(w, me, name, time) → seconds`: how long to
+wait, 0 to go now. Waiting, the NPC stands where the leg before ended on its definition's `wait` clip, its route held
+(`held`), its `until` the end of the wait; at that think it asks again, so a door shut meanwhile is opened again. An
+NPC that waits at a door with no `wait` in its definition throws, naming its kind and the door. A route with no door
+mod is walked as ever.
+
 ## What the page draws
 
 The browser half draws on render3d's scene. Each view starts off and is on while its flag is true; a
@@ -449,8 +458,11 @@ steps as it draws the body. `close()` takes everything off the scene and dispose
   'hitscan3d' }`. The other way, `npc3d.hitscan3d.ts` hands hitscan3d `bodies`: an upright cylinder for
   each row of a kind whose definition names a `body`, of its definition's `radius` and `tall`, standing
   where its body says on npc3d's clock: `world.hitscan3d.mods: { bodies: 'npc3d' }`.
+- **world3d**: `world3d.npc3d.ts` hands npc3d `door`, world3d's `opening`: the door opened where it is shut, and the
+  seconds until it stands open: `world.npc3d.mods: { door: 'world3d' }`.
 - **nav3d**: `nav3d.npc3d.ts` hands npc3d `route`, nav3d's `route` over the graph the NPC's definition names in `graph` (the scene's one graph when it names none), a step
-  over a link with a course as that link's spline: `world.npc3d.mods: { route: 'nav3d' }`. A scene that names no graph in `world.nav3d.graphs`, or more
+  over a link with a course as that link's spline, and a step onto a place whose data names a `world3d_door` with it as
+  the leg's `door`: `world.npc3d.mods: { route: 'nav3d' }`. A scene that names no graph in `world.nav3d.graphs`, or more
   than one, throws, naming them.
 - **melee3d**: `melee3d.npc3d.ts` hands npc3d the behaviour `fight`, a sword fight for an NPC on the
   walker body that holds a blade: `world.npc3d.mods: { behaviors: 'melee3d' }`. Its header has its

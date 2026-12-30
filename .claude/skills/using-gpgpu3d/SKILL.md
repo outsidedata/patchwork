@@ -7,8 +7,9 @@ description: Use in core, or any clone of it, whenever gpgpu3d comes up - the th
 
 gpgpu3d (`plugins/gpgpu3d/`) holds the things that stand round the camera in one float texture, and
 hands any shader the GLSL that asks two questions of them: where a line first meets one, and how far a
-point has to move to stand clear of one. It has no row, makes no pass and draws nothing. Four plugins
-read it: gpuparticle3d, fabric3d, hair3d and grass3d. The header of `gpgpu3d.sim.ts` and the README say
+point has to move to stand clear of one. It has no row and draws nothing in the scene; its only passes are
+the keeper's, into textures of its own (The keeper, below). Seven plugins read it: gpuparticle3d,
+fabric3d, hair3d, grass3d, bugs3d, mlsmpm3d and pbd3d. The header of `gpgpu3d.sim.ts` and the README say
 every field; this is how a scene is put together with it.
 
 ## Three lists in the scene
@@ -66,7 +67,8 @@ A body is met as capsules and balls its bones carry:
 - `{ from, to, radius }` is a capsule `radius` metres round between two bones.
 - `{ bone, at, radius }` is a ball the bone carries, `at` metres in the bone's frame.
 - A bone is named by the end of its name. One the body has none of throws, naming the kind and the bone.
-- A kind with no `capsules` hands nothing: its body is met by nothing.
+- A kind with no `capsules` hands nothing: its body is met by nothing. For anim and motion3d, a plugin
+  named in `world.anim.mods.capsules` or `world.motion3d.mods.capsules` may give a kind more, or its only ones.
 
 demo_fabric3d's X Bot is fourteen capsules from hips to feet, for a cape to drape on. demo_hair3d's is
 five balls (head, neck, upper spine, both upper arms), for long hair to lie on. demo_puppet3d's horse is
@@ -82,13 +84,16 @@ three balls (neck, chest, pelvis) for its mane and tail.
 | hair3d | `world.hair3d.mods.keeper: 'gpgpu3d'` (required) | the keeper: what each lock and strand is, kept | gpgpu3d listed |
 | grass3d | `world.grass3d.mods.pressed: 'gpgpu3d'`, with `mods.behaviors` | the things on the GPU for the blades, and as a list for the trampling | gpgpu3d before grass3d, which throws otherwise |
 | grass3d | `world.grass3d.mods.keeper: 'gpgpu3d'` (required) | the keeper: what each blade is, kept | gpgpu3d before grass3d |
+| bugs3d | `world.bugs3d.mods.solids: 'gpgpu3d'` | `gpLine` and `gpPushOf`: a flying swarm member is kept clear of each thing, a walking one walks on it | gpgpu3d before bugs3d, which throws otherwise |
+| mlsmpm3d | `world.mlsmpm3d.mods.solids: 'gpgpu3d'` | `gpPushOf` and `gpVel`: its material meets each thing | gpgpu3d before mlsmpm3d, which throws otherwise |
+| pbd3d | `world.pbd3d.mods.solids: 'gpgpu3d'` | `gpPushOf` and `gpVel`: its grains meet each thing | gpgpu3d before pbd3d, which throws otherwise |
 
 gpgpu3d fills its texture in its `afterTick`. fabric3d and hair3d move their points as the scene is
 drawn, when every bone stands where the frame draws it, and fill gpgpu3d again there first, so a capsule
 is where its bone is drawn.
 
 The rest of each reader: `plugins/gpuparticle3d/README.md`, `using-fabric3d`, `using-hair3d`,
-`using-grass3d`.
+`using-grass3d`, and the READMEs of `plugins/bugs3d/`, `plugins/mlsmpm3d/` and `plugins/pbd3d/`.
 
 ## `meets`: who meets whom
 
@@ -109,7 +114,10 @@ Each name in a `meets` list is one `mods.things` names, or it throws.
 | demo_fabric3d | `{ "reach": 60, "mods": { "things": ["shapes3d", "anim"], "behaviors": ["shapes3d", "anim"] } }` |
 | demo_hair3d | `{ "reach": 30, "mods": { "things": ["anim"], "behaviors": ["anim"] } }` |
 | demo_puppet3d | `{ "reach": 60, "mods": { "things": ["puppet3d"], "behaviors": ["anim"] } }` |
-| demo_grass3d | `{ "reach": 110, "mods": { "things": ["box3dvehicle"], "behaviors": ["box3dvehicle"] } }` |
+| demo_puppet3d's `herd` | `{ "reach": 60 }`: no things, the keeper alone |
+| demo_grass3d | `{ "reach": 110, "mods": { "things": ["box3dvehicle"], "behaviors": ["box3dvehicle"], "ops": ["grass3d"] } }` |
+| demo_bugs3d's `ants` and `bees` | `{ "reach": 20, "mods": { "things": ["shapes3d"], "behaviors": ["shapes3d"] } }` |
+| demo_item3d | `{ "reach": 60, "mods": { "things": ["anim"], "behaviors": ["anim"] } }` |
 
 Each lists `gpgpu3d` after the plugins that hand it things and before its reader and `render3d`.
 
@@ -214,7 +222,7 @@ For grass to be pressed by a thing of a new word, the game's plugin also deliver
 
 ## A shader of a game's own
 
-A game's plugin with a pass of its own reads gpgpu3d as the four do:
+A game's plugin with a pass of its own reads gpgpu3d as those plugins do:
 `plugins.gpgpu3d.shader(plugins, '<its name>')` hands `{ glsl, uniforms, words, things() }`. Put `glsl`
 in the shader, spread `uniforms` into the material's uniforms once (each is the same object for as long
 as the page lives), and call `gpLine(from, dir, far, t, normal)`, or walk `gpThing(i)` for `i` under
@@ -233,9 +241,9 @@ as the scene is drawn calls `plugins.gpgpu3d.fill(plugins)` first.
 | `gpgpu3d has no behavior for thing <s>, of the word <word>` | a `things` plugin hands a word no `behaviors` plugin delivers: `walker` without `shapes3d`, `motion3d` or `puppet3d` without `anim` |
 | `world.gpgpu3d.reach is ..., and it is the metres round the camera things are held within` | `reach` missing or not above 0 |
 | `world.gpgpu3d.meets is ...` / `world.gpgpu3d.meets.<who> is ...` | `meets` is not `{ <plugin>: [<plugin>, …] }` |
-| `anim kinds.<kind>.capsules runs to the bone <b>, which the body has none of` (`motion3d kinds.<kind>.capsules ...`, `puppet3d capsules.<kind> ...`) | a bone name the model does not have |
+| `anim: a capsule of the kind <kind> runs to the bone <b>, which the body has none of` (`motion3d: a capsule of the kind ...`, `puppet3d capsules.<kind> runs to the bone ...`) | a bone name the model does not have |
 | `fabric3d's solids is gpgpu3d's, which this scene does not list` (hair3d's the same) | a reader names gpgpu3d and `plugins` does not list it |
-| `gpuparticle3d is listed before gpgpu3d, whose solids it reads that frame` (grass3d's `pressed` the same) | the reader is listed first |
+| `gpuparticle3d is listed before gpgpu3d, whose solids it reads that frame` (grass3d's `pressed` and the `solids` of bugs3d, mlsmpm3d and pbd3d the same) | the reader is listed first |
 
 ## What goes wrong without a throw
 

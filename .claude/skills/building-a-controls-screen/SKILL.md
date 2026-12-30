@@ -1,6 +1,6 @@
 ---
 name: building-a-controls-screen
-description: Use in core, or any clone of it, when a game gets a screen where the player sees and changes its controls - a controls, key-bindings, remap or input settings menu - and when moving a game's keys from `bind` to `control` so they can be rebound. Covers how such a screen is designed (one line per thing the player's thing does, named in the player's words, keys spelled out, grouped by purpose), where it lives (the menu before play), giving a menu scene the player plugin, its definition, its actor, its fonts and fills, and its tests. Also use it when a controls screen reads like line noise ("−: CTRL, −", "UP: W, ↑"), its labels show huge, black or in a serif font, or the menu shows through it.
+description: Use in core, or any clone of it, when a game gets a screen where the player sees and changes its controls - a controls, key-bindings, remap or input settings menu - and when moving a game's keys from `bind` to `control` so they can be rebound. Covers how such a screen is designed (one line per thing the player's thing does, named in the player's words, keys spelled out, grouped by purpose), where it lives (the menu before play), giving a menu scene the player plugin, its definition, its actor, its fonts and fills, and its tests. Also use it when a controls screen reads like line noise ("−: CTRL, −", "UP: W, ↑"), its labels show huge or in the wrong font and colour, or the menu shows through it.
 ---
 
 # Building a controls screen
@@ -46,14 +46,14 @@ noise, and it is the first thing a screen built from the data looks like. Build 
 ## Where its pieces go
 
 - **The actions:** `world.player.actions` of the manager scene, `<game>.scene.json`, so every child
-  scene reads the same ones, with `world.player.deadzone` when a side of the left stick is bound.
+  scene reads the same ones, with `world.player.deadzone` when a side of either stick is bound.
   Give each action keyboard and pad keys both. Labels are the verb phrases of step 2.
 - **The thing's look:** `player.client.ts` calls `plugins.player.control(...)` in place of `bind`,
   typed `satisfies Controls`; `drag` names its button action by `action`, not `key`; a `press` that
   is the page's alone (a camera mode) is a function there as on `bind`.
 - **The store:** `store` listed before `player` in `plugins` of every scene that lists `player`. The
-  store still reads its starting values off a `store` prefab (`plugins/store/store.plugin.ts`), which
-  every game in core gives today; give the manager's prefabs `"store": {}`.
+  store reads its starting values off a `store` prefab and throws `scene lists store but has no store
+  prefab` without one (`plugins/store/store.plugin.ts`); give the manager's prefabs `"store": {}`.
 - **The screen:** a kind of the game's own, `controls`: `controls.sim.ts` is
   `export const controls: Kind = {}`, the menu scene's `sim` lists it, the manager's prefabs give
   `"controls": {}`, and the menu scene's `actors` holds `{ "is": "controls" }`.
@@ -88,7 +88,10 @@ On the menu scene's `world.ui`:
   `"up": ["ArrowUp", "Pad12"], "down": ["ArrowDown", "Pad13"], "left": ["ArrowLeft", "Pad14"], "right": ["ArrowRight", "Pad15"], "press": ["Enter", " ", "Pad0"], "back": ["Escape", "Pad1"]`;
 - a button style for the key buttons, small text in the menu's font:
   `"controls.key": { "radius": 2, "fill": {…}, "focus": {…}, "text": { "fontFamily": "<the menu's monospace>", "fontSize": 12, "fontWeight": "600", "letterSpacing": 1, "fill": <light> } }`.
-  The lines' names and the hint reuse the menu's own text styles, so the screen is the menu's.
+  The lines' names and the hint reuse the menu's own text styles, so the screen is the menu's. When the
+  menu's buttons are drawn by a plugin of the game's own, as the two designs in `games/demo_gameui` are
+  (`building-the-hud`, How it should look), DONE and RESTORE DEFAULTS are kinds of that plugin's, and the key
+  buttons are one more kind added to it.
 
 ## The definition
 
@@ -177,7 +180,7 @@ export function tick(row: Row, plugins: Plugins) {
     text(`${key}.label`, ui.style(d.parts.style).text, [x + d.parts.label[0], y + d.parts.label[1]], value)
   }
 
-  // The fill first, so the rest is over it; then the buttons, so the first line takes the focus.
+  // The fill first, so the rest is over it; then the lines, whose first button takes the focus.
   const box = ui.panel(P).boundsArea
   ui.show(P, 'back', () => new T.Graphics().roundRect(0, 0, box.width, box.height, d.back.radius).fill({ color: d.back.colour, alpha: d.back.alpha }))
   const actions = player.actions() as Shown[]
@@ -210,8 +213,9 @@ export function tick(row: Row, plugins: Plugins) {
 export function remove() {}
 ```
 
-The order matters: buttons are shown before the texts so the first key button takes the focus, and
-the fill is shown first so everything is over it. A thing not shown in a frame is gone the next
+The order matters: the fill is shown first so everything is over it, and the lines before RESTORE
+DEFAULTS and DONE, since the focus goes to the first interactive thing shown and that is to be the first
+key button. A `Text` is not interactive and takes no focus wherever it is shown. A thing not shown in a frame is gone the next
 (`ui.show`), so the listening line and the conflicts line are shown behind an `if` and need no
 removing.
 
@@ -220,9 +224,9 @@ removing.
 - **Line noise.** Parts of an action side by side as "SIDE: KEY, KEY" with glyphs. One line per part,
   named in words, keys in words (How it is designed).
 - **A direction named after its key.** "UP" for a key that puts the nose down. Read the rule.
-- **Labels huge, black, in a serif font.** The label `Text` was handed the whole button style
-  (`radius`, `fill`, `focus`, `text`), which PixiJS does not read as a text style, so it drew its
-  default: 26 px, black, its own font. Hand it `ui.style(<button style>).text`.
+- **Labels huge, in the wrong font and colour.** The label `Text` was handed the whole button style
+  (`radius`, `fill`, `focus`, `text`). PixiJS takes the button's `fill` as the text's and finds no
+  font or size at the top of it, so it draws its defaults for those: Arial at 26 px. Hand it `ui.style(<button style>).text`.
 - **The menu shows through.** The screen's own fill under 1 alpha lets the menu's buttons and
   tagline ghost through it. The fill is opaque; the panel's `backdrop` dims what is round it.
 - **A button sized by guess.** Work its width out from its longest text (The definition), then look.

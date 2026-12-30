@@ -4,6 +4,7 @@
 | --- | --- |
 | anim | Skeletal animation for rigged 3D characters: clips picked from how the row moves, crossfades, gestures, aim, props on bones. |
 | animal3d | The animals the engine ships with: npc3d's NPC on walker's body, drawn by anim, lying along the land, and their bite, bolt, roam and perch. |
+| archer3d | A body that draws a bow and shoots it: the bow bending in its hands, draws that shoot harder the longer they are held, and arrows on the string, in the air and standing where they hit. |
 | audio | Sound effects, ambient loops, music and per-row loops, in 3D or panned in 2D. |
 | audiodaw | A DAW-style song sequencer on Tone.js: instruments, effects, tracks, clips and offline render. |
 | box2d | 2D rigid-body physics (Box2D v3, WebAssembly), the same on server and page. |
@@ -20,11 +21,11 @@
 | cutscene | In-engine cutscenes from a cue file: shots, a cast, lines, fades, sound and skip. |
 | decal3d | Marks pressed into what is drawn (bullet holes, scorches, paint), cut from its triangles so they wrap corners, curves, the land and skinned bodies, and move with them. |
 | dismember3d | Limbs shot off Mixamo bodies, falling as physics pieces, with crawling and gore. |
-| dither3d | A PlayStation look: low resolution, too few colours, ordered dither. |
+| drone3d | Racing drones, a 4S and a 6S 5 inch, a 3 inch and a whoop, each flown by its own profile from its own camera by a gamepad's two sticks: rate flight with air mode, Betaflight's rates, gates and ground to hit. And FPV planes by the same sticks, a flying wing and a Bixler, with a wing that lifts, stalls and glides. |
 | environment3d | The sun, sky light, ambient light and flat floor of a simple 3D scene. |
 | fabric3d | Fabric moved on the GPU: flags, capes, ribbons, banners, cloths and the garment shop's garments baked on a game's bodies, pinned to bones, props and shapes, draped on shapes and bodies, blown by the wind. |
 | fight3d | A fight between bodies: blows landed, hitstop, knockback, blood, the struck body's reaction and its walk back. |
-| flight3d | Fixed-wing flight: forces, stalls, engines, control surfaces, landing gear and crashes. |
+| flight3d | Fixed-wing flight: forces, stalls, engines, control surfaces, landing gear and crashes, with instruments and a nav ball. |
 | flyer3d | A kinematic flying body for birds, bats and bees: holds a height over the ground, climbs, dives, banks, takes off, perches and seeks. |
 | gpgpu3d | The things of a scene held on the GPU, the land, the shapes, the bodies and the cars, with the GLSL that tells any shader where a line meets one and how far a point is to move clear of one: what particles bounce off, fabric drapes on, hair lies on and grass is pressed by; and the ops a sheet lists, noise, folds, remaps and the clock, compiled to GLSL for any plugin's shader. |
 | gpuparticle3d | particle3d with every particle on the GPU: the same effects files, moved, sorted and drawn there. |
@@ -45,7 +46,7 @@
 | lod3d | Forests, clumps and stones placed round the camera by level of detail, the same everywhere. |
 | mapgen | Procedural levels from a recipe and a seed: rooms, caves, stairs, actors and autotiled walls. |
 | math | Deterministic sin, cos, exp, pow and the rest, the same double on every machine. |
-| melee3d | Swords swung by animation clips, and what each swing meets. |
+| melee3d | Swords and fists swung by animation clips, and who each swing hits: whoever the blade touches, or, set to arcade, whoever is in front and in reach. |
 | motion3d | How a rigged body moves or is held while it animates: walking, climbing, sitting, driving. |
 | nav | Grid pathfinding: A*, distance fields and line of sight. |
 | nav3d | Routes over a baked graph of places and ways made from shapes3d's shapes. |
@@ -59,6 +60,7 @@
 | plants3d | Plants grown by their words: a plant in its sheet is its pictures and the words it grows as (canes, bulb, crown, runners, ...), each with plain numbers, which make a parametric L-system of what every part becomes as it ages, by the states it is in and after a cut: its seasons, and the states the conditions a game gives it put it in, each of the weaknesses the sheet gives it keeping a count that rises outside its range and falls inside, a plant weak to nothing growing the same whatever it is given; every plant takes every job (cut, pluck, pinch, tie) its parts can take, and a game's plugin can add a word or replace one; stems drawn as curved tubes, each turning along its length as its sheet says, leaves, flowers and fruit as the library's generated pictures. Kept out of shapes3d's shapes, and grown on them: a stem clings to them, seeks them, and its rules sense how far it is from them. A plant can be grown offline (`yarn grow-plant`) into a json file its row names as `grown`, and the game grows it on from there instead of from its seed. |
 | player | The seat's input (keys, mouse, gamepads, rebinding) and its taking hold of other rows. |
 | playtester | A seat that plays itself: a bot that presses through the player plugin. |
+| postprocess3d | Full-screen effects in the scene's order, turned on and off live: depth of field, chromatic aberration, a vignette, and the PlayStation's dither. |
 | ragdoll3d | Ragdolls for Mixamo bodies: limp, thrown, falling and settling, the same on every seat. |
 | render2d | The 2D renderer on PixiJS: camera, projections, layers, zoom and pixel scaling. |
 | render3d | The 3D renderer on three.js: camera, tone mapping, shadows, AO, bloom, screen-space reflections, mirrors, passes and splices. |
@@ -69,6 +71,7 @@
 | shipped | Loads the plugins a game keeps in its own folder. |
 | skydome3d | The sky: day clock, sun and moon, weathers, lightning, the dome, its lights and fog. |
 | solids | Low-poly models written as data from convex solids, with paints and lights. |
+| spell3d | A body that casts spells, each told beat by beat in one sheet: gathered in the hands, let go, on its way, arriving on whoever it reaches and lingering on them. |
 | sprite2d | Rows drawn as sprites on render2d, eight-way, depth-sorted, with shadows. |
 | sprite3d | Rows drawn as camera-facing sprites in 3D, as Doom draws its monsters. |
 | stats | three.js's stats panel: frames a second, milliseconds a frame, heap. |

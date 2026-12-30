@@ -21,6 +21,14 @@ child scene takes the manager's `world.loader` unless it gives its own. A url is
 working directory, written as the file is named; a path a file names is read from that file's folder.
 Every entry is preloaded unless it says `preload: false`; one that says so starts only when asked for.
 
+**A rig entry.** `{ "type": "rig", "url": "/games/<game>/assets/crowd.rig.json" }` names a rig file once, and the
+scene lists none of its characters. The rig file is the one list of them: its `bodies` give each body's word and the
+FBX it is baked from, and the bake writes each as `<word>.glb` beside the rig. As the scene is settled
+(`loader.scenemanager.ts`), the entry becomes the rig file itself, a `json` entry of the same name that anim and
+motion3d read, and one `model` entry per body, named by its word, at `<word>.glb` beside the rig. A word the scene
+lists too stops the scene. To add a character: add it to the rig's `bodies`, and bake. `scripts/rig-audit.mjs <tree>`
+lists every scene line that still lists one by hand, and `--fix` takes them out.
+
 **Server half (`loader.sim.ts`).** One empty `loader` row runs `before` and `prepare`. The process
 fetches each file once (a fetch in a tab, a read from disk in node) and decodes it once for every
 truth's rules and every actor's `def`.
@@ -85,6 +93,8 @@ tick but those that say `preload: false`, and those on `load` or `on`. Images ar
   landed or failed.
 - `shaders()`: how many things are still having their shaders compiled, through the scene's
   `world.loader.mods.shaders` (render3d's `render3d.loader.ts`); 0 when it names none.
+- `loading()`: what this client still loads, in words: the files on their way, then the loading screen; undefined once
+  neither is. A dev page's signal asks it (`addons/scenemanager/scenemanager.loading.js`).
 - `settled()`: whether every plugin the scene's `world.loader.mods.ready` names says the world it draws
   is whole, each its `ready(plugins)` (terrain3d's `terrain3d.loader.ts`: its land where the camera
   starts, and lod3d's tiles through terrain3d's own `mods.ready`); true when it names none.

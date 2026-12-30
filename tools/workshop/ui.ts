@@ -6,6 +6,17 @@
 // from its config alone: a screen per scene, every style of its `world.ui` laid out as the ui draws
 // it (`stylesFile`).
 //
+// UI a plugin draws itself, on a canvas of its own, is stated by that plugin in `plugins/<p>/<p>.workshop.ts`,
+// whose `components` is a list, one entry a component:
+//   name   what it is listed as
+//   about  what it is, in a few words
+//   on     the line under `world.<p>` that turns it on in a scene
+//   make   the plugin's own drawing, a function handing back `{ draw(plugins), close() }`, which lays its
+//          canvas after `plugins.render3d.canvas`
+//   rows   `rows(world)`, the rows it is drawn from with no game running
+// Each one a scene turns on is a state of that scene's screen and one of its things. It is only looked at: its
+// card has no controls.
+//
 // The page makes the plugins a page of the game makes for the screens file's scene: core's own `loader`
 // (its catalogue cut to its fonts, its `"for": "ui"` pictures and the definitions file, so every
 // typeface the scene names is installed and the ui waits for it as in the game), `store`, `player`
@@ -33,7 +44,7 @@ import { loader } from '#plugins/loader/loader.plugin.ts'
 import { jsonAt } from '#plugins/loader/loader.sim.ts'
 import { store } from '#plugins/store/store.plugin.ts'
 import { player } from '#plugins/player/player.plugin.ts'
-import { ui } from '#plugins/ui/ui.plugin.ts'
+import { ui, wordsOf } from '#plugins/ui/ui.plugin.ts'
 
 type Json = any
 type Path = (string | number)[]
@@ -46,7 +57,10 @@ type Thing = {
   numbers?: { label: string; path: Path; step?: number }[]
 }
 type Screen = { name: string; states: Record<string, string>; things: Thing[]; draw(plugins: Json, state: string): void }
-type Scene = { name: string; ui: string; defs: string | null; world: Json; engine: Json; store?: Json }
+type Scene = { name: string; ui: string | null; defs: string | null; world: Json; engine: Json; store?: Json; workshop: Record<string, string> }
+// A piece of UI a plugin draws itself, as its `plugins/<p>/<p>.workshop.ts` states it.
+type Component = { name: string; about: string; on: string; make(): { draw(plugins: Json): void; close(): void }; rows(world: Json): Json[] }
+type Drawn = { of: Component; world: Json; engine: Json; thing: Thing }
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T
 const make = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => {
@@ -184,20 +198,53 @@ function drawPanel(plugins: Json, panel: string, things: Placed[], defs: Json, b
   }
 }
 const kindOf = (s: Json) => (s.track !== undefined ? 'bar' : s.text !== undefined ? 'button' : s.fontFamily !== undefined || s.fontSize !== undefined ? 'text' : 'paint')
+
+// Every component the scenes turn on, by scene and by name. One is handed its scene's world without its
+// plugin's mods, which only a running game answers.
+async function componentsOf(scenes: Scene[]): Promise<Record<string, Record<string, Drawn>>> {
+  const out: Record<string, Record<string, Drawn>> = {}
+  for (const s of scenes) {
+    for (const [p, url] of Object.entries(s.workshop)) {
+      const { components }: { components: Component[] } = await import(url)
+      for (const c of components) {
+        if (!s.world[p]?.[c.on]) continue
+        const world = { ...s.world, [p]: { ...s.world[p], mods: {} } }
+        ;(out[s.name] ??= {})[c.name] = { of: c, world, engine: s.engine, thing: { name: c.name, about: c.about, shown: [] } }
+      }
+    }
+  }
+  return out
+}
+
+// The box round everything painted on a canvas laid at the frame's corner, in the frame's pixels.
+function painted(canvas: HTMLCanvasElement) {
+  const { width, height } = canvas
+  const { data } = canvas.getContext('2d')!.getImageData(0, 0, width, height)
+  let left = width, top = height, right = 0, bottom = 0
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    if (!data[(y * width + x) * 4 + 3]) continue
+    left = Math.min(left, x); right = Math.max(right, x + 1)
+    top = Math.min(top, y); bottom = Math.max(bottom, y + 1)
+  }
+  const k = canvas.offsetWidth / width
+  return { x: left * k, y: top * k, width: (right - left) * k, height: (bottom - top) * k }
+}
+
 function stylesFile(scenes: Scene[], asked: string | null) {
   const scene = scenes.find(s => s.name === asked) ?? scenes[0]
-  const styles: Record<string, Json> = scene.world.ui.styles ?? {}
+  const styles: Record<string, Json> = scene.world.ui?.styles ?? {}
   const assets: Record<string, Json> = scene.world.loader?.assets ?? {}
   const bitmap = (family: unknown) => typeof family === 'string' && assets[family]?.type === 'bitmapfont'
   const names = Object.keys(styles).sort()
   const ABOUT = { bar: 'a bar style', button: 'a button style', text: 'a text style', paint: 'a fill or line style' }
-  const panels: Record<string, Json> = scene.world.ui.panels ?? {}
+  const panels: Record<string, Json> = scene.world.ui?.panels ?? {}
   const sheet = names.map(n => ({ name: n, about: ABOUT[kindOf(styles[n]) as keyof typeof ABOUT], shown: [`${PANEL}/${n}`], style: n }))
   // The things the definitions place on each panel, read once the definitions have landed.
   let placed: Record<string, Placed[]> | undefined, defsOf: Json = {}
-  const screen = (name: string): Screen & { scene: string } => ({
+  const screen = ({ name, ui }: Scene): Screen & { scene: string } => ({
     name, scene: name,
     get states() {
+      if (!ui) return {}
       return { all: 'Every style', ...Object.fromEntries(Object.keys(placed ?? {}).map(p => [p, `Panel ${p}`])) }
     },
     get things() {
@@ -250,7 +297,7 @@ function stylesFile(scenes: Scene[], asked: string | null) {
     },
     panel: { anchor: 'top-left', at: [0, 0], size: [scene.engine.width, scene.engine.height] },
     stand() {},
-    screens: Object.fromEntries(scenes.map(s => [s.name, screen(s.name)])),
+    screens: Object.fromEntries(scenes.map(s => [s.name, screen(s)])),
   }
 }
 
@@ -263,17 +310,24 @@ async function main() {
 
   const sum = await (await fetch(`/api/ui/${game}`)).json()
   if (sum.error) return fail(sum.error)
-  if (!sum.scenes.length) return fail(`${game} has no scene with a world.ui`)
-  const file = sum.screens ? await import(sum.screens) : stylesFile(sum.scenes, query.get('screen'))
-  const screens: Record<string, Screen> = file.screens
-  const found: Scene | undefined = sum.scenes.find((s: Scene) => s.name === file.scene)
+  const drawn = await componentsOf(sum.scenes)
+  const scenes: Scene[] = sum.scenes.filter((s: Scene) => s.ui || drawn[s.name])
+  if (!scenes.length) return fail(`${game} has no scene with a world.ui or with UI a plugin draws itself`)
+  const file = sum.screens ? await import(sum.screens) : stylesFile(scenes, query.get('screen'))
+  const screens: Record<string, Screen> = { ...file.screens }
+  // A scene the screens file has no screen for gets one for its components.
+  for (const name of Object.keys(drawn)) screens[name] ??= { name, states: {}, things: [], draw() {} }
+  const found: Scene | undefined = scenes.find(s => s.name === file.scene)
   if (!found) return fail(`${game}'s screens file draws in ${file.scene}, which gives no world.ui`)
   const scene: Scene = found
   if (file.backdrop) $('#back').style.backgroundImage = `url("${file.backdrop}")`
 
   // The scene the page draws from: its world as the game loads it, its catalogue cut to the fonts, the
-  // ui's pictures and the definitions file.
+  // ui's pictures and the definitions file, and the ui's panels without their words, which a running
+  // game draws: its loading screen, its instruments.
   const world = structuredClone(scene.world)
+  world.ui = { ...world.ui, mods: {}, panels: structuredClone(world.ui?.panels ?? {}) }
+  for (const panel of Object.values<Json>(world.ui.panels)) for (const word of wordsOf(panel)) delete panel[word]
   // The panel a game drawn from its config alone lays its styles on, the page's own, never saved.
   if (file.panel) world.ui.panels = { ...world.ui.panels, [PANEL]: file.panel }
   const assets: Record<string, Json> = world.loader?.assets ?? {}
@@ -292,14 +346,16 @@ async function main() {
 
   const names = Object.keys(screens)
   let screen = names.includes(query.get('screen') ?? '') ? query.get('screen')! : names[0]
-  const statesOf = (s: string) => Object.keys(screens[s].states)
+  const namesOf = (s: string) => ({ ...screens[s].states, ...Object.fromEntries(Object.keys(drawn[s] ?? {}).map(n => [n, n])) })
+  const statesOf = (s: string) => Object.keys(namesOf(s))
+  const thingsOf = (s: string) => [...Object.values(drawn[s] ?? {}).map(d => d.thing), ...screens[s].things]
   let state = statesOf(screen).includes(query.get('state') ?? '') ? query.get('state')! : statesOf(screen)[0]
   let picked: Thing | undefined
   const edits = new Map<string, Edit>()
   const keyOf = (file: string, path: Path) => `${file} ${JSON.stringify(path)}`
 
   // A value of the ui file (its path starts at `world`) or of the definitions, as the page draws it.
-  const uiFile = scene.ui, defsFile = scene.defs ?? ''
+  const uiFile = scene.ui ?? '', defsFile = scene.defs ?? ''
   const read = (f: string, path: Path) => (f === uiFile ? get({ world }, path) : get(defs, path))
   const changed = (f: string, path: Path) => [...edits.values()].some(e => e.file === f && JSON.stringify(e.path.slice(0, path.length)) === JSON.stringify(path))
   const apply = () => {
@@ -315,11 +371,24 @@ async function main() {
   const link = { store: {} as Record<string, Json> }
   let plugins: Json
   let built = false
+  // The component the chosen state is, if it is one: made by its plugin's own code, which lays its canvas after
+  // `render3d.canvas`, an empty element here, and drawn from its own rows. `box` is what it painted.
+  type Live = { thing: Thing; it: ReturnType<Component['make']>; plugins: Json; holder: HTMLElement; box?: ReturnType<typeof painted> }
+  let live: Live | undefined
+  function bring({ of, world, engine, thing }: Drawn): Live {
+    const holder = make('div'), canvas = make('div')
+    holder.append(canvas)
+    frame.insertBefore(holder, marks)
+    const wire = { ...plugins.wire, scene: { world, prefabs: { engine } }, rows: of.rows(world) }
+    return { thing, it: of.make(), plugins: { ...plugins, wire, render3d: { canvas, claimed() {} } }, holder }
+  }
   function build() {
     if (plugins) {
       plugins.ui.close()
       plugins.player.close()
     }
+    live?.it.close()
+    live?.holder.remove()
     apply()
     const engine = { ...scene.engine }
     const wire = { scene: { world, prefabs: { engine, store: scene.store ?? {} } }, rows: [], n: 1, between: undefined, send() {} }
@@ -332,6 +401,8 @@ async function main() {
     frame.style.height = `${engine.height}px`
     frame.insertBefore(canvas, marks)
     plugins.ui.mount(canvas)
+    const chosen = drawn[screen]?.[state]
+    live = chosen && bring(chosen)
     built = true
     fit()
     history.replaceState(null, '', `?game=${game}&screen=${screen}&state=${encodeURIComponent(state)}`)
@@ -339,6 +410,7 @@ async function main() {
 
   // Every thing on the canvas that is `t`, with its box in the canvas's pixels.
   function shownOf(t: Thing): { x: number; y: number; width: number; height: number }[] {
+    if (t === live?.thing) return live.box ? [live.box] : []
     const out = []
     for (const s of t.shown) {
       const [panel, key] = s.split('/')
@@ -362,7 +434,10 @@ async function main() {
       plugins.store.tick(plugins)
       plugins.player.tick(plugins)
       plugins.ui.tick(plugins)
-      screens[screen].draw(plugins, state)
+      if (live) {
+        live.it.draw(live.plugins)
+        live.box ??= painted(live.holder.querySelector('canvas')!)
+      } else screens[screen].draw(plugins, state)
       plugins.ui.afterTick()
       plugins.player.afterTick()
       clearFail()
@@ -397,7 +472,7 @@ async function main() {
     const r = frame.getBoundingClientRect()
     const x = (e.clientX - r.left) / shown, y = (e.clientY - r.top) / shown
     let best: Thing | undefined, area = Infinity
-    for (const t of screens[screen].things) {
+    for (const t of thingsOf(screen)) {
       for (const b of shownOf(t)) {
         if (x < b.x || y < b.y || x > b.x + b.width || y > b.y + b.height) continue
         if (b.width * b.height < area) { area = b.width * b.height; best = t }
@@ -415,13 +490,13 @@ async function main() {
     host.replaceChildren()
     for (const s of names) {
       host.append(make('div', 'screen', screens[s].name))
-      for (const [st, words] of Object.entries(screens[s].states)) {
+      for (const [st, words] of Object.entries(namesOf(s))) {
         const b = make('button', 'state', words)
         b.classList.toggle('on', s === screen && st === state)
         b.onclick = () => {
           // A screen of another scene is drawn by a page loaded on that scene.
           const of = (screens[s] as Screen & { scene?: string }).scene
-          if (of && of !== scene.name) { location.search = `?game=${game}&screen=${encodeURIComponent(s)}`; return }
+          if (of && of !== scene.name) { location.search = `?game=${game}&screen=${encodeURIComponent(s)}${drawn[s]?.[st] ? `&state=${encodeURIComponent(st)}` : ''}`; return }
           const other = s !== screen
           screen = s; state = st
           if (other) picked = undefined
@@ -599,7 +674,7 @@ async function main() {
 
   function editor() {
     const host = $('#edit')
-    host.replaceChildren(...screens[screen].things.map(card))
+    host.replaceChildren(...thingsOf(screen).map(card))
   }
 
   // ---- files written on disk ----

@@ -11,8 +11,9 @@ then the bake. Nothing in motion3d's code changes for a new motion.
 ## The steps
 
 1. **The clip in the rig.** Each clip the motion plays is an entry in the game's
-   `assets/<character>.rig.json` `clips`, its FBX in the clip collection (`PATCHWORK_CLIPS`, from the
-   shell or `.env`, else `~/troupe-collection`):
+   `assets/<character>.rig.json` `clips`, its FBX in the clip collection (`PATCHWORK_CLIPS`, else
+   `~/troupe-collection`; set it in the shell, since the bake's Blender step reads `.env` too but the
+   steps that read the sidecars and the clips' records read the shell alone):
    `"riflewalkleft": { "file": "packs/Rifle 8-Way Locomotion Pack 30FPS/walk left.fbx", "loop": true }`.
    A loop says `"loop": true`; a one-shot says nothing. A clip that is another mirrored is
    `{ "mirror": "<clip>" }`.
@@ -56,8 +57,9 @@ then the bake. Nothing in motion3d's code changes for a new motion.
    - `carry`: the carry that holds a prop while it plays (`carries` at the top of the file).
    - `target`: `point`, `line`, `spline`, `plane` or `triangles` (the ground, for anything done
      walking about), what it plays against.
-   - `behavior`: how kinematics3d moves the body while it plays: `move` (none named) or `jump` (a
-     jump, on `"press": "jump"`). A body in the air is moved by kinematics3d's fall, whatever its
+   - `behavior`: how kinematics3d moves the body while it plays: `move` (none named), `jump` (a
+     jump, on `"press": "jump"`) or `launch` (a jump pad: the body is given the velocity its space's
+     `data.launch.velocity` says, [x, y, z] metres a second in the space's own frame). A body in the air is moved by kinematics3d's fall, whatever its
      behavior; a motion that plays then says `"when": ["!ground"]`. The jump leaves the ground on its
      clip's takeoff; the rule's `jumpHeld` let go while rising keeps kinematics3d's `jump.cut` of its rise.
    - `then`: a motion of the same activity, or `"<activity>.<motion>"` for one of another (a weapon put
@@ -134,8 +136,8 @@ which lands each blow on the struck body's `hit` and freezes the striker; `games
 
 Each is the other plugin's `mods` naming motion3d:
 
-- Hair: `world.hair3d.mods: { skins: ['motion3d'], behaviors: ['render3d'] }`
-  (`plugins/motion3d/motion3d.hair3d.ts`). A wearer's kind is the one its row's `as` names, else its
+- Hair: `world.hair3d.mods: { skins: ['motion3d'], behaviors: ['render3d'], keeper: 'gpgpu3d' }`
+  (`plugins/motion3d/motion3d.hair3d.ts`); hair3d throws with no `keeper`, and gpgpu3d is listed. A wearer's kind is the one its row's `as` names, else its
   own (`using-hair3d`).
 - Fabric: `world.fabric3d.mods: { sources: ['motion3d'] }` (`plugins/motion3d/motion3d.fabric3d.ts`). A
   pin's `on` finds a bone, a prop or an empty in a prop, as the body stands bent, aimed and carried

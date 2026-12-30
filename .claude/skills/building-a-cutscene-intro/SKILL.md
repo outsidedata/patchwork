@@ -71,8 +71,8 @@ matter (the action runs on under its own clock afterwards).
 ## Adding a cast member
 
 A member is in the cast only when three files name it, and the panel's `who` and `follows` lists are
-the cue file's `cast` and nothing else; a member missing from any of the three never appears there,
-and the panel cannot add one. Its place lists (`look`, `pos`, `to`) are the cast and the scene's
+the cue file's `cast` and nothing else, and the panel cannot add one. A member of the `cast` whose kind
+or row the other two do not give throws as the cutscene starts, naming it. Its place lists (`look`, `pos`, `to`) are the cast and the scene's
 `mark` rows.
 
 1. The scene's `world.cutscene.kinds` holds the member's kind (`["driver", "gunner"]`): the kinds a
@@ -92,10 +92,9 @@ shot `follows` that row with `frame: "body"`, so `pos` is an offset in the row's
 left, y up, z ahead along its `yaw`, which faces (sin yaw, cos yaw); `cutscene.sim.ts`'s `view`) and the camera turns as the row turns. `frame` left out, or
 `"world"`, keeps the offset in the world's axes, so the camera rides along without turning.
 
-- **The thing turns by itself, apart from what carries it.** Follow the row that turns. In horde the
-  chaingun turns on the jeep: the `gunner` sits on the gun's seat point, which turns with the gun
-  (`games/horde/plugins/gun/gun.interact.ts`), so a shot following `gunner` in its body frame swings
-  with the gun, and one following `driver` turns with the jeep. When nothing that turns that way has
+- **The thing turns by itself, apart from what carries it.** Follow the row that turns. Where a gun
+  turns on a car, and the `gunner`'s row is kept on the gun's seat and turns with the gun, a shot following `gunner` in its body frame swings
+  with the gun, and one following `driver` turns with the car. When nothing that turns that way has
   a row (a turret drawn as part of a car, a head bone), cast the row whose `yaw` it is, or give the
   thing a row of its own whose rule keeps its `pos` and `yaw` on it; the cutscene reads nothing but
   rows.
@@ -176,12 +175,12 @@ the cue file was written for it.
 
 The shots are laid on the game itself, in the cutscene's panel (`plugins/cutscene/cutscene.panel.ts`,
 the plugin's README, Editing a cutscene on the dev page). The game's `dev.html` calls the panel's
-`edit` when its address has `?cutscene`, before it boots anything of its own (mech's does), and
-`yarn dev` serves it: the game behind core's recorder, entering the title, the curtain starting the
+`edit` when its address has `?cutscene`, before it boots anything of its own (that README section has
+the lines to put in it), and `yarn dev` serves it: the game behind core's recorder, entering the title, the curtain starting the
 intro as it does in the game, every skip held off. The playhead scrubs the real run; each change plays
 at once; Save writes `assets/intro.json`.
 
-1. Write a first cue file by hand with the cast and the game's own start cues (mech's `land`), and no
+1. Write a first cue file by hand with the cast and the game's own start cues, and no
    shots: the cutscene needs one to begin, and its cast is fixed.
 2. Open `dev.html?cutscene`, play the intro, and lay the shots on what really happens: when the action
    goes, the first big event (a drift, a kill), when the leader reaches a landmark (a bridge, a tower).
@@ -221,7 +220,7 @@ It exports `failing(script)`, which calls the loader's `written(url, text)` with
 frame, `{ shot, e, text }`: the dev server runs it on the file as it stands in the panel, which draws
 those frames red. Run on its own (`node --experimental-strip-types games/<game>/assets/intro.ts`) it
 checks the file on the disk, prints each shot's failures and exits 1 when one fails. Its test runs it on
-a short file of its own (mech's `assets/intro.game.test.ts`). Add every new way a shot went wrong on
+a short file of its own. Add every new way a shot went wrong on
 screen to the check before fixing the shot, and see it fail on the old shot.
 
 ## The title after the intro

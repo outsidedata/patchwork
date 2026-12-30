@@ -80,7 +80,10 @@ to `prepare(object)` with a new material, is compiled for that scene in one `ren
 frame, last of the scene's own `onBeforeRender` so with the lights exactly as the draw has them
 (lights3d takes its own out there), and left out of every draw until its programs are ready on the
 GPU's own threads (`KHR_parallel_shader_compile`), so it shows a few frames late rather than stalling
-the frame that first draws it. Its `visible` is lowered only for each draw. `compiling()` counts what
+the frame that first draws it. Its `visible` is lowered only for each draw. A drawing that is kept
+(lights3d's still tiles, shadow3d's far part) is made inside `whole(f)`, which runs `f` with every
+still thing this frame leaves out, new this step or still compiling, put back for as long as `f`
+runs, so nothing is missing from it for good. `compiling()` counts what
 waits; `render3d.loader.ts` hands it to the loader's loading screen (`world.loader.mods.shaders`).
 
 **The camera.** `claim(owner)`, `release(owner)`, `claimed()`: whoever places the camera claims it.
@@ -104,9 +107,9 @@ client; `close` disposes the composer, the renderer and its context and takes th
 ## Plugins it works with
 
 Every 3D plugin draws through it: **anim**, **box3d**, **box3dvehicle**, **cel3d** (splice and pass),
-**chasecamera3d** and **cutscene** (the camera), **cull3d**, **dismember3d**, **dither3d** (finish
-and ratio), **environment3d**, **flight3d**, **ik3d**, **instances3d** (what lod3d places),
-**lights3d** (splice), **ocean3d**, **particle3d**, **ragdoll3d**, **skydome3d**, **solids**, **sprite3d**, **terrain3d**,
+**chasecamera3d** and **cutscene** (the camera), **cull3d**, **dismember3d**,
+**environment3d**, **flight3d**, **ik3d**, **instances3d** (what lod3d places),
+**lights3d** (splice), **ocean3d**, **particle3d**, **postprocess3d** (pass, finish and ratio), **ragdoll3d**, **skydome3d**, **solids**, **sprite3d**, **terrain3d**,
 **ui3d** (the overlay), **volley3d**. The **loader** decodes textures and models through it, and **audio** listens from its
 camera.
 

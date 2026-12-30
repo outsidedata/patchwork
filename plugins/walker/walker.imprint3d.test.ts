@@ -1,13 +1,18 @@
-// walker's cylinder for imprint3d: its underside over a ground point.
+// walker's bodies for imprint3d: a round foot where each stands on the ground.
 import { expect, test } from 'vitest'
-import { behaviors } from './walker.imprint3d.ts'
+import type { Plugins } from '#engine/browser.ts'
+import { contacts } from './walker.imprint3d.ts'
 
-const { cylinder } = behaviors()
+const page = (rows: unknown[], world: object = { walker: { kinds: { ball: { radius: 0.3 } } } }) => ({ wire: { rows, scene: { world } } }) as unknown as Plugins
 
-test('a walking body\'s underside is its foot within its radius, or half a cell where that is more', () => {
-  const body = { pos: [1, 2, 3], radius: 0.3, height: 1.8 }
-  expect(cylinder.under(body, 1.2, 3, { cell: 0.0625 })).toBe(2)
-  expect(cylinder.under(body, 1.4, 3, { cell: 0.0625 })).toBeUndefined()
-  expect(cylinder.under(body, 1.4, 3, { cell: 1 })).toBe(2)
-  expect(cylinder.span(body)).toEqual({ at: [1, 2, 3], reach: 0.3 })
+test('a walking body presses a round foot at its pos, and one in the air, limp or of another kind presses nothing', () => {
+  const at = { pos: [1, 2, 3], grounded: true }
+  const got = contacts(page([
+    { id: 1, kind: 'ball', data: at }, { id: 2, kind: 'ball', data: { ...at, grounded: false } },
+    { id: 3, kind: 'ball', data: { ...at, limp: true } }, { id: 4, kind: 'crate', data: at },
+  ]))
+  expect(got.map(c => c.key)).toEqual(['walker 1'])
+  expect(got[0].from).toEqual([0.7, 2, 3])
+  expect(got[0].to).toEqual([1.3, 2, 3])
+  expect(() => contacts(page([], {}))).toThrow('world.walker gives no kinds')
 })

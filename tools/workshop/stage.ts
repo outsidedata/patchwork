@@ -17,13 +17,14 @@
 // Two plugins can draw the effects: particle3d, every particle on the CPU, and gpuparticle3d, every particle
 // on the GPU, which plays the same file. Both are made and both handed the stage's copy; `use(drawer)` picks
 // the one that steps and draws, and closes the other, its particles gone. gpuparticle3d's world is the
-// stage's particle3d world under its name: the same effects file, `hold` and `attach`, and its `behaviors`
-// and `sources` mods those particle3d's names, since each plugin that hands particle3d words or sources
-// hands gpuparticle3d them too (`instances3d.gpuparticle3d.ts`, `box3dvehicle.gpuparticle3d.ts`), and its `light`
+// stage's particle3d world under its name: the same effects file and `hold`, and its `behaviors`
+// mods those particle3d's names, since each plugin that hands particle3d words hands gpuparticle3d them
+// too (`instances3d.gpuparticle3d.ts`), and its `light`
 // the sky's light is the same (`skydome3d.gpuparticle3d.ts`). What its
 // particles bounce off is gpgpu3d's: where particle3d names `solids`, the stage has a gpgpu3d whose
 // `things` and `behaviors` are those plugins (`shapes3d.gpgpu3d.ts`), holding what stands within REACH
-// metres of the camera, and gpuparticle3d's `solids` is gpgpu3d (`gpgpu3d.gpuparticle3d.ts`).
+// metres of the camera, and gpuparticle3d's `solids` is gpgpu3d (`gpgpu3d.gpuparticle3d.ts`). A scene's `attach` and
+// its `sources` mods are left out of both: they throw effects from the scene's cars and planes, and the stage has none.
 //
 // A scene that lists skydome3d is under its sky on the page's stage (`stage(found, view, ui, { sky: true })`):
 // skydome3d, listed in the scene's order, with the scene's `world.skydome3d` less its mods (the stage has no
@@ -34,9 +35,9 @@
 // sky's `look` (`sunIntensity`, `moonIntensity`), each read the next frame it is drawn. Every other stage (the score's, the views') is not under
 // the sky: it is lit as it always was, and the `light` mod is left out of its world.
 //
-// A scene that lists dither3d is drawn through it on the stage too, its `world.dither3d` the scene's: its
-// pass after render3d's tone mapping and its ratio, from the stage's first tick, as in the game. It is on
-// `plugins.dither3d`, whose `on` a page turns it off and on with.
+// A scene that lists postprocess3d is drawn through its effects on the stage too, its `world.postprocess3d`
+// the scene's, from the stage's first tick, as in the game. They are on `plugins.postprocess3d`, whose
+// `effect(word).on` a page turns each off and on with.
 //
 // Handed a look of the summary's `ui3d` (`stage(found, view, ui)`), the stage is that scene's ui3d too: its
 // `world.ui3d` and the catalogue entries of its looks file and models laid over the stage's world, ui3d
@@ -73,7 +74,7 @@ import { instances3d } from '#plugins/instances3d/instances3d.plugin.ts'
 import { supershader3d } from '#plugins/supershader3d/supershader3d.plugin.ts'
 import { item3d } from '#plugins/item3d/item3d.plugin.ts'
 import { ui3d } from '#plugins/ui3d/ui3d.plugin.ts'
-import { dither3d } from '#plugins/dither3d/dither3d.plugin.ts'
+import { postprocess3d } from '#plugins/postprocess3d/postprocess3d.plugin.ts'
 import { skydome3d } from '#plugins/skydome3d/skydome3d.plugin.ts'
 import { prepare } from '#addons/scenemanager/scenemanager.addon.ts'
 import { render3d } from '#plugins/render3d/render3d.plugin.ts'
@@ -113,9 +114,9 @@ export function gather(found: Found): { whole: Effects; owner: Owner } {
 }
 
 // Whether an effect is a stream: any of its layers, its named effects' too, bursts again `every` so many
-// seconds, so it is played without end, as the game plays it while it is on. Any other is one burst.
+// seconds, or each time it has gone `apart` metres, so it is played without end, as the game plays it while it is on. Any other is one burst.
 export const streams = (effects: Record<string, Layer[]>, name: string, seen: string[] = []): boolean =>
-  (effects[name] ?? []).some(l => ('lamp' in l ? false : 'effect' in l ? !seen.includes(l.effect) && streams(effects, l.effect, [...seen, name]) : !!l.every))
+  (effects[name] ?? []).some(l => ('lamp' in l ? false : 'effect' in l ? !seen.includes(l.effect) && streams(effects, l.effect, [...seen, name]) : !!l.every || !!l.apart))
 
 export async function stage(found: Found, view: HTMLElement, ui?: Ui3dScene, { sky: withSky = false }: { sky?: boolean } = {}) {
   if (!withSky && found.plugins.includes('skydome3d')) {
@@ -148,18 +149,19 @@ export async function stage(found: Found, view: HTMLElement, ui?: Ui3dScene, { s
     for (const f of heard) f()
   }
 
-  const cpuWorld = found.world.particle3d ?? {}
+  const { attach: _attach, mods: named, ...rest } = found.world.particle3d ?? {}
+  const { sources: _sources, ...mods } = named ?? {}
+  const cpuWorld: Json = { ...rest, mods }
+  found.world.particle3d = cpuWorld
   const solid = cpuWorld.mods?.solids
   const order = ['loader', ...(ui && found.world.shipped ? ['shipped'] : []), ...found.plugins.flatMap(n => (n === 'particle3d' ? [...(ui ? ['ui3d'] : []), 'particle3d', ...(solid ? ['gpgpu3d'] : []), 'gpuparticle3d'] : [n]))]
   if (solid) found.world.gpgpu3d = { reach: REACH, mods: { things: solid, behaviors: solid } }
   found.world.gpuparticle3d = {
     ...(cpuWorld.effects !== undefined ? { effects: cpuWorld.effects } : {}),
     ...(cpuWorld.hold !== undefined ? { hold: cpuWorld.hold } : {}),
-    ...(cpuWorld.attach !== undefined ? { attach: cpuWorld.attach } : {}),
     mods: {
       ...(solid ? { solids: 'gpgpu3d' } : {}),
       ...(cpuWorld.mods?.behaviors ? { behaviors: cpuWorld.mods.behaviors } : {}),
-      ...(cpuWorld.mods?.sources ? { sources: cpuWorld.mods.sources } : {}),
       ...(cpuWorld.mods?.light ? { light: cpuWorld.mods.light } : {}),
     },
   }
@@ -200,15 +202,15 @@ export async function stage(found: Found, view: HTMLElement, ui?: Ui3dScene, { s
   if (found.plugins.includes('supershader3d')) P.supershader3d = supershader3d()
   if (found.plugins.includes('item3d')) P.item3d = item3d()
   if (ui) P.ui3d = ui3d()
-  if (found.plugins.includes('dither3d')) P.dither3d = dither3d()
+  if (found.plugins.includes('postprocess3d')) P.postprocess3d = postprocess3d()
   const canvas = document.createElement('canvas')
   view.prepend(canvas)
   P.render3d.mount(canvas)
   real.tick(P)
   P.render3d.tick(P)
   P.render3d.ratio(devicePixelRatio)
-  // dither3d takes render3d's frame from its first tick, as it does in the game: its pass and its ratio
-  P.dither3d?.tick(P)
+  // postprocess3d takes render3d's frame from its first tick, as it does in the game: its passes and its ratio
+  P.postprocess3d?.tick(P)
   const three = P.render3d.scene as THREE.Scene
   if (three.background === null) three.background = new THREE.Color(0x0b0b0e)
   const grid = new THREE.GridHelper(20, 20, 0x3a3d44, 0x24262b)

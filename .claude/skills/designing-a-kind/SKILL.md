@@ -58,9 +58,10 @@ Every value a kind has goes in one of five places. Ask in this order.
 A row is sent to every seat every step, so a fixed number never rides on a row or a prefab,
 however easy the row is to reach. A thing whose fixed numbers differ from another's is another
 kind: two kinds with one rule are two one-line files handing out the one rule under each name,
-each with its own definition. That is for the rule alone. A look is imported once per row, and a
-look handed out by re-export is one module for every row of every kind that re-exports it, so a
-look several kinds share is drawn another way (Shared code and systems). Where a seat starts is
+each with its own definition. That is for the rule alone. Each row's look is a copy that holds only
+what its own file writes (`scripts/instance.ts`), so a look that only re-exports another's has no
+`setup`, and the page throws calling it. A look several kinds share is drawn another way (Shared code
+and systems). Where a seat starts is
 never on `world` or in a definition: it is a `start` actor per slot, which `yarn new-game` writes and
 `input-and-seats` covers. No number is written in code, the rule's or the look's.
 
@@ -76,8 +77,8 @@ never on `world` or in a definition: it is a `start` actor per slot, which `yarn
    last scene arrives as `arrive` on that row's own field and goes on changing there (`scene-flow`,
    step 7). A value no seat owns is a kind of its own: a team's total, the coins left in the level, a
    match's clock, a shared `tally`. Name the kind by what it is, a lower-case identifier that is not
-   the game's name (`<game>.sim.ts` is the manager's) and not a plugin's (the page would load that
-   plugin's file as its look).
+   the game's name (`<game>.sim.ts` is the manager's) and not a plugin's (a plugin reads the prefab of
+   its own name, as `store` reads `prefabs.store`).
 3. Its definition: an entry keyed by the kind in `assets/<game>.json`, every fixed number of it.
 4. Its prefab: `prefabs.<kind>` in the scene file, every field that changes at its starting value,
    `{}` when it has none (a kind with no prefab throws `no prefab for <kind>`: at boot for an
@@ -159,10 +160,11 @@ loader catalogue, `world.loader.assets`, and `plugins.loader`, and nothing else:
 code, no fetch, no decode of its own. Art the UI draws, on its own canvas, is an entry of its own
 with `"for": "ui"`, and a file both draw is two entries. How art comes in is `bringing-in-art`.
 
-The client imports the file once per row, as `<kind>.client.ts?row=<id>&client=<c>`, `c` the
-client's own number, so what it drew, held in a variable at the top of the file, is that row's
-alone, as the folded `player.client.ts` holds its square, and no other client, a second seat's in
-the same tab or the next scene's, runs that module. The look sets every such variable in `setup`,
+The client imports the file once per kind, as `<kind>.client.ts?instance`, and calls its `instance()`
+for each row, a fresh copy of the file (`engine/browser.ts`, `scripts/instance.ts`). So what it drew,
+held in a variable at the top of the file, is that row's alone, as the folded `player.client.ts` holds
+its square, and no other client, a second seat's in the same tab or the next scene's, shares that
+copy. What the file imports is shared by every copy. The look sets every such variable in `setup`,
 never where it is declared.
 
 A look is set up for every row of its kind the page is sent, other seats' among them. The `player`
@@ -287,7 +289,8 @@ out under the kind's name, and each kind has its own definition, which the share
 `def(w, me.kind)`.
 
 A look several kinds share is the plugin's browser half, never a file the kinds' looks import or
-re-export: a look is imported once per row, and a module they share would be one for every row. Two
+re-export: a module their looks import is one for every row, and a look that is only a re-export has
+no `setup`. Two
 looks that would be one code under two definitions, a title card and a game-over card that differ
 only in their words and places, are such a look, written once there; never a second
 `<kind>.client.ts` copied from the first and its names changed. The
@@ -298,8 +301,8 @@ row, and takes off the drawing of a row no longer there; its `close` disposes ev
 the UI, that map is `ui.show` keyed by the row's id, `` ui.show(panel, `${row.id}.heading`, make) ``:
 `make` runs for a row the first frame it is shown, the same object comes back every frame after,
 and the drawing of a row no longer there is destroyed after the first frame nobody shows it
-(`building-the-hud`, What the ui plugin does). Two rows of one kind never share a key, or the second
-`show` throws `ui showed <panel> <key> twice in one frame`. Those kinds
+(`building-the-hud`, What the ui plugin does). Two rows of one kind never share a key: the second
+`show` hands back the first's drawing, and one drawing stands for both. Those kinds
 have no `<kind>.client.ts`, and no look or rule imports a `.plugin.ts` for what it makes: a look that
 needs the plugin reaches it as `plugins.<name>`, from its `tick`.
 
@@ -308,7 +311,7 @@ Building it is `building-a-plugin`.
 ## The seed and the die
 
 `w.die()` is a number from 0 up to 1 from the truth's own generator, seeded with the scene's
-`world.seed`, 0 when the scene's `world` has none. A
+`world.seed`; in a scene whose `world` has none it throws `scene has no seed`. A
 child scene's `world` is the manager's with its own over it, so a `seed` in the manager's `world`
 seeds every scene, each with a generator and a counter of its own. Only `w.die()` moves it, so a
 step booted again and replayed with the same inputs rolls the same numbers, which is how the
@@ -368,7 +371,8 @@ the rule. `plugins/math/math.sim.test.ts` pins that `math` itself hands back the
 - A rule or a look reading another kind's definition, `def(w, 'player')` or `def(w, other.kind)`. A
   touch that needs both sizes is a function of the game's own plugin, handed the other row.
 - Two kinds sharing code by one importing the other. It is a plugin of the game's own.
-- A look shared by re-export or by importing a `.plugin.ts`, one module for every row. The plugin's
+- A look shared by re-export, which has no `setup`, or by importing a module that draws, one for every
+  row. The plugin's
   browser half, loaded by `shipped`, draws every row of those kinds.
 - A look copied from another kind's, one code under two definitions. It is one shared look, the
   plugin's browser half, drawing each row by its own kind's definition.

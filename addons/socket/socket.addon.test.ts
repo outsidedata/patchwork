@@ -213,6 +213,16 @@ test('a page is told its server has gone, or was never there, and not when it cl
   expect([gone, never]).toEqual([1, 1])
 })
 
+test('a dev page whose server does not answer has failed, and says which', async () => {
+  const fail = vi.fn()
+  vi.stubGlobal('__loading', { fail })
+  const server = await serve<number, never>(0, () => ({ take() {}, close() {} }))
+  await server.close()
+  dial<number, never>(`ws://localhost:${server.port}`)(() => {})
+  await vi.waitFor(() => expect(fail).toHaveBeenCalledWith(expect.stringContaining(`ws://localhost:${server.port}`)))
+  vi.unstubAllGlobals()
+})
+
 // This addon is the one WebSocket: no other file of the repo's, test or not, opens one or imports
 // `ws`. A second copy grown beside it works and passes its own tests, as scenemanager's did, so
 // nothing but this finds it. Comments are read past: a header may name the socket.

@@ -104,7 +104,7 @@ export const farOf = (ctx: Ctx, light: Light) => (isRect(light) || light.distanc
 // and shadow, its first tile and how many it has (`given`, none where it has no shadow this frame), its shadow's near
 // and far, and its `shadow.bias` and `shadow.normalBias` added to the scene's; a rectangle's middle, reach, light,
 // picture (`first`, its first layer), half width and half height in view space and the same shadow.
-export function writeLights(ctx: Ctx, camera: THREE.Camera, found: Light[], given: Map<Light, [number, number]>, first: (light: THREE.RectAreaLight) => number, moved: (light: Light) => boolean) {
+export function writeLights(ctx: Ctx, camera: THREE.Camera, found: Light[], given: Map<Light, [number, number]>, first: (light: THREE.RectAreaLight) => number, moved: (light: Light) => boolean, stood: (light: Light) => THREE.Vector3 | undefined) {
   const b = ctx.built, T = b.T
   const n = found.length
   const ld = room(ctx, 'lights', TEXELS * Math.max(1, Math.ceil(n / ROW)))
@@ -115,7 +115,11 @@ export function writeLights(ctx: Ctx, camera: THREE.Camera, found: Light[], give
     const light = found[k]
     v.setFromMatrixPosition(light.matrixWorld).applyMatrix4(view)
     const row = Math.floor(k / ROW) * TEXELS, col = k % ROW
-    const [a, c, s, q, e, h] = [0, 1, 2, 3, 4, 5].map(t => ((row + t) * ROW + col) * 4)
+    const [a, c, s, q, e, h, w] = [0, 1, 2, 3, 4, 5, 6].map(t => ((row + t) * ROW + col) * 4)
+    // where its still tiles were drawn from, or where it is with none
+    const from = stood(light)
+    if (from) from.applyMatrix4(view)
+    ld[w] = (from ?? v).x; ld[w + 1] = (from ?? v).y; ld[w + 2] = (from ?? v).z
     if (isRect(light)) {
       // its half width and half height turned into the view, as three's own are
       turn.multiplyMatrices(view, light.matrixWorld).extractRotation(turn.clone())

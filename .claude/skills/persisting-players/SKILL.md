@@ -1,6 +1,6 @@
 ---
 name: persisting-players
-description: Use in core, or any clone of it, when a game needs to know who a player is or keep something for them between visits. That covers accounts, register, log in, passwords, a token that logs a reloaded page back in, a login screen, logged out elsewhere, saving progress, a character's level, inventory or score kept per account and copied onto the seat's `player` row while it plays, records that survive a server restart, and the database behind them (sqlite on node, IndexedDB in a tab). It covers the `accounts` addon (`accounts`, `signin`, `login`, `register`, `relogin`, `who`, `local`, its refusals), the `persist` addon and kind (`persist`, `claim`, `flush`, `sqlite`, `indexeddb`, `urgent`, `forget`), `world.accounts` and `world.persist`, and the one addon call `gameFiles` writes into every game's pages to take them. It also says why the store and `plugins/local` keep nothing. Also use it when a count resets after a restart, a record never loads, or a login screen throws "this link was not made on a signin wire".
+description: Use in core, or any clone of it, when a game needs to know who a player is or keep something for them between visits. That covers accounts, register, log in, passwords, a token that logs a reloaded page back in, a login screen, logged out elsewhere, saving progress, a character's level, inventory or score kept per account and copied onto the seat's `player` row while it plays, records that survive a server restart, and the database behind them (sqlite on node, IndexedDB in a tab). It covers the `accounts` addon (`accounts`, `signin`, `login`, `register`, `relogin`, `who`, `local`, its refusals), the `persist` addon and kind (`persist`, `claim`, `flush`, `sqlite`, `indexeddb`, `urgent`, `forget`), `world.accounts` and `world.persist`, and the one addon call, built into `gameFiles` for every game's pages, that takes them. It also says why the store and `plugins/local` keep nothing. Also use it when a count resets after a restart, a record never loads, or a login screen throws "this link was not made on a signin wire".
 ---
 
 # Persisting players
@@ -16,8 +16,7 @@ no kind, and imports from `engine/` and other addons, never from `games/`.
 
 Several pieces this work needs are not in core yet: they are listed in the work below, each with its
 home and its test. Building them there is part of the job (prime directive, When something is
-missing), and so is migrating code that breaks the directive where the job meets it (When old code
-disagrees): every file that uses it and every test. A line that would tell a game to add a guard,
+missing), and so is migrating code that breaks the directive where the job meets it: every file that uses it and every test. A line that would tell a game to add a guard,
 keep a layout, or never hand an addon a copy, so that core does not break, means core is missing a
 piece: that piece is built in core, and the line is never written, in this skill or in a game.
 
@@ -40,8 +39,8 @@ Two things keep nothing for a player:
 - The store (question 2). A key of the store is a value only the page uses: a volume, a theme,
   rebound keys. The server never reads it, writes it or is sent it. It lives on the page's link
   (`link.store`, `plugins/store/store.plugin.ts`) for as long as the page is open: every scene of the
-  page reads one table, and a reload starts it again from the scene's starting values (`world.store`,
-  once the store's read of a `store` prefab is moved there, `building-the-hud` step 9). Anything a rule
+  page reads one table, and a reload starts it again from the scene's starting values (its
+  `store` prefab, `building-the-hud` step 9). Anything a rule
   reads, and anything kept for an account, is never a key of the store.
 - `plugins/local` is the page's actors with no row. It keeps nothing.
 
@@ -259,9 +258,8 @@ every truth of the process.
      `w.call(w.find('scenemanager'), 'go', seat, def(w, me.kind).next)`. The next scene's name is the
      definition's, never a string in code.
    - `login.client.ts` asks `relogin` once while its link says it is not logged in; with no token, or
-     one refused, it shows the form, and the words of each refusal. A row actor's module is kept by
-     the page and handed to the row of the same id when the seat comes back, so `setup` starts its
-     state over.
+     one refused, it shows the form, and the words of each refusal. Each row is set up on a fresh copy of
+     its kind's look file, so a seat that comes back starts with none of its last visit's state.
    - The form takes a typed name and secret and calls `register` or `login`. It is built on the ui
      plugin's text entry, `ui.entry(panel, key, { max, style })`, shown every frame as `show` is, whose
      `take()` hands back the line sent with Enter since the last frame, once, or undefined: the shape
@@ -308,9 +306,10 @@ every truth of the process.
    the persist addon beside `sqlite` and `indexeddb` with its test; since time goes back by booting
    again and replaying, a rebuilt step must load the records that step loaded, not what the live run
    wrote since. The recorder has no test of its own, so the change writes
-   `addons/recorder/recorder.addon.test.ts` beside it. The simulator's pages are `view(link(wire))`
+   `addons/recorder/recorder.addon.test.ts` beside it. The simulator's pages are `view(link(wire), …)`,
+   or `predict(link(wire), …)` for a page with `predict: true`,
    over a wire of its own that records every down as an envelope (`simulate` in
-   `addons/simulator/simulator.addon.ts`): the door must reach the link the view is handed, an answer
+   `addons/simulator/simulator.addon.ts`): the door must reach the link either is handed, an answer
    of the accounts addon is not counted as an envelope, and `simulate` attaches persist itself on a
    store held in memory, as the recorder does, so a run of a game that keeps records needs nothing of
    the test's own. Tested in `addons/simulator/simulator.addon.test.ts`. Never a guard in the login
@@ -358,8 +357,8 @@ every truth of the process.
 - A signal listener, a flush or a loop over the scenes written into `<game>.server.ts` or
   `index.html`. A page mounts things; stopping and attaching are the persist addon's.
 - `persist`, `sqlite`, `indexeddb`, `local`, `signin`, a `keep` or `accounts` written into one game's
-  `index.html`, `client.html` or `<game>.server.ts`. It is the one addon call `gameFiles` writes into
-  every game's pages (step 7).
+  `index.html`, `client.html` or `<game>.server.ts`. It is one addon call, built into
+  `gameFiles` for every game's pages (step 7).
 - The database file and its `-wal` and `-shm` committed with the game.
 - A login screen that throws `this link was not made on a signin wire`: the page's link was made
   without `signin`, or it is the recorder's or the simulator's before step 8.

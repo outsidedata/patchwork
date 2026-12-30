@@ -61,7 +61,7 @@ import type { Row, W } from '#engine/engine.ts'
 import * as math from '#plugins/math/math.sim.ts'
 import { modsOf } from '#addons/scenemanager/scenemanager.addon.ts'
 import { numbers as kindNumbers, kindOf, type Behavior, type Place } from '#plugins/kinematics3d/kinematics3d.sim.ts'
-import { depthAt, rawAt } from './terrain3d.sim.ts'
+import { depthAt, firmAt } from './terrain3d.sim.ts'
 import { layoutOf } from './terrain3d.rings.ts'
 
 export type Numbers = {
@@ -715,7 +715,7 @@ function landOf(w: W) {
   let l = lands.get(w.world)
   if (!l) {
     const c = layoutOf(w.world.terrain3d.rings).c0
-    l = { height: lattice((x, z) => rawAt(w, x, z), c), depth: lattice((x, z) => depthAt(w, x, z), c) }
+    l = { height: lattice((x, z) => firmAt(w, x, z), c), depth: lattice((x, z) => depthAt(w, x, z), c) }
     lands.set(w.world, l)
   }
   return l

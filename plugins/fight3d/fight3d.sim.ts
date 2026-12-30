@@ -36,9 +36,10 @@
 // The fixed numbers of a scene are `world.fight3d`:
 //   kinds  `{ <kind>: entry }`: the kinds of row that fight. An entry's own fields are fight3d's; every other field
 //          is a word, its value that word's numbers.
-//     strikes  `{ <swing>: { damage, knock, stop? } }`, by the name of the swing melee3d's `swing` reports (the clip
+//     strikes  `{ <swing>: { damage?, knock, stop? } }`, by the name of the swing melee3d's `swing` reports (the clip
 //              it strikes with): its damage, the knock its blow pushes with (m/s), and the striker's hitstop when
-//              it lands (s); a striker kind gives it.
+//              it lands (s); a striker kind gives it. One with no `damage` hands a blow of 0, for a struck body that
+//              works out what it takes itself (rpg3d's) and hands `wound` the blow with it.
 //     stop     s: the striker's hitstop for a strike that gives none, and a struck body's freeze.
 //     pace     0 to 1: the share of a step a struck body's clips run while its freeze lasts (a body motion3d plays
 //              is frozen by motion3d's own `pace`, which honours the row's `stop`).
@@ -75,7 +76,8 @@
 // struck body's `shove`, [x, z] m/s, `hits`, the blows it has taken, `since`, seconds of play since the last, and
 // `jolt`, `{ <joint suffix>: [turn x, y, z, turning x, y, z] }`, each jolted joint's turn in the body's frame
 // (radians) and how fast it turns (radians a second), a joint dropped once both are under a ten-thousandth, `down`,
-// seconds of play left lying (0 stands) and `fell`, the side the blow that felled it came from; and
+// seconds of play left lying (0 not lying) and `fell`, the side the blow that felled it came from until the clip that
+// gets it up has played, '' once it stands; and
 // reads `at` [x, z], where it stands, and its `pos` and `yaw`. A struck body's prefab starts them 0, [0, 0], 0, 0,
 // 0, '' and {}, and its `actors` entry places it.
 //
@@ -93,7 +95,7 @@
 // `freeze(w, me, dt)`, before a struck body's clips are stepped: the share of the step they run, the kind's `pace`
 // while `stop` lasts and 1 after, `stop` counted down.
 // `settle(w, me, dt)`, with the step's time of play: `since` counted on, the time lying counted down and the body
-// got up (`rise`) when it is out, and each jolted joint's spring stepped.
+// got up (`rise`) when it is out, `fell` put back to '' once it is up, and each jolted joint's spring stepped.
 // `shoved(w, me, dt)`, after: the body carried by its shove over `dt` seconds of play (`carry`), the shove eased
 // toward nothing at `drag` (the knockdown's while it lies).
 // `home(w, me)`: while no reaction plays, `recover` seconds have passed since the last blow and the body stands
@@ -119,7 +121,7 @@ export type Body = {
 type Jolt = { stiffness: number; damping: number; gain: number; most: number; limbs: Record<string, Record<string, number>>; body?: Record<string, number> }
 export type Swing = (w: W, me: Row, dt: number) => Contact[]
 export type Blood = (w: W, effect: string, at: number[], spawn: { dir: number[]; floor: number }) => void
-type Strike = { damage: number; knock: number; stop?: number }
+type Strike = { damage?: number; knock: number; stop?: number }
 type Knockdown = { from: number; knock: number; drag: number; lie: number; stop?: number; blood?: string }
 type Entry = {
   strikes?: Record<string, Strike>
@@ -203,7 +205,7 @@ export function strike(w: W, me: Row, dt: number) {
     if (c.what !== 'limb' || landed.has(c.id)) continue
     const s = e.strikes?.[live]
     if (!s) throw new Error(`fight3d: ${me.kind}'s swing ${live} met ${w.get(c.id).kind}'s ${c.part}, and world.fight3d.kinds.${me.kind}.strikes gives no ${live}`)
-    const blow: Blow = { what: 'blade', part: c.part, point: c.point, dir: c.dir, speed: c.speed, damage: s.damage, knock: s.knock, by: me.id }
+    const blow: Blow = { what: 'blade', part: c.part, point: c.point, dir: c.dir, speed: c.speed, damage: s.damage ?? 0, knock: s.knock, by: me.id }
     w.call(w.get(c.id), 'hit', -1, blow as unknown as Arg)
     me.data.stop = s.stop ?? e.stop
     landed.add(c.id)
@@ -290,6 +292,10 @@ export function settle(w: W, me: Row, dt: number) {
       const rise = partNeeded(w, me, 'rise')
       rise.fn(w, me, rise.numbers, d.fell)
     }
+  } else if (d.fell !== '') {
+    // Getting up: once the clip that gets it up has played, it stands.
+    const reacting = partOf(w, me, 'reacting')
+    if (!reacting || !reacting.fn(w, me, reacting.numbers)) d.fell = ''
   }
   const j = e.jolt
   if (!j) return

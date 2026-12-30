@@ -10,7 +10,7 @@ import type { Plugins } from '#engine/browser.ts'
 import type { Flight, Model, Plane, Sheet } from './flight3d.sim.ts'
 import { flight3d } from './flight3d.plugin.ts'
 
-// The browser half reads only a plane's `look` and its wheels; the sheet is any one a plane flies with.
+// The browser half reads only a plane's `look`; the sheet is any one a plane flies with.
 const sheet: Sheet = {
   structureMass: 880, maxThrust: 2700, propSpeed: 39.6, throttleRate: 0.5, wingArea: 16.2, span: 11, incidence: 0.063,
   clAlpha: 5.2, clPostStall: 1, alphaStall: 0.32, stallBlend: 0.05, cd0: 0.0365, oswald: 0.8, cdFlatPlate: 1.2, brakeCd: 0.06,
@@ -20,9 +20,10 @@ const sheet: Sheet = {
 }
 const entry = (model: string): Model => ({
   airframe: sheet,
-  gear: { wheels: [], brakeGrip: 0, sink: 3, touch: [[0, -1, 0]], retract: 0, drag: 0 },
+  gear: { retract: 0 },
   look: { model, spin: 40, airbrake: 0, gear: 0 },
-  engines: [{ name: 'engine', side: 0 }],
+  engines: [{ name: 'engine', side: 0, rear: [] }],
+  tips: [],
 })
 const NAMES = ['biplane', 'monoplane', 'jet']
 const f: Flight = {
@@ -44,7 +45,7 @@ const build = (name: string) => {
 const models = Object.fromEntries(NAMES.map(n => [n, build(n)]))
 const prefab: Plane = {
   type: 'monoplane', pos: [0, 0, 0], rot: [0, 0, 0, 1], vel: [0, 0, 0], spin: [0, 0, 0], aileron: 0, elevator: 0, rudder: 0,
-  pitch: 0, roll: 0, yaw: 0, throttle: 0, throttling: 0, airbrake: 0, brake: 0, gear: 1, gearDown: true, press: [], crashed: false,
+  pitch: 0, roll: 0, yaw: 0, throttle: 0, throttling: 0, airbrake: 0, gear: 1, gearDown: true, crashed: false,
 }
 const plane = (id: number, over: Record<string, unknown> = {}): Row =>
   ({ id, kind: 'flight3d', data: { ...prefab, pos: [1, 2, 3], rot: [0, Math.sin(0.3), 0, Math.cos(0.3)], ...over } }) as Row
@@ -156,7 +157,7 @@ test('a helicopter is drawn from its own model: its disc tilted by the flaps, it
   const root = new THREE.Group()
   root.add(heli)
   models.heli = root
-  f.helicopters = { heli: { look: { model: 'heli' }, tail: { ratio: 5 }, gear: { wheels: [] } } as any }
+  f.helicopters = { heli: { look: { model: 'heli' }, tail: { ratio: 5 } } as any }
   let now = 1000
   const clock = vi.spyOn(performance, 'now').mockImplementation(() => now)
   try {

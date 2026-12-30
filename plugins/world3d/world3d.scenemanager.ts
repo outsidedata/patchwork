@@ -4,21 +4,23 @@
 // entries of the place; world3d gives the rest.
 //
 // What it gives is its config, `world3d.scene.json`: `always`, and a block per thing a place may hold. The place's world
-// file says which it holds, `holds` (`people`, `animals`, `bugs`, `things`, `hair`, `lights3d`), which the bake writes
+// file says which it holds, `holds` (`people`, `animals`, `bugs`, `things`, `spaces`, `hair`, `lights3d`, `physics`), which the bake writes
 // (`world3d.bake.ts`). The blocks laid are `always` and each of `holds`, but any `world.world3d.off` names; a name of
 // `off` that is a plugin is taken out of the scene too, with its `world.<plugin>`. Each block is laid *under* the scene
 // (`under`): a value the scene gives stands, a list under a `mods` is joined with the scene's first, `world.defs`
 // becomes a list with the game's file first, a plugin of the block the scene does not list is listed before or after
 // the plugin it names, an actor is added when the scene has none of its `is`, its `kinds` go to
 // `world.scenemanager.kinds` (the rules scenemanager hands the sim, `kinded`), its `place` takes keys of the world file
-// into the scene's world (a list the scene gives too is joined with the world file's, the scene's first), and its `parts` set a field to the catalogue entry of one of the place's parts. Then the
+// into the scene's world (a list the scene gives too is joined with the world file's, the scene's first), and its `parts` set a field to the catalogue entry of one of the place's parts. With
+// the block `lod3d` goes the place's `lod3d` file, its solver's LOD3D settings (`scattered`, below). Then the
 // world file's sky: `world.<sky>` its settings (the sky's own shadow off: the sun's shadow is shadow3d's), its clock
 // the `<sky>` prefab, the sky listed before world3d with an actor, and world3d's and shadow3d's `sky` and `sun` mods.
 //
 // Nothing missing stops the scene. What is wrong is a warning on the page's stack (`addons/warnings`), and that one
 // thing is not done: a place the catalogue has no world file of, or one that could not be read (the scene is handed
-// back as it was, and world3d draws nothing of the place), a world file baked before `holds` (only `always` is laid), and each of world3d's retired lines still in the scene (`lighting`,
-// `rooms`, `sunbeam`, `areas`, `baked`, `playerStart`), taken out.
+// back as it was, and world3d draws nothing of the place), a world file baked before `holds` (only `always` is laid), a
+// place that holds `lod3d` whose `lod3d` file could not be read (nothing is scattered), and each of world3d's retired
+// lines still in the scene (`lighting`, `rooms`, `sunbeam`, `areas`, `baked`, `playerStart`), taken out.
 //
 // Last, world3d's lighting overrides (`overridden`, below), when the scene names them.
 //
@@ -45,7 +47,10 @@ import presets from './world3d.lighting.json' with { type: 'json' }
 import defaults from './world3d.scene.json' with { type: 'json' }
 import { fileAt } from '#plugins/loader/loader.sim.ts'
 import { warn } from '#addons/warnings/warnings.addon.ts'
+import { box3d } from '#plugins/box3d/box3d.sim.ts'
+import { box3dvehicle } from '#plugins/box3dvehicle/box3dvehicle.sim.ts'
 import { world3d } from './world3d.sim.ts'
+import type { Scatter } from './world3d.bake.ts'
 
 export type Preset = { about?: string; plugins?: Record<string, false>; world?: Record<string, unknown>; prefabs?: Record<string, unknown>; place?: Record<string, unknown> }
 export type Lit = { preset: string; out: string[]; place: Record<string, unknown> }
@@ -115,8 +120,9 @@ export function overridden(given: Scene): Scene {
 }
 
 // world3d's own row's rule, handed to a scene's sim whose sim does not name it (`world.scenemanager.mods.kinds`
-// holding `world3d`, `addons/scenemanager`)
-export const kinds = () => ({ world3d })
+// holding `world3d`, `addons/scenemanager`), and the `physics` block's: box3d's, box3dvehicle's, and `part`, a car's
+// chassis, wheels and joints, which do nothing of their own
+export const kinds = () => ({ world3d, box3d, box3dvehicle, part: {} })
 
 type Placed = { name: string; before?: string; after?: string }
 type Actor = { is: string; [k: string]: unknown }
@@ -180,6 +186,24 @@ export function lay(s: Scene, block: Block, file: Record<string, any>, place: st
   }
 }
 
+// the solver's LOD3D settings, the place's `lod3d` file (`world3d.bake.ts`), as a block: its `items` the entries the bake
+// catalogued each under, `world.item3d.items`, and the rest `world.lod3d`. None, with a warning, where it can't be read.
+async function scattered(s: Scene, place: string, at: string): Promise<Block | undefined> {
+  const entry = s.world!.loader?.assets?.[`${place}.lod3d`] as { url: string } | undefined
+  try {
+    if (!entry) throw new Error('the catalogue has no such entry')
+    const { items, ...settings } = JSON.parse(new TextDecoder().decode(await fileAt(entry.url))) as Scatter
+    return { world: {
+      lod3d: settings,
+      item3d: { items: Object.fromEntries(Object.keys(items ?? {}).map(item => [item, { glb: `${place}.${item}-glb`, file: `${place}.${item}-item` }])) },
+    } }
+  }
+  catch (e) {
+    warn({ from: 'world3d', at, what: `the place holds lod3d, and its settings ${place}.lod3d could not be read (${(e as Error).message}), so nothing is scattered round it`, fix: 'bake the place: yarn bake <game>' })
+    return undefined
+  }
+}
+
 // the world file's sky laid under the scene
 function skied(s: Scene, file: Record<string, any>, off: string[]) {
   const sky = file.sky as { plugin: string; settings: Record<string, unknown> } | undefined
@@ -238,6 +262,11 @@ export async function scene(given: Scene): Promise<Scene> {
     if (!block) {
       warn({ from: 'world3d', at, what: `the place's world file holds ${name}, which world3d.scene.json has no block of`, fix: `give world3d.scene.json a ${name} block, or bake the place again` })
       continue
+    }
+    if (name === 'lod3d') {
+      const settings = await scattered(s, place, at)
+      if (!settings) continue
+      lay(s, settings, file, place)
     }
     lay(s, block, file, place)
   }

@@ -304,6 +304,8 @@ export function loader() {
   const settling: { name: string; thing: any; pictures: any[]; ok: (thing: any) => void }[] = []
   let ticked!: () => void
   const first = new Promise<void>(ok => { ticked = ok })
+  let screen = false // whether the scene's loading screen is up
+  let alongside = 0 // the files beside an entry on their way
 
   // The catalogue, off the scene's `world` on the first tick.
   let assets: Record<string, Entry> | undefined
@@ -728,7 +730,8 @@ export function loader() {
         // The page's loading cover (`loader.cover.ts`) stays up until the ui's loading screen is drawn
         // under it (`loader.ui.ts`); a scene that shows none takes it off now.
         const panels = Object.values((p.wire.scene.world?.ui?.panels ?? {}) as Record<string, { loading?: unknown }>)
-        if (!p.ui || !panels.some(panel => panel.loading)) uncover()
+        screen = !!p.ui && panels.some(panel => panel.loading)
+        if (!screen) uncover()
         ticked()
       }
       if (p.render3d?.renderer) haveRenderer(p.render3d.renderer)
@@ -766,7 +769,8 @@ export function loader() {
       const coming = fetched(url).then(bytes => bytes, () => {
         besides.delete(url)
         return undefined
-      })
+      }).finally(() => { alongside-- })
+      alongside++
       besides.set(url, coming)
       return coming
     },
@@ -830,6 +834,14 @@ export function loader() {
     fonts(): boolean {
       return !!assets && Object.entries(assets).every(([name, it]) => it.type !== 'font' || made.has(name) || failed.has(name))
     },
+    // What this client still loads: the files started and neither landed nor failed, then the loading screen until it has
+    // gone (`screenGone`, which `loader.ui.ts` calls).
+    loading(): string | undefined {
+      const coming = [...going.keys()].filter(name => !made.has(name) && !failed.has(name))
+      if (coming.length || alongside) return `${coming.length + alongside} files${coming.length ? `, ${coming[0]}` : ''}`
+      return screen ? 'its loading screen' : undefined
+    },
+    screenGone() { screen = false },
     // How many of the ones started and not failed are here.
     progress() { return { done: made.size, started: going.size - failed.size } },
     // How many things are still having their shaders compiled, by the plugin the scene's

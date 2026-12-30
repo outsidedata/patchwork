@@ -14,7 +14,9 @@ over: talking to a barmaid, working a shrine. It is not a cutscene. No cast is d
 
 **Server half (`closeup3d.sim.ts`)** has no row. The seat's own row carries `closeup3d: { near, open }`. Its
 rule calls `step` every step and `use` on its use key, and skips its stick and camera while `busy`. `open.t` goes
-0 → 1 over the offer's `ease` seconds, and back to 0 after the game calls `leave`.
+0 → 1 over the offer's `ease` seconds, and back to 0 after the game calls `leave`. A use also ends by itself once the
+thing's row is gone or the thing is further from the seat than the offer's `reach`. `leave` with no use open does
+nothing, and `using` is the id of the thing in use until the use starts easing out.
 
 **Browser half (`closeup3d.plugin.ts`)** claims render3d's camera while a use is open and places it between the pose it
 took and the view, by the offer's `curve` of the row's `t`. It pins the prompt over the nearest thing. `box(plugins,
@@ -22,8 +24,9 @@ key, make)` draws the box on a modal ui panel with the game's content in it.
 
 ## The settings, `world.closeup3d`
 
-- `offers`: `[{ reach, prompt, lift, view: { pos, look, fov }, ease, curve, ...words }]`. `view` is in
-  the thing's own frame: [right, up, ahead].
+- `offers`: `[{ reach, ground, prompt, lift, view: { pos, look, fov }, ease, curve, ...words }]`. `view` is in
+  the thing's own frame: [right, up, ahead]. `ground: true` measures `reach` across the ground, so height does not
+  count; left out, it counts.
 - `look`: `{ panel, promptPanel, key, prompt, box: { fill, alpha, radius, pad, gap } }`.
   These are the ui panels and styles it draws with.
 - `mods.behaviors`: the plugins delivering words.
@@ -31,12 +34,24 @@ key, make)` draws the box on a modal ui panel with the game's content in it.
 ## Words
 
 closeup3d knows no word of its own. A plugin delivers words in `<a>.closeup3d.ts`, exporting `behaviors()`,
-where each word is any of `rows`, `place`, `open` and `close`:
+where each word is any of `rows`, `place`, `offered`, `held`, `open`, `close` and `freed`:
+
+- `rows` picks the offer's things and `place` says where one stands.
+- `offered(row, w, n, by)` says whether a thing is on offer to one seat. A thing a word turns down shows that seat no
+  prompt and its use key does not use it. A word that gives none offers its things to every seat.
+- `open` and `close` are each seat's own: a seat uses the thing, and that seat's use is over.
+- `held` and `freed` are the thing's: the first seat uses it, and the last seat using it has left. Two seats may use
+  one thing, and it is let go once.
+
+The words core delivers:
 
 - **world3d** (`world3d.closeup3d.ts`) delivers `landmark: [<landmark>, ...]`: the place's people whose
   chain takes in those landmarks.
 - **npc3d** (`npc3d.closeup3d.ts`) delivers `npc: { attend, leave, face }`: the NPC stands where its body
-  stands. Used, it starts its definition's `attend` key, and the use over, its `leave` key.
+  stands. Used, it starts its definition's `attend` key, and the last seat using it gone, its `leave` key.
+- **rpg3d** (`rpg3d.closeup3d.ts`) delivers `speaker: {}`: the people rpg3d's talk rules name, each on offer to a
+  hero it has something to say to. Used, it says hello; the talk and its shop are rpg3d's own windows. rpg3d's hero is
+  the seat, through `world.rpg3d.mods` (`closeup3d.rpg3d.ts`).
 - A game delivers what a use does. demo_closeup3d's tavern delivers `dialogue: <menu>`: its `open` starts the game's
   own menu, drawn in the box, with its own acts `choose` and `back`, and the game calls `leave` when the talk is over.
 

@@ -50,7 +50,7 @@ row. It knows neither how a body is posed and moved nor how a swing is swept; ea
   reaction where a word gives `react`. A blow of the kind's `knockdown.from` damage or more lays it down instead.
 - `freeze(w, me, dt)`: the share of the step its clips run while frozen.
 - `settle(w, me, dt)`: the jolt's springs stepped, with the step's time of play, and a body that lies counted down and
-  got up when it has lain its `lie`.
+  got up when it has lain its `lie`; the row's `fell` is '' again once the clip that gets it up has played.
 - `shoved(w, me, dt)`: the body carried by its shove, the shove running out.
 - `home(w, me)`: walked back to its `at` once recovered; true once it stands there.
 
@@ -76,7 +76,8 @@ it is getting up reacts, or knocks it down again. The kind names a word that giv
 
 1. Give `world.fight3d`:
    - `kinds`: each fighting kind's entry. Its own fields:
-     - a striker: `stop` (s) and `strikes`, `{ <swing>: { damage, knock, stop? } }` by the clip it strikes with.
+     - a striker: `stop` (s) and `strikes`, `{ <swing>: { damage?, knock, stop? } }` by the clip it strikes with; one with no
+       `damage` hands a blow of 0, for a struck body that works out what it takes itself and hands `wound` that.
      - a struck body: `stop` (s), `pace` (0 to 1), `drag` (1/s), `large` (damage), `low` (the limbs a low blow lands
        on), `blood` (an effect), `home` (m), `recover` (s), `jolt`: `{ stiffness, damping, gain, most, limbs:
        { <limb>: { <joint suffix>: give } }, body?: { <joint suffix>: give } }`, the limbs melee3d's, and
@@ -103,6 +104,8 @@ it is getting up reacts, or knocks it down again. The kind names a word that giv
 - **walker**: `walker.fight3d.ts` delivers the word `walker`.
 - **motion3d**: a striker motion3d plays honours the row's `stop` itself (its Hitstop), and its fists and shins are
   melee3d's strikers (`motion3d.melee3d.ts`).
+- **rpg3d**: `fight3d.rpg3d.ts` hands it `swung`, `wound`, `freeze`, `shoved` and `settle`: an ability delivered by
+  `touch`, and the mobs it lands on (`games/demo_rpgroom`'s arena).
 - **math**: deterministic maths.
 
 ## Keywords

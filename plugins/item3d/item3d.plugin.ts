@@ -24,7 +24,7 @@
 // game runs), and a sheet that is not one throws, naming the body and the field. Until it lands each mod hands
 // nothing: no body holds, wears or is met, and crowd3d waits for it before it builds.
 //
-// The sidecar is `{ item, kind, keys, materials, clips, spawns, grows, wears, guns }` (`Sidecar`, `scripts/items.ts`):
+// The sidecar is `{ item, kind, keys, materials, clips, spawns, pictures, grows, wears, guns }` (`Sidecar`, `scripts/items.ts`):
 // `materials` the names of the item's materials in the order its glb's vertices count them, `clips` its clips as
 // pro-ng wrote them, `spawns` the effects that burn on it, `[{ effect, at, dir }]`, each a point in metres and a way
 // in its own frame (The effects, below), and `guns`, for a gun, its kit kind's gun file (`Kit`,
@@ -42,11 +42,22 @@
 // The effects. An item's own particles and lamps, which its kit kind says, burn on every copy of it drawn, wherever
 // it is, through particle3d: a scene with `world.particle3d.mods: { sources: ['item3d'] }` (`item3d.particle3d.ts`)
 // is handed, each frame, a source for each spawn of each copy, naming the spawn's effect, at the spawn's point and
-// along its way as the copy stands then. A copy is an object `mesh(item)` handed out that is in a scene and shown
+// along its way as the copy stands then. A spawn with a `node` goes with that joint of a copy that has bones, by how
+// far the joint stands from its rest (`jointMove`, as world3d carries a place's), so an effect on a wing that folds
+// goes with it; a node the copy's skin has not throws, naming it. A copy's `userData.drivers`, numbers by name, each
+// a driver of the effects file, drive its effects alone (a plane setting how hard it pulls); a copy with none plays
+// them at the page's drivers. A copy is an object `mesh(item)` handed out that is in a scene and shown
 // (a loose item, a prop anim or motion3d hangs on a bone), or one a plugin that draws its own copies says it carries
 // (`carried`, below: crowd3d's people's, through `item3d.crowd3d.ts`). The scene's effects file lists each item's
 // `<item>.effects.json` under `files`, and particle3d is listed after the plugins that pose the bodies. With no such
 // mod named nothing burns.
+//
+// The pictures. The pictures an item's kit kind hangs (the sidecar's `pictures`, a photo in a frame) are pressed onto
+// every copy of it that is a loose object (`mesh`), through decal3d: a scene with `world.decal3d.mods: { sources:
+// ['item3d'] }` (`item3d.decal3d.ts`) is handed, each frame, a mark for each picture of each such copy, at its point,
+// along its way and with its top up as the copy stands then. decal3d presses each once and hangs it on the copy, so it
+// moves with it. The scene's decal3d looks file holds each picture's look and its catalogue each picture (the bake's
+// items tool writes both). With no such mod named no picture shows.
 //
 // The hair. The hair an item's kit kind grows (the sidecar's `grows`, `[{ row, number, part, hair }]`: a part of
 // the item, its thing's row and its number in its thing, which each vertex's `lookInfo` holds, and the hair's name
@@ -77,15 +88,17 @@
 //                 object is the caller's to add to the scene and to take away; one taken away is forgotten on the
 //                 next tick. It is never dressed again by its caller: `render3d.dress` would write over the looks.
 //   pose(object, clips)  an object of a moving item `mesh` handed out posed by its own clips at the times given,
-//                 `[{ clip, t }]`, each a clip of the item's own thing (its sidecar's first, the kit kind the item
-//                 was built as; a compound's clips move every piece it places) at `t` seconds, held within the
+//                 `[{ thing, clip, t }]`, each a clip of the item's own thing (its sidecar's first, the kit kind the
+//                 item was built as; a compound's clips move every piece it places), or with `thing` of that thing
+//                 of the item (a plane's `p51d/aileron L`), at `t` seconds, held within the
 //                 clip. Each is laid on in the list's order, alone, so a clip later in the list sets the bones it
 //                 moves over what an earlier one set, and a bone no clip of the list moves stays as it was last
 //                 posed (as the item was built, before any). A gun posed `[count 30, select_auto, fire]` shows 30
 //                 rounds, its selector on auto and a shot at `t`. A clip the item has not, or an object `mesh`
 //                 did not hand out for a moving item, throws. A clip posed is not run by the tick: what poses it
 //                 poses it every frame it wants it.
-//   clips(item)   a moving item's own clips (its sidecar's first thing's, each a clip of the glb's animation it
+//   clips(item, thing)  a moving item's own clips (its sidecar's first thing's, or with `thing` that thing's of
+//                 it, which throws for a thing it has not; each a clip of the glb's animation it
 //                 names) as three's AnimationClips by their names in the sidecar, each track keyed by its bone's
 //                 name, so one list plays on every copy `mesh` hands out, made once. An item with no skin throws,
 //                 and so does a clip naming an animation the glb has not. anim draws an item as a body by them
@@ -117,6 +130,8 @@
 //                 own frame to the world. Each call takes the place of `by`'s last.
 //   sources()     every spawn of every copy this frame as a source of particle3d's (The effects, above), its `on`
 //                 `item`, its `of` the item
+//   marks()       every picture of every loose copy this frame as a mark of decal3d's (The pictures, above):
+//                 `{ key, look, at, normal, up }`, `key` the same every frame the copy is there
 //   wearers()     hair3d's wearers of every item that grows hair, and `skin(thing)` the skin of one's part (The
 //                 hair, above)
 //   things()      fabric3d's things of every copy of an item that hangs cloth, and `hung()` each item's fabrics as
@@ -148,9 +163,12 @@ import type { Kit as Gun } from '#plugins/guns3d/guns3d.sheet.ts'
 import { check, type Bodies, type Body } from './item3d.bodies.ts'
 
 // An item's sidecar, as the bake's items tool writes it (`scripts/items.ts`).
-export type Sidecar = { item: string; kind: string; keys: Record<string, unknown>; materials: string[]; clips: Clips; spawns: Spawn[]; grows: Grow[]; wears: string[]; guns: Gun | null }
-// A clip of an item's own thing posed at a time (`pose`).
-export type Posed = { clip: string; t: number }
+// A picture an item hangs, pressed onto every copy by decal3d (The pictures, above): its look in decal3d's looks
+// file, its middle, the way the face it goes on looks and the way its top is, in the item's own frame.
+export type Picture = { look: string; at: number[]; dir: number[]; up: number[] }
+export type Sidecar = { item: string; kind: string; keys: Record<string, unknown>; materials: string[]; clips: Clips; spawns: Spawn[]; pictures: Picture[]; grows: Grow[]; wears: string[]; guns: Gun | null }
+// A clip of an item posed at a time (`pose`): of its own thing, or of `thing`, another thing of it by its name.
+export type Posed = { thing?: string; clip: string; t: number }
 // The point of an item a fabric's pin is `on` when no bone of the item carries it: the item itself.
 export const STIFF = 'item'
 // A part of an item that grows a hair: the part's name and its number in its thing, the thing's row in the item
@@ -180,8 +198,15 @@ type Three = typeof import('three')
 const OWN = new Set(['items', 'kinds', 'bodies'])
 // The bodies of a scene that names no sheet.
 const NOBODY: Record<string, Body> = {}
-// The drivers of a source of item3d's: none.
+// The drivers of a source of item3d's whose copy sets none.
 const NONE: Record<string, number> = {}
+
+// How far a joint of a skin stands from its rest: its world matrix times its inverse bind matrix, into `move`. A
+// point a bone carries, given where it stands with the skin at rest, is where it stands now times this. world3d
+// carries a place's effects by it, and item3d a copy's.
+export function jointMove(move: THREE.Matrix4, skeleton: THREE.Skeleton, bone: number): THREE.Matrix4 {
+  return move.multiplyMatrices(skeleton.bones[bone].matrixWorld, skeleton.boneInverses[bone])
+}
 
 // The scene's numbers, checked: every field one of item3d's, every kind's item one of `items`.
 export function numbersOf(world: Record<string, any>): Numbers {
@@ -289,13 +314,15 @@ export function item3d() {
   const clipsOf = new Map<string, THREE.AnimationClip[]>()
   // each glb unpacked, waiting on the looks file
   const landed = new Map<string, Unpacked>()
+  // how many items' glbs are on their way or being unpacked
+  let coming = 0
   // a glb that landed and could not be unpacked, thrown by the next tick
   let broken: Error | undefined
   const geometries: THREE.BufferGeometry[] = []
   // every object of a moving item handed out, with its mixer, its clips of the item's own thing by name (each its
   // tracks, the part each writes and the sampler that reads it at a time), and whether it has been seen in a scene
   const moving = new Map<THREE.Object3D, { mixer: THREE.AnimationMixer; own: Map<string, Sampled>; item: string; placed: boolean }>()
-  // every object handed out of an item that has spawns, and whether it has been seen in a scene
+  // every object handed out of an item that has spawns, pictures, hair or cloth, and whether it has been seen in a scene
   const burning = new Map<THREE.Object3D, { item: string; placed: boolean }>()
   // the copies other plugins carry this frame, by the plugin that carries them
   const carrying = new Map<string, Carried[]>()
@@ -435,11 +462,12 @@ export function item3d() {
         for (const [item, { glb }] of Object.entries(numbers.items)) {
           // The loader writes a glb that fails to land to the console once itself; one that lands and is no glb
           // item3d can draw is thrown by the next tick, naming the item.
+          coming++
           p.loader.load(glb).then((file: { bytes: Uint8Array }) =>
             unpack(file.bytes).then(
               unpacked => { if (mine === starts && started) landed.set(item, unpacked) },
               (e: Error) => { if (mine === starts && started) broken = new Error(`item3d: the item ${item}'s glb ${glb} is not one it draws: ${e.message}`) },
-            )).catch(() => {})
+            )).catch(() => {}).finally(() => { coming-- })
         }
       }
       if (broken) { const e = broken; broken = undefined; throw e }
@@ -485,6 +513,7 @@ export function item3d() {
       // every moving item's object, where this frame has placed it
       for (const object of moving.keys()) bound(object as THREE.Mesh)
     },
+    loading: (): string | undefined => (coming ? `${coming} items` : undefined),
     ready(item: string) {
       known(item)
       return made.has(item)
@@ -497,7 +526,7 @@ export function item3d() {
       const T = three!
       const side = me.sidecar(item)
       const burns = <O extends THREE.Object3D>(o: O) => {
-        if (side.spawns.length || side.grows.length || side.wears.length) burning.set(o, { item, placed: false })
+        if (side.spawns.length || side.pictures?.length || side.grows.length || side.wears.length) burning.set(o, { item, placed: false })
         return o
       }
       if (it.shared) return burns(lit(new T.Mesh(it.shared.geometry, it.shared.material)))
@@ -508,10 +537,9 @@ export function item3d() {
       bound(object)
       const mixer = new T.AnimationMixer(object)
       const own = new Map<string, Sampled>()
-      const thing = side.clips.things[0]?.thing
       for (const clip of played(T, mixer, object, it.unpacked, side.clips)) {
         if (clip.start) clip.action.play()
-        if (clip.thing === thing) own.set(clip.clip, sampled(object, clip.action.getClip()))
+        own.set(`${clip.thing}\n${clip.clip}`, sampled(object, clip.action.getClip()))
       }
       moving.set(object, { mixer, own, item, placed: false })
       return object
@@ -519,22 +547,26 @@ export function item3d() {
     pose(object: THREE.Object3D, clips: Posed[]) {
       const m = moving.get(object)
       if (!m) throw new Error('item3d: pose is handed an object that is no copy mesh() made of a moving item')
-      for (const { clip, t } of clips) {
-        const s = m.own.get(clip)
-        if (!s) throw new Error(`item3d: the item ${m.item} has no clip ${clip}: its clips are ${[...m.own.keys()].join(', ')}`)
+      const first = me.sidecar(m.item).clips.things[0]?.thing
+      for (const { thing = first, clip, t } of clips) {
+        const s = m.own.get(`${thing}\n${clip}`)
+        if (!s) throw new Error(`item3d: the item ${m.item} has no clip ${clip} of ${thing}: its clips are ${[...m.own.keys()].map(k => k.replace('\n', ' ')).join(', ')}`)
         const at = Math.min(Math.max(t, 0), s.duration)
         for (const w of s.writes) w.write(w.sample.evaluate(at))
       }
     },
-    clips(item: string): THREE.AnimationClip[] {
+    clips(item: string, thing?: string): THREE.AnimationClip[] {
       const it = got(item)
-      let own = clipsOf.get(item)
+      const of = me.sidecar(item).clips.things.find(t => thing === undefined || t.thing === thing)
+      if (thing !== undefined && !of) throw new Error(`item3d: the item ${item} has no thing ${thing}: its things are ${me.sidecar(item).clips.things.map(t => t.thing).join(', ')}`)
+      const key = `${item}\n${of?.thing ?? ''}`
+      let own = clipsOf.get(key)
       if (own) return own
       const bones = it.unpacked.skin?.bones
       if (!bones) throw new Error(`item3d: the item ${item} has no skin, and its clips move the bones of one`)
       const T = three!
       own = []
-      for (const [name, c] of Object.entries(me.sidecar(item).clips.things[0]?.clips ?? {})) {
+      for (const [name, c] of Object.entries(of?.clips ?? {})) {
         if (c.animation === undefined) continue
         const a = it.unpacked.animations.find(a => a.name === c.animation)
         if (!a) throw new Error(`item3d: the item ${item}'s clip ${name} plays the animation ${c.animation}, which its glb has not`)
@@ -544,7 +576,7 @@ export function item3d() {
           return new T.VectorKeyframeTrack(`${bone}.${t.path === 'scale' ? 'scale' : 'position'}`, t.times, t.values)
         })))
       }
-      clipsOf.set(item, own)
+      clipsOf.set(key, own)
       return own
     },
     parts(item: string): Part[] {
@@ -641,19 +673,44 @@ export function item3d() {
       const T = three
       const out: Source[] = []
       const at = new T.Vector3(), dir = new T.Vector3(), m = new T.Matrix4()
-      const thrown = (key: string, item: string, matrix: THREE.Matrix4) => {
+      const move = new T.Matrix4()
+      const thrown = (key: string, item: string, matrix: THREE.Matrix4, object?: THREE.Object3D) => {
+        const sk = (object as THREE.SkinnedMesh | undefined)?.skeleton
+        const drivers = (object?.userData.drivers as Record<string, number> | undefined) ?? NONE
         me.sidecar(item).spawns.forEach((s, i) => {
-          at.fromArray(s.at).applyMatrix4(matrix)
-          dir.fromArray(s.dir).transformDirection(matrix)
-          out.push({ key: `${key} ${i}`, on: 'item', of: item, effect: s.effect, at: at.toArray(), dir: dir.toArray(), drivers: NONE })
+          // a spawn a bone carries goes with that bone of the copy, through its clips and poses
+          const bone = s.node && sk ? sk.bones.findIndex(b => b.name === s.node) : -1
+          if (s.node && sk && bone < 0) throw new Error(`item3d: the item ${item}'s effect ${s.effect} goes with the joint ${s.node}, which its skin has not`)
+          const by = bone >= 0 ? jointMove(move, sk!, bone) : matrix
+          at.fromArray(s.at).applyMatrix4(by)
+          dir.fromArray(s.dir).transformDirection(by)
+          out.push({ key: `${key} ${i}`, on: 'item', of: item, effect: s.effect, at: at.toArray(), dir: dir.toArray(), drivers })
         })
       }
       for (const [object, b] of burning) {
         if (!shown(object)) continue
-        object.updateWorldMatrix(true, false)
-        thrown(`item3d ${object.id}`, b.item, object.matrixWorld)
+        object.updateWorldMatrix(true, true)
+        thrown(`item3d ${object.id}`, b.item, object.matrixWorld, object)
       }
       for (const [by, copies] of carrying) for (const c of copies) if (me.sidecar(c.item).spawns.length) thrown(`item3d ${by} ${c.key}`, c.item, m.fromArray(c.matrix))
+      return out
+    },
+    marks(): { key: string; look: string; at: number[]; normal: number[]; up: number[] }[] {
+      if (!three) return []
+      const T = three
+      const out: { key: string; look: string; at: number[]; normal: number[]; up: number[] }[] = []
+      const at = new T.Vector3(), dir = new T.Vector3(), up = new T.Vector3()
+      for (const [object, b] of burning) {
+        const hangs = me.sidecar(b.item).pictures ?? []
+        if (!hangs.length || !shown(object)) continue
+        object.updateWorldMatrix(true, false)
+        hangs.forEach((p, i) => {
+          at.fromArray(p.at).applyMatrix4(object.matrixWorld)
+          dir.fromArray(p.dir).transformDirection(object.matrixWorld)
+          up.fromArray(p.up).transformDirection(object.matrixWorld)
+          out.push({ key: `item3d ${object.id} ${i}`, look: p.look, at: at.toArray(), normal: dir.toArray(), up: up.toArray() })
+        })
+      }
       return out
     },
     hung(): { fabric: string; of: string }[] {

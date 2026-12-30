@@ -1,16 +1,21 @@
-// walker's mod for imprint3d (`addons/scenemanager`'s mods). A scene with
-// `world.imprint3d.mods: { behaviors: ['walker'] }` has the soft ground pressed by every `cylinder` gpgpu3d
-// holds for it, which are every walking body (`walker.gpgpu3d.ts`).
+// walker's mod for imprint3d (`addons/scenemanager`'s mods), the page's: the bodies walker walks, as what presses the
+// soft ground. A scene with `world.imprint3d.mods: { contacts: ['walker'] }`: for bodies drawn with no feet, a ball or a
+// peg; one that anim, motion3d or puppet3d draws leaves the prints of its feet by theirs.
 //
-// `behaviors()` delivers `cylinder` (imprint3d's Press). An upright cylinder's underside is its foot, `pos`, over
-// every ground point within its radius, or half a cell where that is more.
-import type { Press } from '#plugins/imprint3d/imprint3d.sim.ts'
+// `contacts(plugins)`: every row whose kind walks (`world.walker.kinds`), is on the ground and is not limp, a round foot
+// of its kind's `radius` standing on its `pos`, pressing a furrow as it goes.
+import type { Plugins } from '#engine/browser.ts'
+import type { Contact } from '#plugins/imprint3d/imprint3d.sim.ts'
+import { disc } from '#plugins/imprint3d/imprint3d.shapes.ts'
+import { kindOf } from './walker.sim.ts'
 
-type Cylinder = { pos: number[]; radius: number; height: number }
-
-const cylinder: Press = {
-  span: (c: Cylinder) => ({ at: c.pos, reach: c.radius }),
-  under: (c: Cylinder, x, z, { cell }) => (Math.hypot(x - c.pos[0], z - c.pos[2]) <= Math.max(c.radius, cell / 2) ? c.pos[1] : undefined),
+export function contacts(plugins: Plugins): Contact[] {
+  const kinds = plugins.wire.scene.world?.walker?.kinds as Record<string, { radius: number }> | undefined
+  if (!kinds) throw new Error('world.imprint3d.mods.contacts names walker, and world.walker gives no kinds')
+  return plugins.wire.rows.flatMap(r => {
+    const k = kinds[kindOf(r)], pos = r.data.pos as number[]
+    if (!k || r.data.limp || r.data.grounded === false || !Array.isArray(pos)) return []
+    const shape = disc(k.radius), half = shape.length / 2
+    return [{ key: `walker ${r.id}`, shape, from: [pos[0] - half, pos[1], pos[2]], to: [pos[0] + half, pos[1], pos[2]] }]
+  })
 }
-
-export const behaviors = () => ({ cylinder })

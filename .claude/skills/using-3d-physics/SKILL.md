@@ -5,7 +5,7 @@ description: Use in core, or any clone of it, whenever a 3D thing moves, stands,
 
 # 3D physics in core
 
-There is no single physics engine in core. Six plugins move or test things in 3D, each with its own
+There is no single physics engine in core. The plugins below move or test things in 3D, each with its own
 model, and each is handed the world it moves in — the ground, what stands in the way, what can be hit —
 through **mods** (`world.<p>.mods`, the Mods header of `addons/scenemanager/scenemanager.addon.ts`). No
 plugin knows another's shapes. A floor, a wall or a tree is solid to a plugin only if some mod hands it
@@ -21,8 +21,9 @@ these plugins is asked for in planning (`building-a-plugin`).
 |---|---|---|---|---|
 | `box3d` (`plugins/box3d/box3d.sim.ts`) | Box3D rigid bodies (Erin Catto's, `box3d.js` wasm), real contacts, joints | server half; the page's copy steps it too when predicting | rows + Box3D's own memory per truth | crates, debris, anything that tumbles, cars' parts |
 | `box3dvehicle` (`plugins/box3dvehicle/`) | a car of real box3d rows: chassis, sphere wheels, wheel joints | server | its row + the part rows | cars, trucks, jeeps |
-| `walker` (`plugins/walker/walker.sim.ts`) | kinematic: a footprint stood on a height function, a circle pushed out of solids' footprints | server | the walking row | people, mechs, monsters, anything that walks |
-| `flight3d` (`plugins/flight3d/flight3d.sim.ts`) | stability-derivative airframe, stalling lift polar, gear springs | server | the plane row | planes |
+| `walker` (`plugins/walker/walker.sim.ts`) | kinematic: a footprint stood on a height function, a circle pushed out of solids' footprints | server | the walking row | people, monsters, anything that walks |
+| `flight3d` (`plugins/flight3d/flight3d.sim.ts`) | stability-derivative airframe, stalling lift polar | server | the plane row | planes |
+| `drone3d` (`plugins/drone3d/drone3d.sim.ts`) | a racing drone in rate flight with air mode, or an FPV plane with a wing that stalls (`drone3d.plane.ts`), met as a ball | server | the drone's row | FPV drones and FPV planes |
 | `flyer3d` (`plugins/flyer3d/flyer3d.sim.ts`) | kinematic: a body held between a clearance and a ceiling over a height function, easing to the velocity it asks, banking and pitching | server | the flying row | birds, bats, bees, anything that flaps or hovers |
 | `swimmer3d` (`plugins/swimmer3d/swimmer3d.sim.ts`) | kinematic: a body held in the water between the bed's clearance and its draught under the surface, floating up at its buoyancy, riding the swell; `move` walks a row on walker until the water is deeper than its wade | server | the swimming row (`afloat`, `swimming`) | fish, gators, otters, divers, anything that swims or goes from land into water |
 | `ragdoll3d` (`plugins/ragdoll3d/ragdoll3d.plugin.ts`, `ragdoll3d.sim.ts`) | verlet points, sticks, joint limits; or, with `world.ragdoll3d.physics: true`, one box3d body per bone joined at its joints | verlet: **page only**, stepped once per sim step; physics: server, through box3d | verlet: the dying row's fields only; physics: a `bone` row per bone and a `bonejoint` row per joint | a body gone limp, of a kind `world.ragdoll3d.kinds` names |
@@ -73,10 +74,10 @@ plugins can contribute to it.
 | box3d | `ground` | one | `(w, [i, j]) => Static` | fine until the row lists a chunk, then throws |
 | box3d | `props` | **many** (`modsOf`) | `(w, [i, j]) => Static \| undefined` | nothing added |
 | box3d | `fixed` | **many** (`modsOf`) | `(w) => Fixed[]`, each a Static with the `id` of its row, asked once as the world is made | nothing added |
-| box3d | `kinds` | one | `(w) => { bodies?, joints? }` | only `world.box3d.kinds` / `joints` |
+| box3d | `kinds` | **many** (`modsOf`) | `(w) => { bodies?, joints? }` | only `world.box3d.kinds` / `joints` |
 | box3dvehicle | `gravity` | one | `(w) => Vec3` | the car throws on its first step |
 | box3dvehicle | `grip`, `drag` | one | `(w, x, z) => number` | wheel friction everywhere; no drag |
-| box3dvehicle | `land` (page) | one | `(plugins) => {height, spray?, mark?}` | no dust, no tracks |
+| box3dvehicle | `land` (page) | one | `(plugins) => {height, drivers?, mark?}` | no tracks, and a wheel's effects are thrown at its lowest point |
 | box3dvehicle | `bodies`, `strike` | one | hitscan3d's bodies; `(w, row, struck)`, a `Struck` with `what: 'car'` and `speed` | no car hits anything |
 | box3dvehicle | `sound` (page) | one | `(plugins) => { decode, hold }` or undefined with no Web Audio (audio's, `audio.box3dvehicle.ts`) | a car with `look.sound` throws |
 | hitscan3d | `ground` | one | `(w, from, dir, far) => {t, normal} \| undefined` | the ground stops nothing |
@@ -84,7 +85,12 @@ plugins can contribute to it.
 | hitscan3d | `bodies` | one | `(w) => {id, kind, pos, shapes}[]`, each shape `{part, <word>}` | nothing |
 | hitscan3d | `behaviors` | **many** | `behaviors() => { <word>: (shape, from, dir, far, grow) => {t, normal} \| undefined }` | hitscan3d's own `cylinder`, `capsule` |
 | volley3d | `shoot`, `bodies` | one | hitscan3d's shot; splash's bodies | rounds hit nothing |
-| flight3d | `ground` | one | `(w, x, z) => y` | never touches down, never crashes |
+| drone3d | `meets` | **many** | `(w, from, dir, far, radius) => { t, normal } \| undefined` | nothing to touch, never crashes |
+| flight3d | `ground` | one | `(w, x, z) => y` | nothing to touch, never crashes |
+| flight3d | `carried` (page) | one | `(plugins, row, spot) => { at, dir, drivers? } \| undefined`, where an engine or wing tip is and what drives its effects | every point is on the whole plane |
+| flight3d | `land` (page) | one | `(plugins) => { height(x, z) } \| undefined`, the ground its instruments read | no height over the ground, no PULL UP |
+| flight3d | `craft` (page) | one | `(plugins, row) => Craft \| undefined`, what its instruments read of an aircraft the game flies itself | every aircraft is read as flight3d flies it |
+| flight3d | `cues` (page) | **many** | `(plugins) => { key, at, label }[]`, the targets its `cue` word marks | none |
 | flyer3d | `height` | one | `(w, x, z) => y`, the water's surface where there is water | `airOf` throws `…names no world.flyer3d.mods.height` |
 | swimmer3d | `bed` | one | `(w, x, z) => y`, the bed under the water | `waterOf` throws `…names no world.swimmer3d.mods.bed` |
 | swimmer3d | `depth` | one | `(w, x, z) => metres of still water` | dry everywhere: `move` never swims |
@@ -97,19 +103,20 @@ plugins can contribute to it.
 | cover3d | `behaviors` | **many** | `behaviors() => { <word>: (shape, at, threat, ask) => {at, tall} \| undefined }` | cover3d's own `cylinder` |
 | solids | `models` (page) | **many** | `(plugins) => { <kind>: model }` | only `world.solids.kinds` |
 
-The providers core ships:
+Providers core ships:
 
 | File | Gives |
 |---|---|
-| `plugins/terrain3d/terrain3d.walker.ts` | `height` = `rawAt` (the bed, so bodies wade), `depth` = `depthAt`, `cell` = the finest ring's cell |
-| `plugins/terrain3d/terrain3d.box3d.ts` | `ground`: chunk [i, j] as a height field of `world.box3d.chunk.count`² `heightAt`s, `cell` apart |
+| `plugins/terrain3d/terrain3d.walker.ts` | `height` = `firmAt` (the ground under soft snow, sand or mud, and the bed under water, so bodies wade), `depth` = `depthAt`, `cell` = the finest ring's cell |
+| `plugins/terrain3d/terrain3d.box3d.ts` | `ground`: chunk [i, j] as a height field of `world.box3d.chunk.count`² heights, `cell` apart, each `heightAt` less the soft ground's depth |
 | `plugins/terrain3d/terrain3d.hitscan3d.ts` | `ground` from terrain3d's `ray` |
-| `plugins/terrain3d/terrain3d.flight3d.ts` | `ground` = `heightAt` (the water's surface where it floods) |
+| `plugins/terrain3d/terrain3d.flight3d.ts` | `ground` = `heightAt` (the water's surface where it floods), `land` = the page's ground |
+| `plugins/terrain3d/terrain3d.drone3d.ts`, `plugins/shapes3d/shapes3d.drone3d.ts` | `meets`: where a ball flown along a line first touches the land, or a box, cylinder, plane or hyperplane, and which way it faces |
 | `plugins/terrain3d/terrain3d.flyer3d.ts` | `height` = `heightAt` (the water's surface where it floods, so a bird flies over a pond, not its bed) |
-| `plugins/terrain3d/terrain3d.swimmer3d.ts` | `bed` = `rawAt`, `depth` = `depthAt` |
+| `plugins/terrain3d/terrain3d.swimmer3d.ts` | `bed` = `firmAt`, `depth` = `depthAt` |
 | `plugins/ocean3d/ocean3d.swimmer3d.ts` | `surface` = `floatAt` over the kind's `span`, the drawn sea and its swell |
 | `plugins/walker/walker.swimmer3d.ts` | `wade` = the row's walker kind's `wade`, `walk` = walker's `walk` on `groundOf` |
-| `plugins/terrain3d/terrain3d.nav3d.ts` | `height` = `rawAt`, `link` = whether a straight walk is within the bake's `slope` and `wade`, as a `ground` link costing the metres walked, and `behaviors` delivering `ground` |
+| `plugins/terrain3d/terrain3d.nav3d.ts` | `height` = `firmAt`, `link` = whether a straight walk is within the bake's `slope` and `wade`, as a `ground` link costing the metres walked, and `behaviors` delivering `ground` |
 | `plugins/shapes3d/shapes3d.nav3d.ts` | `solids`: each shape in the bake's area as its footprint |
 | `plugins/terrain3d/terrain3d.box3dvehicle.ts` | `land`, `grip` and `drag` off the painted surface |
 | `plugins/terrain3d/terrain3d.ragdoll3d.ts`, `terrain3d.solids.ts` | `land` = the page's ground |
@@ -127,7 +134,7 @@ The providers core ships:
 | `plugins/shapes3d/shapes3d.gpgpu3d.ts` | `things` and `behaviors` (page): every box, plane, hyperplane and cylinder within gpgpu3d's reach, where the frame draws it, as things on the GPU of those four words, which gpuparticle3d's particles bounce off, fabric3d's cloths drape on and hair3d's locks are kept out of (`using-gpgpu3d`) |
 | `plugins/shapes3d/shapes3d.fabric3d.ts` | `sources` (page): every box, plane, hyperplane and cylinder as a thing a fabric is pinned to, its one point `pos`; `behaviors`: the cut `plane` (`using-fabric3d`) |
 | `plugins/walker/walker.gpgpu3d.ts` | `things` (page): every walking body that is not limp as an upright `cylinder` of its kind's `radius` and `height`, shapes3d's word, so `world.gpgpu3d.mods: { things: ['walker'], behaviors: ['shapes3d'] }` |
-| `plugins/walker/walker.grass3d.ts` | `behaviors` (page): how a `cylinder` presses grass3d's grass, trampling it under the body while its foot is on the ground (`world.grass3d.mods: { pressed: 'gpgpu3d', behaviors: ['walker'] }`, `using-grass3d`) |
+| `plugins/walker/walker.grass3d.ts` | `behaviors` (page): how a `cylinder` presses grass3d's grass, trampling it under the body while its foot is on the ground (`world.grass3d.mods: { land: 'terrain3d', keeper: 'gpgpu3d', pressed: 'gpgpu3d', behaviors: ['walker'] }`, `using-grass3d`) |
 | `plugins/box3dvehicle/box3dvehicle.gpgpu3d.ts` | `things` and `behaviors` (page): each car's body and wheels as `hyperbox`, a box turned any way |
 | `plugins/box3dvehicle/box3dvehicle.grass3d.ts` | `behaviors` (page): how a `hyperbox` presses the grass, so a car's wheels lay tracks behind it |
 | `plugins/walker/walker.hitscan3d.ts` | `bodies`: every row of `world.walker.kinds` as one upright cylinder |
@@ -150,7 +157,7 @@ plugin `a` provides `solids` to walker in `games/<game>/plugins/<a>/<a>.walker.t
 circles, and asks `mod(w.world, '<a>', 'solids')` for lod3d's, which the scene names in
 `world.<a>.mods.solids: 'lod3d'`. The same works for `height`: a game plugin that gives `height`
 answers its own floors where they stand and hands every other point to the `height` its own mod names
-(terrain3d's `rawAt`). Find the provider once per `world` (a `WeakMap` on `w.world`), as the mod is
+(terrain3d's `firmAt`). Find the provider once per `world` (a `WeakMap` on `w.world`), as the mod is
 asked many times a step.
 
 The scene then names the game plugin in the consumer's slot and the old provider in the game plugin's
@@ -216,10 +223,13 @@ deleted after), `target {pos, rot}` (kinematic), `wind`, `friction`, and the liv
    joint's `a` or `b`; never followed after. shapes3d's (`shapes3d.box3d.ts`, `fixed: ['shapes3d']`)
    is every shapes3d shape, so a floor, a wall or a ramp is solid to cars and crates from one entry.
 
-**Queries** (answered in row ids, sorted, so their order is the same on every run): `castRayClosest`,
-`castRay`, `castShape`, `overlapShape`, `overlapAABB`, `castMover`, `collideMover`, `solvePlanes`,
-`clipVector`, `contacts`, `massOf`, `pointVelocity`, `boundsOf`, `counters`, `staticAt`, `outline`.
-Each throws `box3d has not stepped yet, so there is no world to ask` before the first step.
+**Queries** (what is met is named by its row id, and the ray, shape and overlap lists are sorted, so their
+order is the same on every run): `castRayClosest`, `castRay`, `castShape`, `overlapShape`, `overlapAABB`,
+`castMover`, `collideMover`, `contacts`, `massOf`, `pointVelocity`, `boundsOf`, `counters`. Each throws
+`box3d has not stepped yet, so there is no world to ask` before the first step. Four ask no stepped world:
+`solvePlanes` and `clipVector`, the character mover's arithmetic over the planes they are handed;
+`staticAt`, whether a point is inside a box, sphere or capsule of `world.box3d.static`; and `outline`, the
+points of a static body's shape in the world.
 
 **Prediction and rewind.** Box3D's warm starting, contacts and sleep timers are not on rows. `hold(me)`
 saves Box3D's own snapshot bytes with the tables, and `take` moves the world to the new row, so
@@ -325,9 +335,10 @@ clip's release and leaves from where that clip hands it on, so the gun's round a
 
 ## flight3d, flyer3d, swimmer3d, ragdoll3d, interact, cover3d
 
-- **flight3d**: the airframe is priced from `world.flight3d.materials`; the gear are spring-dampers
-  that only push. It crashes on a hard touchdown, a wheel pressed past its radius, a `touch` point under
-  the ground or a swept path into it (`sweep` metres apart), all against the `ground` mod.
+- **flight3d**: the airframe is priced from `world.flight3d.materials`; the gear is only drawn. Its instruments and nav
+  ball are words of the ui's panels (`plugins/flight3d/flight3d.ui.ts`; its README, Instruments).
+  It crashes when the path its centre flies in a step meets the `ground` mod's ground, checked every
+  `sweep` metres. A plane whose entry has a `hover` lands on its feet and stands while it hovers.
 - **flyer3d**: no row; a rule calls `fly(me, w, dt, airOf(w))` with `want` [x, y, z] set, or `seek(me,
   w, goal, arrive, air)` first. `world.flyer3d.kinds.<kind>`: `radius`, `accel` and `turnRate` and
   `lean` (rates a second), `turnMax` (rad/s), `climb` and `dive` (m/s), `clearance` and `ceiling`

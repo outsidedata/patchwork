@@ -10,7 +10,7 @@ import type { Plugins } from '#engine/browser.ts'
 import type { Meet } from '#plugins/particle3d/particle3d.plugin.ts'
 import { json, pixels } from '#plugins/loader/loader.sim.ts'
 import * as math from '#plugins/math/math.sim.ts'
-import { heightsOf, landOf, type Field } from './terrain3d.sim.ts'
+import { heightsOf, landOf, picturesOf, type Field } from './terrain3d.sim.ts'
 
 const NONE: Meet = () => undefined
 
@@ -18,8 +18,7 @@ export function solids(plugins: Plugins): Meet {
   const name = plugins.wire.scene.world!.terrain3d.field
   if (!plugins.loader.ready(name)) return NONE
   const field = json(plugins.wire, name) as Field
-  const maps = (field.heightmaps ?? []).map(h => h.map)
-  if (!maps.every(m => plugins.loader.ready(m))) return NONE
+  if (!picturesOf(field).every(m => plugins.loader.ready(m))) return NONE
   const land = landOf(field, heightsOf(field, m => pixels(plugins.wire, m)))
   const step = (field as { analysis: { slopeStep: number } }).analysis.slopeStep
   return (from, dir, far) => {

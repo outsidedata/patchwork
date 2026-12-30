@@ -48,9 +48,9 @@ export const usage = '[--dpr <n>] [--press <key>]… [--settle <s>] [--loading] 
 const root = path.resolve(import.meta.dirname, '../../..')
 
 // A scene may carry more of the page's address after a `?`, read by the game's dev.html as it reads
-// `scene`: `beats?beat=salvage&side=raiders` opens `dev.html?scene=beats&beat=salvage&side=raiders`.
+// `scene`: `main?plant=monstera&age=400` opens `dev.html?scene=main&plant=monstera&age=400`.
 // What it is filed under in a run's folder: the same, every `?`, `&`, `=` and space a `-`
-// (`beats-beat-salvage-side-raiders`).
+// (`main-plant-monstera-age-400`).
 export const label = scene => scene.replace(/[?&=\s/]+/g, '-')
 export function address(base, game, scene) {
   const [name, rest = ''] = scene.split('?')
@@ -160,8 +160,11 @@ export async function open({ base, game, scene, presses, settle, ready, after, d
   let id = 0
   const pending = new Map()
   let errors = []
+  let status // what the page's address was answered with
   ws.addEventListener('message', e => {
     const m = JSON.parse(e.data)
+    if (m.method === 'Inspector.targetCrashed') lost('it crashed')
+    if (m.method === 'Network.responseReceived' && m.params.type === 'Document') status = m.params.response.status
     if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id) }
     if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text)
     if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') errors.push(m.params.args.map(a => a.value ?? a.description).join(' '))
@@ -173,28 +176,31 @@ export async function open({ base, game, scene, presses, settle, ready, after, d
     return r.result.result.value
   }
   const done = code => { ws.close(); chrome.kill(); process.exit(code) }
+  // The page is dead, or has failed: why, and the end.
+  const lost = why => { console.log(`the page has failed: ${why}`); done(1) }
   const take = () => { const e = errors; errors = []; return e }
 
   await send('Runtime.enable')
   await send('Page.enable')
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: dpr, mobile: false })
   if (init) await send('Page.addScriptToEvaluateOnNewDocument', { source: init })
-  await send('Page.navigate', { url: address(base, game, scene) })
+  await send('Inspector.enable')
+  await send('Network.enable')
   const opened = Date.now()
+  const { errorText } = (await send('Page.navigate', { url: address(base, game, scene) })).result
+  if (errorText) lost(status ? `it was answered with ${status}` : `nothing served it: ${errorText}`)
+  if (status >= 400) lost(`it was answered with ${status}: ${await evaluate('document.body.innerText')}`)
   const step = () => evaluate('window.__page && window.__page.client ? window.__page.client.n : 0').catch(() => 0)
 
-  // Waits until `expr`, a page expression, is true; anything else it gives is what is still waited on.
+  // Waits until `expr`, a page expression, is true, however long that is; anything else it gives is what is still waited
+  // on. The page's own signal (`window.__loading`) having failed ends it, and so does a page that has loaded without
+  // what `up` asks for, which then never comes.
   const stage = async (name, expr) => {
-    const t0 = Date.now()
-    let last
     for (;;) {
-      last = await evaluate(`(() => { try { return ${expr} } catch (e) { return 'threw: ' + String(e) } })()`).catch(e => 'threw: ' + e.message)
+      const { last, state, error } = await evaluate(`(() => { const { state, error } = window.__loading ?? {}; try { return { last: ${expr}, state, error } } catch (e) { return { last: 'threw: ' + String(e), state, error } } })()`).catch(e => ({ last: 'threw: ' + e.message }))
       if (last === true) break
-      if (Date.now() - t0 > 180000) {
-        console.log(`waited 180 s for the page to be ${name}, still waiting on: ${last}`)
-        if (errors.length) console.log(`the page threw ${errors.length} times; the first: ${errors[0].split('\n')[0]}`)
-        done(1)
-      }
+      if (state === 'failed') lost(error)
+      if (state === 'loaded' && name === 'up') lost(last)
       await wait(250)
     }
     console.log(`${name} at ${((Date.now() - opened) / 1000).toFixed(1)} s, step ${await step()}`)
@@ -209,19 +215,7 @@ export async function open({ base, game, scene, presses, settle, ready, after, d
     : ${render} && !window.__page.client.plugins.render3d && !window.__page.client.plugins.render2d.canvas ? 'render2d has no canvas yet'
     : true`)
   if (!loading) {
-    await stage('loaded', `(() => {
-      const P = window.__page.client.plugins, still = []
-      const t = P.terrain3d
-      if (t) {
-        if (!t.shown()) still.push('terrain3d: its rings are not on the scene')
-        const b = t.building()
-        if (b) still.push('terrain3d: a rebuild, ' + b.done + ' of ' + b.total)
-        const k = t.baked()
-        if (k && k.some(x => x.left > 0)) still.push('terrain3d: bakes, ' + k.map(x => x.left).join(', ') + ' left')
-      }
-      if (P.lod3d && !P.lod3d.ready()) still.push('lod3d: its share of the prepared place')
-      return still.length ? still.join('; ') : true
-    })()`)
+    await stage('loaded', `window.__loading.state === 'loaded' || window.__loading.waiting`)
   }
   if (ready) await stage('ready', ready)
   if (after !== undefined) await stage(`past step ${after}`,`window.__page.client.n >= ${after} || 'step ' + window.__page.client.n`)

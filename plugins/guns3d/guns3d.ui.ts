@@ -1,11 +1,12 @@
 // guns3d's mod of the ui: what a player reads of the gun the seat's own row holds (its `player` row, `possessed`), or,
 // where that row holds a row of another kind (core's hold functions, `holding`), the gun of the row it holds. It
-// delivers the ui three words, so a panel of `world.ui` that gives one is drawn as it: a scene names it in
+// delivers the ui its words, so a panel of `world.ui` that gives one is drawn as it: a scene names it in
 // `world.ui.mods.behaviors: ['guns3d']` and lists `guns3d` before `ui` in its `plugins` (the ui checks). Every place
 // and size is in the panel's own pixels; a style is one of the ui's `styles`.
 //
 //   ammo     `{ rounds: { style, at }, mode: { style, at } }`: the rounds the gun holds (its feed word's `count`) and
 //            the trigger's mode, each a line in its style, its middle at its `at`.
+//   rounds   `{ style, at }`: the rounds the gun holds alone, a line in its style, its middle at its `at`.
 //   reticle  `{ colour, width, length, gap, per }`: four ticks round the panel's middle, each `length` long and
 //            `width` wide, standing off it `gap` and `per` more for each degree across the cone the gun's spread
 //            throws in now (every spread word's `degrees` together), so it widens as a burst blooms and closes as it
@@ -57,6 +58,13 @@ export const behaviors = (): Behaviors => ({
     const mode = ui.show(panel, 'mode', () => new PIXI.Text({ text: '', style: ui.style(look.mode.style), anchor: 0.5 }))
     mode.text = String(g.mode)
     mode.position.set(look.mode.at[0], look.mode.at[1])
+  },
+  rounds(look: Line, { panel, ui, plugins }: Made) {
+    const me = held(plugins)
+    if (!me) return
+    const rounds = ui.show(panel, 'rounds', () => new ui.PIXI.Text({ text: '', style: ui.style(look.style), anchor: 0.5 }))
+    rounds.text = String(reading(plugins.wire, me.data.gun).count)
+    rounds.position.set(look.at[0], look.at[1])
   },
   reticle(look: Reticle, { panel, ui, plugins }: Made) {
     const me = held(plugins)

@@ -13,6 +13,7 @@
 //   yarn workshop item3d <game>                  the item3d workshop, /item3d?game=<game>
 //   yarn workshop guns3d <game>                  the guns3d workshop, /guns3d?game=<game>
 //   yarn workshop fight3d <game>                 the fight3d workshop, /fight3d?game=<game>
+//   yarn workshop crowd3d <game>                 the crowd workshop, /crowd3d?game=<game>
 //   yarn workshop                                the asset workshop with no game picked
 //
 // The particle workshop also takes `--effect <name>`, the effect it opens on, and `--file <repo path>`,
@@ -24,7 +25,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { start } from '../tools/workshop/workshop.server.ts'
 
-const pages = ['ui', 'particles', 'poses', 'puppet3d', 'hair3d', 'grass3d', 'item3d', 'guns3d', 'fight3d'] as const
+const pages = ['ui', 'particles', 'poses', 'puppet3d', 'hair3d', 'grass3d', 'item3d', 'guns3d', 'fight3d', 'crowd3d'] as const
 type Page = typeof pages[number]
 const isPage = (word: string | undefined): word is Page => pages.includes(word as Page)
 
@@ -65,6 +66,7 @@ export function asked(port: number, args: string[]): Asked {
   if (page === 'item3d' && !game) throw new Error('the item3d workshop needs a game: yarn workshop item3d <game>')
   if (page === 'guns3d' && !game) throw new Error('the guns3d workshop needs a game: yarn workshop guns3d <game>')
   if (page === 'fight3d' && !game) throw new Error('the fight3d workshop needs a game: yarn workshop fight3d <game>')
+  if (page === 'crowd3d' && !game) throw new Error('the crowd workshop needs a game: yarn workshop crowd3d <game>')
   if (particles && game && flags.effects) throw new Error('the particle workshop opens a game or an effects file, not both')
   if (particles && !game && !flags.effects)
     throw new Error('the particle workshop needs a game or an effects file: yarn workshop particles <game>, or yarn workshop particles --effects <path>')

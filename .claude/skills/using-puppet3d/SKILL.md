@@ -1,6 +1,6 @@
 ---
 name: using-puppet3d
-description: Use when a body is posed by procedure through puppet3d - an animal on four legs, a body walking upright, any rigged body (AWOL, Mixamo or other) turned by cues - when writing a kind's puppet3d definition, a body's sheet, a cue sheet (`<name>.cues.json`, the library's `cues/`), a solver a game delivers to puppet3d (`<a>.puppet3d.ts`), the land it stands on (`world.puppet3d.mods.land`), its capsules for hair and particles to meet (`world.puppet3d.capsules`), cues made from clips with `puppet3d.cues.py`, or clips made from a body with `puppet3d.clips.ts` for crowd3d, and when puppet3d throws about a word, a bone, a cue or a sense.
+description: Use when a body is posed by procedure through puppet3d - an animal on four legs, a body walking upright, any rigged body (AWOL, Mixamo or other) turned by cues - when writing a kind's puppet3d definition, a body's sheet, a cue sheet (`<name>.cues.json`, the library's `pro-ng/cues/`), a solver a game delivers to puppet3d (`<a>.puppet3d.ts`), the land it stands on (`world.puppet3d.mods.land`), its capsules for hair and particles to meet (`world.puppet3d.capsules`), cues made from clips with `puppet3d.cues.py`, or clips made from a body with `puppet3d.clips.ts` for crowd3d, and when puppet3d throws about a word, a bone, a cue or a sense.
 ---
 
 # Using puppet3d
@@ -29,7 +29,8 @@ how the pieces fit.
   stands the bodies on terrain3d's land, their feet put down on it. terrain3d is listed before
   puppet3d. With none, a body stands at its row's own height.
 - **Hair.** A mane, a tail or a coat is hair3d's: `world.hair3d.mods: { skins: ['puppet3d'],
-  behaviors: ['render3d'] }` (`plugins/puppet3d/puppet3d.hair3d.ts`). A wearer's kind is its row's kind,
+  behaviors: ['render3d'], keeper: 'gpgpu3d' }` (`plugins/puppet3d/puppet3d.hair3d.ts`), with gpgpu3d
+  listed: hair3d throws with no `keeper`. A wearer's kind is its row's kind,
   its skins the skinned mesh of each of its layouts, named as its glb's mesh is. A hair's `on.bones`
   name its bones as the skeleton file does (`neck`, `tail 5`). demo_puppet3d's horse wears `horseMane`
   and `horseTail`, its lion `lionMane` (`using-hair3d`).
@@ -42,13 +43,14 @@ how the pieces fit.
   under `behaviors`; anim itself is not listed. demo_puppet3d's horse is three balls, on `neck`,
   `chest` and `pelvis` (`using-gpgpu3d`).
 - **A crowd.** crowd3d's people made from a body's clips (Clips from a body, below) wear hair through
-  crowd3d's own mods, `{ skins: ['crowd3d'], behaviors: ['crowd3d'] }`, and hand gpgpu3d nothing.
+  crowd3d's own mods, `{ skins: ['crowd3d'], behaviors: ['crowd3d'], keeper: 'gpgpu3d' }`, and
+  hand gpgpu3d no capsules.
 
 ## Cue sheets are files
 
 A cue sheet is `<name>.cues.json`, a loader `json` entry the driver names in `cues`:
 `{ <bone>: { bend, swing, twist } }`, each angle a list of cues, for the bones it names and no others.
-Sheets are kept as clips are, in the library's `cues/` (`$PATCHWORK_LIBRARY/cues/README.md` lists them:
+Sheets are kept as clips are, in the library's `pro-ng/cues/` (`$PATCHWORK_LIBRARY/pro-ng/cues/README.md` lists them:
 roar, graze, wag, ears and look for AWOL animals, nod and wave for Mixamo bodies). Every armature of one
 family has the same bone names, so a sheet plays on any body that has its bones; a bone it names that
 the body has not got is not played. A game copies the sheets it plays into `assets/cues/` in its bake
@@ -82,7 +84,7 @@ delivers throws.
 
 A game delivers a solver of its own the same way: `games/demo_puppet3d/plugins/paddock/paddock.puppet3d.ts`
 delivers `upright`, a body walking on its hind legs, and the scene names it:
-`"behaviors": ["puppet3d", "paddock"]`, with `paddock` in `world.shipped.plugins`. Its animals carry
+`"behaviors": ["puppet3d", "paddock", "aviary"]`, with `paddock` in `world.shipped.plugins`. Its animals carry
 both drivers, weighed by `rowUpright`.
 
 ## Cues from clips
@@ -107,14 +109,16 @@ by typing angles into a sheet:
 
 - set what the animal is doing (standing, each of its paces, turning, on its hind legs, a leap);
 - pick one of its motions (its drivers), leave one out, take one off, or **Give it another**: a sheet of
-  the library's `cues/` that moves one of its bones, copied into the game's `assets/cues/`, listed in
+  `$PATCHWORK_LIBRARY/cues/` that moves one of its bones (not `pro-ng/cues/`, where the sheets are kept:
+  it offers none while that folder is not there), copied into the game's `assets/cues/`, listed in
   the scene's catalogue and added as a driver;
 - set when the motion plays (its `weight`): all the time, every so often, while standing, while moving;
 - pick a part (a dot on the animal) and turn it by its three rings, or set each angle's **held at**,
   **sways** and **every**; **Stop moving** takes the part out of the sheet;
 - a solver's motion shows its block of the body's sheet, each number read on its next step;
 - **Save** writes the timing into the definitions file, the parts into the `<name>.cues.json`, a
-  solver's number into its sheet; **Send to the library** copies a saved sheet over the library's.
+  solver's number into its sheet; **Send to the library** copies a saved sheet into
+  `$PATCHWORK_LIBRARY/cues/`.
 
 `tools/workshop/README.md` says every control.
 

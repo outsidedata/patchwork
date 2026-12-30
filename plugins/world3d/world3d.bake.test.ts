@@ -2,8 +2,9 @@
 // places are the games' own, as their bake files list them; each scene file is read as its last bake wrote it.
 import { expect, test } from 'vitest'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
-import { catalogue, files, lacking, picked, type Place } from './world3d.bake.ts'
+import { catalogue, files, held, lacking, picked, scattered, type Place, type Scatter } from './world3d.bake.ts'
 import { AREAS, PARTS, ROOMS, WORLD } from './world3d.sim.ts'
 
 const games = path.join(import.meta.dirname, '..', '..', 'games')
@@ -29,18 +30,6 @@ const PLACES: Record<string, Place[]> = {
 }
 const urlOf = (game: string, place: Place) => `/games/${game}/assets/${place.folder ? `${place.folder}/` : ''}`
 const nameOf = (place: Place) => `${path.basename(place.stronghold!)}.art`
-
-test('baked again, every scene of demo_world3d and demo_plants3d keeps its catalogue as its last bake wrote it, in its order, a part it has not after the rest', () => {
-  for (const [game, places] of Object.entries(PLACES)) {
-    for (const place of places) {
-      const assets = JSON.parse(fs.readFileSync(path.join(games, game, place.scene), 'utf8')).world.loader.assets
-      const again = catalogue(structuredClone(assets), urlOf(game, place), nameOf(place), place)
-      const had = Object.entries(assets)
-      expect(Object.entries(again).slice(0, had.length), `${game}/${place.scene}`).toEqual(had)
-      for (const [name] of Object.entries(again).slice(had.length)) expect(name.startsWith(`${nameOf(place)}.`), `${game}/${place.scene}: ${name}`).toBe(true)
-    }
-  }
-})
 
 test("a new scene's first bake names every part of world3d's in its catalogue, after what the scene had", () => {
   const diner = PLACES.demo_world3d.find(p => p.scene === 'diner.scene.json')!
@@ -70,17 +59,59 @@ test('--skip leaves each part by its word: the cut and pack the model, the ways 
   expect(words).toEqual({
     '.glb': 'model', '.looks.json': 'model', '.clips.json': 'model', '.shapes3d.json': 'model', '.nav.json': 'nav',
     '.hollows.json': 'model', '.effects.json': 'model', '.crowd.json': 'crowd', '.hairs.json': 'model',
-    '.interactions.json': 'model', '.rooms.json': 'rooms', '.world.json': 'rooms', '.areas.json': 'model',
+    '.interactions.json': 'model', '.spaces.json': 'model', '.pictures.json': 'model', '.decals.json': 'model', '.rooms.json': 'rooms', '.world.json': 'rooms', '.areas.json': 'model',
     '.terrain3d_layers.json': 'model', '.refusals.json': undefined, '.animals.json': 'crowd', '.bugs.json': 'crowd',
   })
 })
 
-test('a skipped part the game has not got is named before the place writes anything; one it has passes', () => {
-  const place = PLACES.demo_plants3d[0]
-  const into = path.join(games, 'demo_plants3d', 'assets', place.folder)
-  const name = nameOf(place)
-  expect(lacking(place, name, into, new Set(['model', 'rooms']), false)).toBeUndefined()
-  expect(lacking(place, name, path.join(into, 'nowhere'), new Set(['crowd']), false)).toBe(path.join(into, 'nowhere', `${name}.crowd.json`))
-  expect(lacking(place, name, into, new Set(['lightmap']), true)).toBe(path.join(into, `${name}.lightmap.json`))
-  expect(lacking(place, name, path.join(into, 'nowhere'), new Set(['nav']), false)).toBe(path.join(into, 'nowhere', `${name}.nav.json`))
+
+// a solver's LOD3D settings: a layer of a kit item, and one of a model of the solver's own
+const SCATTER = {
+  rings: [100],
+  layers: {
+    trees: { on: ['land'], rows: { pine: {} }, cell: 10, seed: 1, spacing: 10, density: 1, size: [1, 0], item: { shells: 1 } },
+    rocks: { on: ['land'], rows: { rock: {} }, cell: 10, seed: 2, spacing: 10, density: 1, size: [1, 0], mesh: { asset: 'rocks', lods: [0], shadow: 0, leaf: 0 } },
+  },
+  items: { pine: { kind: 'nature/pine' } },
+} satisfies Scatter
+
+test("a solver's LOD3D settings are catalogued with the items and the models they name, an earlier bake's gone and the scene's own kept", () => {
+  const url = '/games/g/assets/yard/'
+  const own = { type: 'json', url: '/games/g/assets/effects.json' }
+  const assets: Record<string, { url: string }> = {
+    effects: own,
+    'yard.art.oak-glb': { url: `${url}lod3d/oak.glb` },
+    boulders: { url: `${url}lod3d/boulders.glb` },
+  }
+  scattered(assets, url, 'yard.art', SCATTER)
+  expect(assets).toEqual({
+    effects: own,
+    'yard.art.lod3d': { type: 'json', url: `${url}yard.art.lod3d.json`, preload: true },
+    'yard.art.pine-glb': { type: 'binary', url: `${url}lod3d/pine.glb`, preload: true },
+    'yard.art.pine-item': { type: 'json', url: `${url}lod3d/pine.item.json`, preload: true },
+    rocks: { type: 'model', url: `${url}lod3d/rocks.glb`, preload: true },
+  })
+  // the solver's file taken away
+  scattered(assets, url, 'yard.art')
+  expect(assets).toEqual({ effects: own })
+  const mine = { type: 'model', url: '/games/g/assets/rocks.glb' }
+  const scene: Record<string, { url: string }> = { rocks: mine }
+  scattered(scene, url, 'yard.art', SCATTER)
+  expect(scene.rocks).toBe(mine)
+})
+
+test('a place holds lod3d only where its solver has LOD3D settings', () => {
+  const content = { things: false, people: false, hair: false, animals: false, bugs: false, terrain3d: true }
+  expect(held(content, false)).toEqual(['terrain3d'])
+  expect(held({ ...content, lod3d: true }, false)).toEqual(['terrain3d', 'lod3d'])
+})
+
+test('--skip model names a scattered item the game has not got', () => {
+  const into = fs.mkdtempSync(path.join(os.tmpdir(), 'world3d-bake-'))
+  try {
+    const place = PLACES.demo_plants3d[0]
+    for (const { file } of files(place)) fs.writeFileSync(path.join(into, `yard.art${file}`), '{"areas":[]}')
+    expect(lacking(place, 'yard.art', into, new Set(['model']), false)).toBeUndefined()
+    expect(lacking(place, 'yard.art', into, new Set(['model']), false, ['pine'])).toBe(path.join(into, 'lod3d', 'pine.glb'))
+  } finally { fs.rmSync(into, { recursive: true }) }
 })

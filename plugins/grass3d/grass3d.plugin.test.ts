@@ -19,7 +19,7 @@ import { json, written } from '#plugins/loader/loader.sim.ts'
 import { edits, heightAt, paintAt, ramp, type Field, type Rule } from '#plugins/terrain3d/terrain3d.sim.ts'
 import { gpgpu3d } from '#plugins/gpgpu3d/gpgpu3d.plugin.ts'
 import { grass3d } from './grass3d.plugin.ts'
-import { BLOCK, levelsOf, windowOf, type Grass, type Grass3d } from './grass3d.sim.ts'
+import { BLOCK, levelsOf, standing, windowOf, type Grass, type Grass3d } from './grass3d.sim.ts'
 import { holder, serve, type Answer, type Asked } from './grass3d.blocks.ts'
 
 const DT = 1 / 60
@@ -226,12 +226,13 @@ test('each level draws only its chunks that reach its band, round the camera, an
     const L = l.level
     expect(l.chunks).toHaveLength(L.chunks * L.chunks)
     for (const c of l.chunks) {
-      expect(c.count).toBe(L.chunk * L.chunk * L.blades)
       const x0 = c.at[0] * grass.tile, z0 = c.at[1] * grass.tile, x1 = x0 + L.chunk * grass.tile, z1 = z0 + L.chunk * grass.tile
       const nearest = Math.hypot(Math.max(x0 - 10, 0, 10 - x1), Math.max(z0 - 10, 0, 10 - z1))
       const farthest = Math.hypot(Math.max(Math.abs(x0 - 10), Math.abs(x1 - 10)), Math.max(Math.abs(z0 - 10), Math.abs(z1 - 10)))
       expect(c.visible).toBe(nearest < L.to && farthest >= L.from)
       expect(c.castShadow).toBe(nearest < grass.shadow)
+      // it draws every blade of its tiles that stands at its nearest point, and no more than its level has
+      expect(c.count).toBe(L.chunk * L.chunk * Math.min(L.blades, standing(grass, nearest)))
     }
   }
   // Level 0's middle chunk holds the camera's tile.

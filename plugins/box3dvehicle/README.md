@@ -70,7 +70,7 @@ frame draws.
 A car throws no particles itself. Its mod for particle3d, `box3dvehicle.particle3d.ts`
 (`world.particle3d.mods.sources: ['box3dvehicle']`), hands particle3d every car's sources each frame: a
 `wheel` at the ground under each wheel, and an `exhaust` at each tailpipe `{ at, dir, pipe }` of its look,
-each `of` the car's vehicle. The scene's `world.particle3d.attach` says which effect each throws, so
+each `of` the car's vehicle, and a `track` at each wheel of a car with `tracks` (below). The scene's `world.particle3d.attach` says which effect each throws, so
 every car's dirt and smoke is one list in the scene:
 
 ```json
@@ -96,13 +96,15 @@ slide and its slip, and what colour is the ground's.
 }
 ```
 
-`tracks` lays fading tyre ribbons on the land, and `sound` plays the engine as layered loops
+`tracks` is the track each tyre leaves on the land: particle3d's marks, one each `step` metres the wheel goes, each
+starting where the last ended, darker in a skid and fading over `life` seconds. The mod for particle3d lays them for every
+car whose look gives `tracks`, with nothing to write in the scene's effects file or its `attach`. `sound` plays the engine as layered loops
 crossfaded by `rpm` and throttle.
 
 ## Using it
 
 1. List `box3d`, `box3dvehicle` and `render3d` in that order in `plugins` (with `particle3d` before
-   `render3d` for the cars' effects, and the land's plugin before box3dvehicle for tracks).
+   `render3d` for the cars' effects and tracks, `box3dvehicle` among its `mods.sources`).
 2. Give `world.box3d.mods.kinds: ['box3dvehicle']`, so box3d is handed the parts' kinds, and
    `world.box3dvehicle`:
    - `chassis`, `wheel`, `joint`: the kinds of the parts' rows.
@@ -120,6 +122,7 @@ crossfaded by `rpm` and throttle.
      [roll, yaw, pitch] replaces the box's own. A vehicle with a one-wheel axle is drawn by its `look.model`,
      its `look.wheel` a `{ centre }` model, or a list of them for each axle, and its rig's clips
      `travel <axle> centre` (`pro-ng/kit/modern/vehicles/BOX3DVEHICLE.md`, "A one-wheel axle").
+   - `gauges`: true for the tachometer and speedometer (Gauges, below).
    - `lightsOff`: true for no brake or reverse lights, and headlights lit only by the `lights` act.
    - `mods`: `{ gravity, land, grip, drag, bodies, strike, sound }`. `gravity` is required.
 3. Put a `box3dvehicle` row in `actors` with `vehicle`, `pos`, `rot` and, if it starts moving,
@@ -139,6 +142,22 @@ and a scene for each side's wheel, cut and packed into `<name>.kit.glb` and `<na
 spring and steering numbers of the car's entry written into its body scene as the kit's ride keys.
 `games/vehicles/assets/kit.make.ts` and `ride.make.ts` are the model, and its
 `vehicles.models.test.ts` and `vehicles.rig.test.ts` the standard every car is held to.
+
+## Gauges
+
+One line in the scene puts the tachometer and speedometer on the screen:
+
+```json
+"box3dvehicle": { "gauges": true }
+```
+
+They read the car the page's own seat holds: its engine's revs with the redline marked, its speed in km/h, and between them
+the gear it is in. box3dvehicle draws them itself along the bottom of the game (`box3dvehicle.gauges.ts`). They take no
+settings, and need no `ui`, panel, style or mod. They are not drawn while the seat holds no car, and a direct-drive car, which
+has no revs or gears, shows its speedometer alone.
+
+The UI workshop shows them with no game running (`yarn workshop ui <game>`), from `box3dvehicle.workshop.ts`.
+
 ## Plugins it works with
 
 - **gpgpu3d**: the mod `box3dvehicle.gpgpu3d.ts` (`world.gpgpu3d.mods: { things: ['box3dvehicle'],
@@ -166,7 +185,7 @@ spring and steering numbers of the car's entry written into its body scene as th
   `world.lod3d.hollows`) hands lod3d each car's body and wheels as boxes, so no grass or bush is drawn
   inside a car.
 - **particle3d**: the mod `box3dvehicle.particle3d.ts` (`world.particle3d.mods.sources:
-  ['box3dvehicle']`) hands every wheel and tailpipe as a source, for `world.particle3d.attach`.
+  ['box3dvehicle']`) hands every wheel and tailpipe as a source, for `world.particle3d.attach`, and lays the tracks.
 - **gpuparticle3d**: the mod `box3dvehicle.gpuparticle3d.ts` (`world.gpuparticle3d.mods.sources:
   ['box3dvehicle']`) hands it the same sources, for `world.gpuparticle3d.attach`.
 - **render3d**: draws the car and dresses its materials, so the sky, wet and snow reach it.
@@ -178,7 +197,7 @@ spring and steering numbers of the car's entry written into its body scene as th
 
 ## Keywords
 
-vehicle, car, driving, jeep, truck, monster truck, buggy, trailer, physics car, wheel joint, suspension, spring, damper, shock absorber, bump stop, anti-roll bar, sway
+gauges, tachometer, speedometer, rev counter, dashboard, instruments, HUD, vehicle, car, driving, jeep, truck, monster truck, buggy, trailer, physics car, wheel joint, suspension, spring, damper, shock absorber, bump stop, anti-roll bar, sway
 bar, preload, sag, throttle, brake, steer, steering, handbrake, gearbox, gears, automatic, manual,
 clutch, rpm, torque curve, redline, petrol, electric motor, regen, four-wheel drive, front-wheel
 drive, rear-wheel drive, one pedal, arcade driving, reverse, tyre grip, friction, rolling resistance,

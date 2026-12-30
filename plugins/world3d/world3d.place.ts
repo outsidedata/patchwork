@@ -6,7 +6,9 @@
 // The clips. `played(T, mixer, mesh, unpacked, clips)` makes each clip of the clips file an action on `mixer`, on
 // that mesh: a clip of bones made from the glb's animation it names (each channel's keys, linear, onto its bone's
 // quaternion or position), a clip of poses made as the morph targets' weights, at each pose's time its target's
-// weight 1 and every other 0, so between two poses the two targets blend in a straight line.
+// weight 1 and every other 0, so between two poses the two targets blend in a straight line. In a place in pieces it is
+// called once for each piece, with that piece's mesh, glb and clips (each thing's `piece`, its glb's number), on the one
+// mixer of the group that holds them all.
 //
 // A clips file of the wrong shape throws, naming what is wrong: a clip naming an animation the glb has not (a glb
 // with no skin has none: an animation moves a joint), posing a target the mesh has not, or with neither an animation
@@ -20,7 +22,7 @@ export type Clip = {
   about: string; how: string; start: 'on' | 'off'; loop: boolean; seconds: number
   animation?: string; poses?: { time: number; target: number | null }[]
 }
-export type Clips = { things: { thing: string; kind: string; clips: Record<string, Clip> }[]; joints?: Joint[] }
+export type Clips = { things: { thing: string; kind: string; piece?: number; clips: Record<string, Clip> }[]; joints?: Joint[] }
 
 // A joint a game may pose with no clip, as the clips file has it: its thing, its bone, `joint` its bone's number among
 // the skin's joints, `axis` the way it turns in its bone's own space (three's axes), `range` the degrees from rest it
@@ -49,6 +51,8 @@ const skip = (what: string) => warn({ from: 'world3d', what: `${what}, so it is 
 export function played(T: typeof THREE, mixer: THREE.AnimationMixer, mesh: THREE.Mesh, { animations }: Unpacked, clips: Clips): Played[] {
   const bones = (mesh as THREE.SkinnedMesh).skeleton?.bones ?? []
   const targets = mesh.morphTargetInfluences?.length ?? 0
+  // the mesh as the mixer finds it: its root, or by its id under its root
+  const node = mixer.getRoot() === mesh ? '' : mesh.uuid
   const out: Played[] = []
   for (const { thing, clips: own } of clips.things) {
     for (const [name, c] of Object.entries(own)) {
@@ -69,7 +73,7 @@ export function played(T: typeof THREE, mixer: THREE.AnimationMixer, mesh: THREE
         const wrong = [...used].find(i => i < 0 || i >= targets)
         if (wrong !== undefined) { skip(`${where} poses the target ${wrong}, and the place's mesh has ${targets}`); continue }
         for (const i of used) {
-          tracks.push(new T.NumberKeyframeTrack(`.morphTargetInfluences[${i}]`, times, Float32Array.from(c.poses, p => (p.target === i ? 1 : 0))))
+          tracks.push(new T.NumberKeyframeTrack(`${node}.morphTargetInfluences[${i}]`, times, Float32Array.from(c.poses, p => (p.target === i ? 1 : 0))))
         }
       } else {
         skip(`${where} has neither an animation nor poses`)

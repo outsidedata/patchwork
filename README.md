@@ -49,8 +49,8 @@ Open `http://localhost:5173/games/mygame/index.html`.
   move, air lit by every lamp, reflection probes, and area lights: rectangles of light that shine a
   picture, and every glowing material of supershader3d's lighting the scene by being drawn.
 - [`cel3d`](plugins/cel3d/): toon shading on every material, stepped light bands and ink outlines.
-- [`dither3d`](plugins/dither3d/): the PS1 look, 15-bit colour, 4×4 ordered dithering and chunky
-  low-resolution pixels.
+- [`postprocess3d`](plugins/postprocess3d/): full-screen effects, listed in the scene and turned on and off
+  live: depth of field, chromatic aberration, a vignette, and the PS1's dither and chunky pixels.
 - [`cull3d`](plugins/cull3d/): frustum culling and distance LOD for instanced cities and forests,
   drawn front to back.
 - [`sprite3d`](plugins/sprite3d/): billboard sprite-sheet characters standing in a 3D world.
@@ -69,8 +69,8 @@ Open `http://localhost:5173/games/mygame/index.html`.
 - [`grass3d`](plugins/grass3d/): a meadow of grass made blade by blade on the GPU every frame round
   the camera, thinning out with distance blade by blade so it never pops, swaying in the weather's
   wind and gusts, bending away from cars and bodies and lying down in their tracks.
-- [`imprint3d`](plugins/imprint3d/): snow, sand and mud laid over the land round the camera, that car
-  wheels and bodies' feet press ruts and prints into, each filling back in over time.
+- [`imprint3d`](plugins/imprint3d/): the imprints feet, tyres and fallen bodies leave in the land's
+  snow, sand and mud, each the shape of what left it, filling back in over time.
 - [`instances3d`](plugins/instances3d/): many copies of one model or lumpy boulder as instanced
   meshes, by level of detail, cut-out cards and billboards; what lod3d places is drawn here.
 - [`skydome3d`](plugins/skydome3d/): a day-night cycle, sun and moon, clouds and their shadows, fog,
@@ -84,6 +84,8 @@ Open `http://localhost:5173/games/mygame/index.html`.
   sensors, ray casts and shape queries, deterministic WebAssembly, rewound for late input.
 - [`box3dvehicle`](plugins/box3dvehicle/): drivable cars from one description, wheel joints, a
   spring-damper suspension, throttle, brake and steering.
+- [`drone3d`](plugins/drone3d/): racing drones, each a kit item with its own flight profile, flown from their camera by an FPV radio's two sticks in rate flight
+  with air mode, at Betaflight's own rates.
 - [`flight3d`](plugins/flight3d/): fixed-wing flight from stability-derivative aerodynamics with
   stall, ailerons, elevator and rudder, deterministic.
 - [`flyer3d`](plugins/flyer3d/): a kinematic flying body for birds, bats and bees, held over the
@@ -208,16 +210,16 @@ for walker gives walker the height of the ground. "for" lists the plugins this o
 | [`cull3d`](plugins/cull3d/) | three.js, render3d | |
 | [`cutscene`](plugins/cutscene/) | PixiJS, three.js, loader, ui | from audio, terrain3d |
 | [`dismember3d`](plugins/dismember3d/) | three.js, anim, hitscan3d, ragdoll3d, particle3d | for box3dvehicle, hitscan3d · from terrain3d |
-| [`dither3d`](plugins/dither3d/) | three.js, render3d | |
+| [`drone3d`](plugins/drone3d/) | three.js, render3d, player, math | from item3d, shapes3d, terrain3d |
 | [`environment3d`](plugins/environment3d/) | three.js, render3d | |
 | [`fabric3d`](plugins/fabric3d/) | three.js, render3d, loader | from anim, gpgpu3d, loader, motion3d, shapes3d, solids, weather3d |
 | [`flight3d`](plugins/flight3d/) | render3d, loader | from terrain3d |
 | [`flyer3d`](plugins/flyer3d/) | math | from terrain3d |
-| [`gpgpu3d`](plugins/gpgpu3d/) | three.js, render3d | for fabric3d, gpuparticle3d, grass3d, hair3d, imprint3d · from anim, box3dvehicle, motion3d, shapes3d, terrain3d, walker |
+| [`gpgpu3d`](plugins/gpgpu3d/) | three.js, render3d | for fabric3d, gpuparticle3d, grass3d, hair3d · from anim, box3dvehicle, motion3d, shapes3d, terrain3d, walker |
 | [`gpuparticle3d`](plugins/gpuparticle3d/) | three.js, render3d, loader | from box3dvehicle, gpgpu3d, instances3d |
 | [`grass3d`](plugins/grass3d/) | three.js, render3d | for terrain3d · from box3dvehicle, gpgpu3d, terrain3d, walker, weather3d |
 | [`grid`](plugins/grid/) | render2d, loader | |
-| [`imprint3d`](plugins/imprint3d/) | three.js, render3d | for terrain3d · from anim, box3dvehicle, gpgpu3d, terrain3d, walker |
+| [`imprint3d`](plugins/imprint3d/) | three.js, render3d, terrain3d | for terrain3d · from anim, box3dvehicle, motion3d, puppet3d, terrain3d, walker |
 | [`hitscan3d`](plugins/hitscan3d/) | rewind | for box3dvehicle, volley3d · from dismember3d, lod3d, ragdoll3d, terrain3d, walker |
 | [`ik3d`](plugins/ik3d/) | three.js | from anim, interact |
 | [`instances3d`](plugins/instances3d/) | three.js, render3d, loader | for lod3d · from box3d, shapes3d |
@@ -238,6 +240,7 @@ for walker gives walker the height of the ground. "for" lists the plugins this o
 | [`persist`](plugins/persist/) | persist addon | |
 | [`player`](plugins/player/) | player addon | |
 | [`playtester`](plugins/playtester/) | player | |
+| [`postprocess3d`](plugins/postprocess3d/) | three.js, render3d | |
 | [`ragdoll3d`](plugins/ragdoll3d/) | three.js, anim, box3d, hitscan3d | for box3d, hitscan3d · from anim, lod3d, terrain3d, walker |
 | [`render2d`](plugins/render2d/) | PixiJS | |
 | [`render3d`](plugins/render3d/) | three.js | |
@@ -253,7 +256,7 @@ for walker gives walker the height of the ground. "for" lists the plugins this o
 | [`store`](plugins/store/) | | |
 | [`swimmer3d`](plugins/swimmer3d/) | math | from ocean3d, terrain3d, walker |
 | [`synthaudio`](plugins/synthaudio/) | Tone.js, loader | |
-| [`terrain3d`](plugins/terrain3d/) | three.js, loader, box3d, lod3d | for box3d, box3dvehicle, cutscene, dismember3d, flight3d, flyer3d, gpgpu3d, grass3d, hitscan3d, imprint3d, lod3d, ocean3d, ragdoll3d, skydome3d, solids, swimmer3d, walker · from grass3d, imprint3d, lod3d |
+| [`terrain3d`](plugins/terrain3d/) | three.js, loader, box3d, lod3d | for box3d, box3dvehicle, cutscene, dismember3d, drone3d, flight3d, flyer3d, gpgpu3d, grass3d, hitscan3d, imprint3d, lod3d, ocean3d, ragdoll3d, skydome3d, solids, swimmer3d, walker · from grass3d, imprint3d, lod3d |
 | [`tilemap`](plugins/tilemap/) | render2d, loader, box2d | for box2d, particle2d |
 | [`ui`](plugins/ui/) | PixiJS, player | |
 | [`ui3d`](plugins/ui3d/) | three.js, render3d, player | |

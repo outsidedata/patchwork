@@ -74,7 +74,8 @@ First the baseline, before any check:
    whole suite. A kind an `actors` entry names that its scene's `sim` leaves out, or that has no
    prefab, shows here as `no code for kind <kind>` or `no prefab for <kind>`.
 4. `yarn tsc --pretty false > <scratch>/<game>.tsc.txt`, then `grep -n "games/<game>/" <scratch>/<game>.tsc.txt`.
-   It checks the whole repo, so another game's error is in it too.
+   It checks the whole repo but its test files, which `tsconfig.json` leaves out: another game's error is
+   in it too, and a type error in a test is not.
 
 ## What the audit hands back
 
@@ -163,11 +164,11 @@ old code first.
   "addEventListener|keydown|entry|seed|\.go\(|textContent|innerHTML|addons/"` over each of them but
   `dev.html`, named one by one, and `games/<game>/<game>.server.ts`; then read each page beside the
   `page(...)` and `MOUNT` lines of `scripts/new-game.ts` for `index.html` and
-  `<game>.server.ts`, and `client.html` beside the page `starting-a-game` gives whole (The pages),
-  which wraps the link in `predict`: `gameFiles` still writes the `client.html` of before `predict`,
-  so for that page alone the skill's text is the model and the
-  template's is a finding. A page the game lacks, or one in an older shape, is a finding too: it is
-  written again as `starting-a-game` (The pages) gives it. A `client.html` that holds two panes, a
+  `<game>.server.ts`, and `client.html` beside the line prime-directive gives (The pages),
+  which wraps the link in `predict`: `gameFiles` writes a `client.html` on `view`, with no `predict`,
+  so for that page alone the template's is a finding, and `games/demo_audio/client.html` is the page
+  whole. A page the game lacks, or one in an older shape, is a finding too: it is
+  written again as those give it. A `client.html` that holds two panes, a
   network panel, readouts or keys of its own is a testbed in the wrong page. Home: a rule into its
   actor, a number into the scene file, a key into `player.client.ts`, a HUD into a kind's look, a
   trial, a second seat on one screen or a network panel into `dev.html`.
@@ -243,7 +244,7 @@ old code first.
   prefabs and acts for such a field. And every key read has a starting value, or `get` throws `store
   has no <key>`: `grep -rnoE "store\.(get|set|has)\('[A-Za-z0-9_.]+'" games/<game> --include='*.ts'`,
   with every key `world.audio.volume` and `world.synthaudio.volume` name, against the store's starting
-  values (Old code a game writes around, below). The other way round is a finding too: a row's value
+  values, the scene's `store` prefab. The other way round is a finding too: a row's value
   copied into the store to cross a move, a score a game-over screen shows, since the store holds only
   what the page alone keeps (`scene-flow`, What crosses a move). Find: each `store.set(` from the same
   grep, read for a value taken off a row.
@@ -366,8 +367,8 @@ old code first.
 
 ### Looks (designing-a-kind, writing-the-look, bringing-in-art, building-the-hud)
 
-- **A look's variable set where it is declared, or a plugin asked in `setup`.** The page imports a
-  look once per row, so a top-level variable is set in `setup`. On the first packet `setup` runs before
+- **A look's variable set where it is declared, or a plugin asked in `setup`.** Each row is set
+  up on a fresh copy of its kind's look, and a top-level variable is set in `setup`. On the first packet `setup` runs before
   any plugin ticks: `ui.show` (which never works in `setup`), `store.get`, render3d's camera,
   render2d's `place`, `project`, `camera`, `ground` and `depth`, and a game's own plugin are asked in
   `tick`; render3d's `scene`, `THREE` and `dress`, and `render2d.layer(name)`, are there from the start
@@ -433,7 +434,7 @@ old code first.
   the order is under The order of things, below.
 - **The camera's `far` short of the sky.** skydome3d's dome is clipped where its depth along the
   view passes `far`, so `far` is past `look.radius`. Find: render3d's `camera.far`, in
-  `world.render3d` once the move above is made, against `world.skydome3d.look.radius`, read.
+  `prefabs.render3d`, against `world.skydome3d.look.radius`, read.
 - **lod3d's trees with no `solid`.** walker, hitscan3d, cover3d, box3d and ragdoll3d meet only the
   instances of a row that gives `solid`; a scene that names `lod3d` in their `solids`, `fixed` or
   `props` while no row of its layers gives one has bodies, shots and cars pass through every trunk,
@@ -585,10 +586,9 @@ check here is run on every game whose seat controls anything.
   thing a round trip late. Find: `grep -n '"predict"' games/<game>/*.scene.json`, against each scene
   whose `plugins` list `player`, read; the manager's `world` gives it to every child. A block of
   another shape than `{ epsilon, cutoff, halflife, snap, below }` throws as the scene loads.
-  Home: the block in that scene's `world`, or the manager's (`starting-a-game`, Fold the body into
-  the player row, step 1).
+  Home: the block in that scene's `world`, or the manager's (`going-multiplayer`, A scene run ahead).
 - **`client.html` that does not wrap `predict`.** Find: `grep -nF "predict(" games/<game>/client.html`;
-  nothing is a finding. Then the page read whole against `starting-a-game` (The pages): `tap(dial(url),
+  nothing is a finding. Then the page read whole against prime-directive (The pages): `tap(dial(url),
   wire => predict(link(wire), file, import.meta.url, mount))`, `page.input()` then `await
   page.frame(now)`, and nothing else; `index.html` read against the same section, `view` over a
   `loopback`, input, steps, `page.frame(owed / dt)`, and no `predict`. Home: the page written again
@@ -835,14 +835,13 @@ check here is run on every game whose seat controls anything.
   empty after every step and every seek, and reads the child again after each, since every seek boots
   a new truth (`proving-a-game`). A scene of N seats replays with N pages, each on a recorder seat
   of its own; the recorder holds one, so its seats are built in `addons/recorder/` first, with
-  `addons/recorder/recorder.addon.test.ts`. Find: `grep -rln "recorder(" games/<game> --include='*.test.ts'`, read for those
+  a test beside it, `recorder.addon.test.ts`, which does not exist yet. Find: `grep -rln "recorder(" games/<game> --include='*.test.ts'`, read for those
   checks and for the scene's `seats`, and `grep -rnF ".link.send(" games/<game>`.
 
 ## Migrating
 
 Code that breaks the directive is never copied as a pattern, and when it is in the way, migrating it
-is part of the job: every file that uses it and every test (prime-directive, When old code
-disagrees). So each entry of the list is moved, in the same piece of work:
+is part of the job: every file that uses it and every test. So each entry of the list is moved, in the same piece of work:
 
 1. Find every user: the name, the field or the key grepped across the whole game folder, its scene
    files, data files, rules, looks, plugins and tests. A test that reads the old place is a user. A migration in a top-level plugin reaches every game that uses it.
@@ -889,8 +888,7 @@ nobody reads, a screen it could lose, the person is asked what it should do.
 - A number judged from the grep's line without opening the file.
 - The line fixed and its users left: a key moved up into the manager while a test still reads the
   scene file's own `world`, or still holds the old shape.
-- An entry with no home, or a home that is a new setting on a top-level plugin for one game, or old
-  code written back into: a camera put back into `prefabs.render3d` instead of the move.
+- An entry with no home, or a home that is a new setting on a top-level plugin for one game.
 - A rule of the audit's own. A check is one a phase skill or the directive makes.
 - A green suite taken for a clean game. Every finding here passed the game's tests.
 - The work reported before every Find has run, the Tests section's left for later: its findings, a

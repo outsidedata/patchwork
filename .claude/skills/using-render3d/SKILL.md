@@ -119,7 +119,7 @@ the last frame left it. `resolution` is read every frame.
 | What happened | Why | Now |
 |---|---|---|
 | A cube camera's faces got no lamp light from lights3d | three's `CubeCamera` draws through a field of view of −90°, and a light's range of cells came out reversed | lights3d takes the least and most of the sphere's corners whatever the sign |
-| A cube camera's six faces all landed in face 0 | a plugin drawing its own target inside the scene's `onBeforeRender` put the target back with `setRenderTarget(was)`, losing the cube face and mip level | `setRenderTarget(was, getActiveCubeFace(), getActiveMipmapLevel())` everywhere a target is put back |
+| A cube camera's six faces all landed in face 0 | a plugin drawing its own target inside the scene's `onBeforeRender` put the target back with `setRenderTarget(was)`, losing the cube face and mip level | `setRenderTarget(was, face, level)`, the face and level read before with `getActiveCubeFace()` and `getActiveMipmapLevel()`, in lights3d, shadow3d, fabric3d, pbd3d, mlsmpm3d and supershader3d; hair3d, gpgpu3d's keeper, gpuparticle3d, ocean3d, crowd3d, bugs3d, imprint3d, terrain3d and render3d's mirrors still put back the target alone |
 | Two mirrors would show one picture | a mirror's picture rides on its material's uniforms | each mirror has a material of its own; sharing one throws, naming both |
 | Moving things shook on a 120 Hz screen | the looks moved them by `performance.now()` | the steps' clock, the moment drawn |
 | A spinning box wobbled | `rotation.set(...)` each frame | `quaternion.setFromEuler` |

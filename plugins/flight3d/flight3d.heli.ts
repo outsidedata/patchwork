@@ -1,10 +1,10 @@
 // flight3d's helicopter: a single main rotor with a tail rotor, flown as forces and moments, beside the
-// fixed-wing plane of `flight3d.sim.ts`, whose air, ground, quaternions, skids (its `Gear`) and crash rules it
+// fixed-wing plane of `flight3d.sim.ts`, whose air, ground, quaternions and crash rule it
 // shares. A row whose `type` names an entry of `world.flight3d.helicopters` is flown by `stepHeli` here; `step`
 // sends it here. Like a plane it holds no memory off its row, so the server, a predicting page and a replay fly
 // the identical helicopter.
 //
-// A helicopter's row carries a plane's `type`, `pos`, `rot`, `vel`, `spin`, `press`, `crashed`, its stick
+// A helicopter's row carries a plane's `type`, `pos`, `rot`, `vel`, `spin`, `crashed`, its stick
 // (`pitch` and `roll` the cyclic, `yaw` the pedals, each -1 to 1) and `throttling` (which way the collective
 // is being pushed, -1 to 1), and its own:
 //   collective   the lever, 0 to 1, held where it is left: the blades' pitch from `rotor.collectiveLow` to
@@ -16,10 +16,10 @@
 //                while it runs, and is 0 the moment it stops.
 //   aid          the stability aid on (a rule writes it).
 //   heading      the heading the aid holds while the pedals are centred, rad clockwise from −Z seen from above.
-// A plane's other fields (`gear` 1, the rest 0) stay on the row unread but `gear`, which `contact` reads.
+// A plane's other fields (`gear` 1, the rest 0) stay on the row unread.
 //
 // What never changes is its entry of `world.flight3d.helicopters`, `{ rotor, tail, engine, body, fin,
-// elevator, aid, gear, look }` (`Helicopter`, below), and two numbers of `world.flight3d.materials` a plane does
+// elevator, aid, look }` (`Helicopter`, below), and two numbers of `world.flight3d.materials` a plane does
 // not use: `powerDensity` (W of engine a kg) and `bladeDensity` (kg a m² of blade). Its mass is priced from its
 // parts as a plane's is: `body.structureMass`, the engine's `power` over `powerDensity`, and the blades' area
 // times `bladeDensity` (`heliOf`).
@@ -94,16 +94,14 @@
 //   trimFore, trimSide   on the row: the aid's trim on each cyclic axis, in stick.
 // With the aid off the stick and the pedals go to the rotors as they are.
 //
-// THE SKIDS are a plane's gear (`contact`): each skid's ends as wheels whose `roll` and `grip` are both its
-// sliding friction; standing on all of them it does not move at all while what pushes it along the ground, and what
-// turns it, are less than that friction can hold. Its `touch` points are the rotor's rim, the tail rotor, the
-// stinger and the fin; it crashes as a plane does. A crashed helicopter's engine stops and its rotor stands still.
+// It crashes as a plane does, when the path it flies meets the ground. A crashed helicopter's engine stops and its
+// rotor stands still.
 // `levelPower`, `hoverPower`, `heliTopSpeed` and `hoverCeiling` work out, off the same disc, the power it needs
 // level at a speed and in the hover, how fast it flies and how high it hovers, for a menu or a trim.
 import * as math from '#plugins/math/math.sim.ts'
 import {
-  contact, densityAt, impact, normalOf, rotate, spinBy, smootherstep, unrotate,
-  type Flight, type Gear, type Materials, type Plane, type Quat, type Vec3,
+  densityAt, impact, rotate, spinBy, smootherstep, through, unrotate,
+  type Flight, type Materials, type Plane, type Quat, type Vec3,
 } from './flight3d.sim.ts'
 
 export type Disc = { radius: number; chord: number; blades: number; lift: number; cd0: number }
@@ -125,7 +123,7 @@ export type HeliLook = { model: string }
 /** One helicopter of the catalogue. */
 export type Helicopter = {
   rotor: MainRotor; tail: TailRotor; engine: Engine; body: Body
-  fin: Surface; elevator: Surface & { link: number }; aid: Aid; gear: Gear; look: HeliLook
+  fin: Surface; elevator: Surface & { link: number }; aid: Aid; look: HeliLook
 }
 /** A helicopter priced: its mass, the sum of its parts. */
 export type Priced = Helicopter & { mass: number }
@@ -392,38 +390,16 @@ function crashed(p: Heli) {
   p.crashed = true
 }
 
-/** One step of a helicopter, in place, over `ground` (undefined: nothing to touch or hit). */
-export function stepHeli(p: Heli, f: Flight, dt: number, ground?: (x: number, z: number) => number): Rotors {
+/** One step of a helicopter, in place, over `ground` (undefined: nothing to touch or hit), in air rising at `rise`
+ *  m/s. */
+export function stepHeli(p: Heli, f: Flight, dt: number, ground?: (x: number, z: number) => number, rise = 0): Rotors {
   const h = heliOf(f, p.type)
-  const a = rotors(p, f, h, ground)
+  const a = rotors(through(p, rise), f, h, ground)
   if (p.crashed) return a
   p.gear = 1
-  const g = ground && contact(p, h.gear, ground)
-  if (g?.crash) {
-    crashed(p)
-    return a
-  }
-  p.press = g ? g.press : h.gear.wheels.map(() => 0)
-  let force = g ? add(a.force, g.force) : a.force
-  const torque = g ? add(a.torque, g.torque) : a.torque
+  const { force, torque } = a
   const m = h.mass, b = h.body
   const Ixx = m * b.rGyrPitch * b.rGyrPitch, Iyy = m * b.rGyrYaw * b.rGyrYaw, Izz = m * b.rGyrRoll * b.rGyrRoll
-  // Standing on every skid's end, it stays put while what pushes it along the ground, and what turns it about the
-  // ground's normal, are less than the skids' friction can hold: the friction meets the push, and what friction is
-  // left over stops any slip, within the step if it can.
-  if (g && ground && p.press.every(c => c > 0)) {
-    const n = normalOf(ground, p.pos[0], p.pos[2])
-    const flatOf = (v: Vec3) => sub(v, scale(n, dot(v, n)))
-    const mu = Math.min(...h.gear.wheels.map(w => w.grip))
-    const push = flatOf(a.force), held = mu * g.normal - math.hypot(push[0], push[1], push[2])
-    if (held > 0) {
-      const stop = scale(flatOf(p.vel), m / dt), size = math.hypot(stop[0], stop[1], stop[2])
-      force = sub(sub(force, flatOf(g.force)), add(push, size > held ? scale(stop, held / size) : stop))
-    }
-    const spread = h.gear.wheels.reduce((s, w) => s + math.hypot(w.at[0], w.at[2]), 0) / h.gear.wheels.length
-    const twist = mu * g.normal * spread - Math.abs(a.torque[1])
-    if (twist > 0) torque[1] = -clamp((Iyy * p.spin[1]) / dt, -twist, twist)
-  }
   p.spin = [p.spin[0] + (torque[0] / Ixx) * dt, p.spin[1] + (torque[1] / Iyy) * dt, p.spin[2] + (torque[2] / Izz) * dt]
   p.rot = spinBy(p.rot, p.spin, dt)
   const vel = [p.vel[0] + (force[0] / m) * dt, p.vel[1] + (force[1] / m) * dt, p.vel[2] + (force[2] / m) * dt]

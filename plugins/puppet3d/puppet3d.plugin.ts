@@ -61,6 +61,10 @@
 // radius }] }`, the capsules and balls of a kind's body that gpgpu3d holds, so hair lies on it and
 // particles bounce off it (`puppet3d.gpgpu3d.ts`).
 //
+// `world.puppet3d.feet`, which a scene may leave out: `{ <kind>: [{ from, to }] }`, each foot of a kind's body the
+// bones whose names end with `from`, its ankle, and `to`, its toes, whose soles imprint3d prints in soft ground
+// (`puppet3d.imprint3d.ts`).
+//
 // A row is read for `pos`, `yaw`, `vel` and what its senses and leaps read. It is posed once a step, on
 // the frame that step lands, each bone an object of the scene set straight, so render3d draws it
 // between the last two steps. `bodies(id)` is the row's skinned meshes, one a layout in the order

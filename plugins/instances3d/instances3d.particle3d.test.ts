@@ -49,7 +49,7 @@ test('a layer that gives mesh is drawn as one instance a particle, of a row it p
     expect(['a', 'b', 'c']).toContain(it.row)
     expect(Math.hypot(...it.rot)).toBeCloseTo(1, 9)
   }
-  expect(p.plugins.render3d.scene.children.filter((o: any) => o.isMesh).every((m: any) => m.geometry.drawRange.count === 0)).toBe(true)
+  expect(p.plugins.render3d.scene.children.filter((o: any) => o.isMesh).every((m: any) => m.geometry.instanceCount === 0)).toBe(true)
   // the particles gone, it is handed none; close lets go of it
   for (let f = 0; f < 40; f++) p.frame()
   expect(p.frames.at(-1)).toEqual([])

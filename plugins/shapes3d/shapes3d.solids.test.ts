@@ -4,7 +4,7 @@
 // wall (a box) whose look lays the catalogue's checker; its `world.solids` names no kinds of its own.
 // A page on it through the loopback, as `index.html` makes one, with render3d handed a canvas stand-in
 // and no renderer, so every frame's placing is worked out and nothing is drawn: solids draws the crate
-// and the post from shapes3d's numbers, each its row's size and paint, standing at its row's `pos`
+// and the see-through post from shapes3d's numbers, each its row's size and paint, standing at its row's `pos`
 // turned by its `yaw`, the kerb not at all, and the wall with the loader's picture laid on it. A
 // cylinder's look with no sides throws, naming the kind.
 import { afterAll, expect, test, vi } from 'vitest'
@@ -27,7 +27,7 @@ vi.spyOn(performance, 'now').mockImplementation(() => clock)
 
 const kinds = {
   crate: { shape: { box: { size: [2, 1, 0.6] } }, look: { colour: '#6b5a3e', roughness: 0.8 } },
-  post: { shape: { cylinder: { radius: 0.5, height: 3 } }, look: { colour: '#7a6f62', sides: 8 } },
+  post: { shape: { cylinder: { radius: 0.5, height: 3 } }, look: { colour: '#7a6f62', opacity: 0.3, sides: 8 } },
   kerb: { shape: { box: { size: [4, 0.2, 0.3] } } },
   ramp: { shape: { plane: { size: [2, 4], tilt: Math.atan(0.5) } }, look: { colour: '#70a8e8', thick: 0.2 } },
   wall: { shape: { box: { size: [4, 3.5, 0.4] } }, look: { colour: '#c8ccd0', map: 'checker', scale: 2 } },
@@ -120,6 +120,7 @@ test('solids draws each shape with a look from its numbers, standing on its row 
   const paints = (g: any) => { const out: string[] = []; g.traverse((o: any) => { if (o.isMesh) out.push('#' + o.material.color.getHexString()) }); return out }
   expect(paints(crate)).toEqual([kinds.crate.look.colour])
   expect(paints(post)).toEqual([kinds.post.look.colour])
+  post.traverse((o: any) => { if (o.isMesh) expect(o.material).toMatchObject({ transparent: true, opacity: 0.3 }) })
 })
 
 test('solids draws a tilted plane as a slab under its surface, its far end risen to where a body stands on it', async () => {

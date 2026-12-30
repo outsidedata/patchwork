@@ -1,6 +1,6 @@
 ---
 name: patchwork-game-design-flowchart
-description: Use in core, or any clone of it, before proposing, planning or explaining any design to Bill in which one thing interacts with or connects to another - a plugin that must see, hit, stand on, walk round, route over, draw or hear a thing of the game's; two of the game's kinds acting on each other; a system the game has; a part that rides on another; data read from something the game made - and before saying a plugin "can't see", "doesn't know", "has no way to", "needs a change in core", "needs a bake" or "needs IK". The holistic chart of how anything in a Patchwork game connects to anything else. Every path ends in "in a plugin you write" or "with a mod you write".
+description: Use in core, or any clone of it, before proposing, planning or explaining any design to the user in which one thing interacts with or connects to another - a plugin that must see, hit, stand on, walk round, route over, draw or hear a thing of the game's; two of the game's kinds acting on each other; a system the game has; a part that rides on another; data read from something the game made - and before saying a plugin "can't see", "doesn't know", "has no way to", "needs a change in core", "needs a bake" or "needs IK". The holistic chart of how anything in a Patchwork game connects to anything else. Every path ends in "in a plugin you write" or "with a mod you write".
 ---
 
 # Patchwork game design flowchart
@@ -131,7 +131,7 @@ imported; a plugin yours draws or loads through (render3d, the loader, the ui) i
 At every ending, what is handed is what the job reads and nothing more: a sight lists the kinds it
 looks for, a plugin is handed the kinds it acts on, a body the shapes a shot can meet.
 
-## Saying a design to Bill
+## Saying a design to the user
 
-Walk the chart, then say where each connection ends, a sentence each, in his words. A snag, a
+Walk the chart, then say where each connection ends, a sentence each, in their words. A snag, a
 "can't", a "core would need", a "no way to" is a branch not walked. Walk it.

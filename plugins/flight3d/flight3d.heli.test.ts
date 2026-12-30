@@ -14,18 +14,13 @@ const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v
 /** A Huey at `pos` heading north, flying `speed` m/s forward, its engine running, its lever at `collective`. */
 function huey(pos: number[], speed = 0, collective = 0): Heli {
   const p = {
-    type: 'huey', pos, rot: fromHeading(0), vel: [0, 0, -speed], spin: [0, 0, 0], pitch: 0, roll: 0, yaw: 0, throttling: 0, press: [], crashed: false,
-    aileron: 0, elevator: 0, rudder: 0, throttle: 0, airbrake: 0, brake: 0, gear: 1, gearDown: true,
+    type: 'huey', pos, rot: fromHeading(0), vel: [0, 0, -speed], spin: [0, 0, 0], pitch: 0, roll: 0, yaw: 0, throttling: 0, crashed: false,
+    aileron: 0, elevator: 0, rudder: 0, throttle: 0, airbrake: 0, gear: 1, gearDown: true,
   } as unknown as Heli
   readyHeli(p, f, collective)
   return p
 }
 /** On its skids on the flat ground at rest. */
-const parked = () => {
-  const p = huey([0, 1.6, 0])
-  for (let i = 0; i < 120; i++) step(p, f, DT, flat)
-  return p
-}
 const run = (p: Heli, seconds: number, hands: (p: Heli) => void = () => {}, ground: ((x: number, z: number) => number) | undefined = flat) => {
   let last: Rotors | undefined
   for (let i = 0; i < Math.round(seconds / DT); i++) { hands(p); last = step(p, f, DT, ground) as Rotors }
@@ -59,15 +54,6 @@ function levelPower(speed: number, height = 500, seconds = 10) {
 }
 
 describe('hover (User Story 1)', () => {
-  test('raising the collective lifts it off its skids', () => {
-    const p = parked()
-    expect(p.press.every(c => c > 0)).toBe(true)
-    run(p, 6, q => { q.throttling = 1 })
-    expect(p.press.every(c => c === 0)).toBe(true)
-    expect(p.pos[1]).toBeGreaterThan(5)
-    expect(p.crashed).toBe(false)
-  })
-
   test('more collective climbs it and less sinks it', () => {
     const climb = huey([0, 300, 0], 0, 0.6), sink = huey([0, 300, 0], 0, 0.2)
     run(climb, 5, undefined, undefined)
@@ -140,31 +126,6 @@ describe('forward flight and landing (User Story 2)', () => {
     expect(b.flap.fore).toBeGreaterThan(a.flap.fore + 0.01)
   })
 
-  test('a gentle landing ends on the skids; one past the sink limit crashes', () => {
-    for (const [sink, crash] of [[1, false], [h.gear.sink + 0.5, true]] as const) {
-      const p = huey([0, 1.6 + 0.02, 0], 0, 0.3)
-      p.vel = [0, -sink, 0]
-      run(p, 2)
-      expect(p.crashed).toBe(crash)
-    }
-  })
-
-  test('parked for a minute on level ground it does not creep', () => {
-    const p = parked(), was = [...p.pos]
-    run(p, 60)
-    expect(Math.hypot(p.pos[0] - was[0], p.pos[2] - was[2])).toBeLessThan(0.01)
-  })
-
-  test('on a 5° slope it stands still on its skids', () => {
-    const slope = (x: number) => -Math.tan((5 * Math.PI) / 180) * x // falling away to the east
-    const p = huey([0, 1.7, 0])
-    run(p, 2, undefined, slope)
-    const was = [...p.pos]
-    run(p, 30, undefined, slope)
-    expect(p.crashed).toBe(false)
-    expect(Math.hypot(p.pos[0] - was[0], p.pos[2] - was[2])).toBeLessThan(0.01)
-  })
-
   test('banked at speed it turns with the pedals centred, its nose into the wind', () => {
     const p = huey([0, 500, 0], 40, 0.35)
     const hands = holding(40, 500)
@@ -177,12 +138,6 @@ describe('forward flight and landing (User Story 2)', () => {
     expect(Math.abs(along(p).side)).toBeLessThan(3)
   })
 
-  test('a main rotor blade meeting the ground crashes it', () => {
-    const p = huey([0, 1.6, 0])
-    p.rot = [0, 0, Math.sin(-0.35), Math.cos(-0.35)] // rolled 40° right
-    run(p, 0.5)
-    expect(p.crashed).toBe(true)
-  })
 })
 
 describe('the engine out and the vortex ring (User Story 3)', () => {
@@ -202,28 +157,6 @@ describe('the engine out and the vortex ring (User Story 3)', () => {
     const sink = sinks.slice(-120).reduce((a, b) => a + b, 0) / 120
     expect(sink).toBeGreaterThan(7)
     expect(sink).toBeLessThan(12)
-  })
-
-  test('engine cut, it autorotates down, and a flare and the collective set it on its skids', () => {
-    const p = huey([0, 200, 0], 35, 0.3)
-    p.engine = false
-    let landed = false
-    run(p, 60, q => {
-      // down: the lever down and the stick and the pedals let go while it slides to a stop
-      if (landed || q.press.some(c => c > 0)) { landed = true; q.throttling = -1; q.pitch = q.roll = q.yaw = 0; return }
-      const { fwd, side } = along(q)
-      const over = q.pos[1] - 1.6, Nr = q.rotor / h.rotor.speed
-      // the speed and the sink asked for fall with the height, from the glide's to a walk at the skids
-      const wantFwd = Math.min(33, 1.5 * over + 2), wantVy = -Math.min(12, 0.5 * over + 0.5)
-      q.pitch = over > 6 ? clamp(0.1 * (fwd - wantFwd), -1, 0.7) : 0 // the flare, then the nose level
-      q.roll = over > 3 ? clamp(-0.08 * side, -1, 1) : 0
-      const lever = clamp(2 * (wantVy - q.vel[1]), -1, 1)
-      // the lever kept the rotor in its band until the last 3 m, where its speed is spent cushioning
-      q.throttling = over < 3 ? lever : Nr > 1.03 ? Math.max(lever, 0.5) : Nr < 0.9 ? Math.min(lever, -0.3) : lever
-    })
-    expect(landed).toBe(true)
-    expect(p.crashed).toBe(false)
-    expect(Math.hypot(...p.vel)).toBeLessThan(0.1)
   })
 
   test('engine cut with the collective held up: the rotor runs down and it falls', () => {
@@ -264,7 +197,7 @@ describe('the aid (FR-015)', () => {
 
 test('the same inputs fly the same Huey for a minute', () => {
   const fly = () => {
-    const p = parked()
+    const p = huey([0, 300, 0], 0, 0.35)
     const hands = holding(20, 120)
     run(p, 60, hands)
     return JSON.stringify(p)
